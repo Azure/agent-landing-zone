@@ -15,6 +15,7 @@ assignees: ''
   - [ ] agent-app-orchestrator — version/tag: `...`
   - [ ] agent-app-ingestion — version/tag: `...`
   - [ ] agent-app-ui — version/tag: `...`
+  - [ ] agent-app-mcp — version/tag: `...`
   - [ ] agent-landing-zone (infra) — version/tag: `...`
 
 ## Deployment Context
@@ -29,6 +30,9 @@ assignees: ''
 3. `...`
 
 ### Expected Behavior
+The expected behavior is the acceptance criterion for the fix. Describe it so
+that a test or a manual check can confirm it.
+
 `...`
 
 ### Actual Behavior / Error
