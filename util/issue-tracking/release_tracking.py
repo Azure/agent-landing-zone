@@ -37,6 +37,7 @@ REPOSITORIES = (
 )
 BASE_BRANCH = "develop"
 LABEL = "ready-for-release"
+DEFAULT_LOOKBACK_DAYS = 90
 
 _CLOSING = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+"
@@ -211,11 +212,18 @@ def close_released(gh: GitHub, dry_run: bool) -> None:
         gh.request("PATCH", f"/repos/{HUB}/issues/{number}", {"state": "closed", "state_reason": "completed"})
 
 
-def main(argv: list[str] | None = None) -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--lookback-days", type=int, default=14)
+    parser.add_argument("--lookback-days", type=int, default=DEFAULT_LOOKBACK_DAYS)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
+    if args.lookback_days < 1:
+        parser.error("--lookback-days must be at least 1")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:
         print("GH_TOKEN or GITHUB_TOKEN is required.", file=sys.stderr)
