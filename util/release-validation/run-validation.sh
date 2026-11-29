@@ -319,10 +319,43 @@ teardown() {
   fi
 }
 
+collect_service_health() {
+  local url next since
+  since="$(date -u -d '30 days ago' +%m/%d/%Y)"
+  url="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/providers/Microsoft.ResourceHealth/events?api-version=2025-05-01&queryStartTime=$since"
+  printf '{"value":[]}' > "$WORK/service-health-events.json.tmp"
+  while [ -n "$url" ]; do
+    # Use the executor's existing subscription identity, not broader OIDC RBAC.
+    if ! timeout 120 az rest --method get --url "$url" --only-show-errors > "$WORK/health-page.tmp"; then
+      log "WARNING: Azure Service Health could not be queried. No outage is inferred."
+      return 1
+    fi
+    next="$(jq -r '.nextLink // empty' "$WORK/health-page.tmp")"
+    if [ -n "$next" ] && [[ "$next" != https://management.azure.com/* ]]; then
+      log "WARNING: Unexpected Service Health pagination host"
+      return 1
+    fi
+    # Keep only classification fields, never descriptions or impacted identities.
+    jq '{value: [.value[] | {name, properties: (.properties |
+      {eventType, status, impactStartTime, impactMitigationTime, lastUpdateTime,
+       impact: [.impact[]? | {impactedService, impactedRegions:
+         [.impactedRegions[]? | {impactedRegion}]}]})}]}' "$WORK/health-page.tmp" > "$WORK/health-filtered.tmp" || return 1
+    jq -s '{value: (.[0].value + .[1].value)}' "$WORK/service-health-events.json.tmp" \
+      "$WORK/health-filtered.tmp" > "$WORK/health-merged.tmp" || return 1
+    mv "$WORK/health-merged.tmp" "$WORK/service-health-events.json.tmp"
+    url="$next"
+  done
+  mv "$WORK/service-health-events.json.tmp" "$OUT/service-health-events.json"
+  rm -f "$WORK/health-page.tmp" "$WORK/health-filtered.tmp"
+}
+
 finish() {
   local rc=$?
   trap - EXIT
   [ -n "$RESULT" ] || RESULT="failed"
+  if [ "$RESULT" != "passed" ]; then
+    collect_service_health || log "WARNING: Service Health evidence is unavailable for this failure."
+  fi
   # The result reflects deploy and smoke test only. Teardown is best effort and
   # reported separately, because Azure often keeps a resource locked for a while.
   teardown
