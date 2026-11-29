@@ -146,6 +146,9 @@ VI of the [constitution](.specify/memory/constitution.md) is authoritative.
 - Validate both PowerShell and shell hook behavior when either changes.
 - A task is complete only when acceptance criteria, affected tests,
   documentation, and verifiable evidence are in place.
+- In the pull request description, map each acceptance criterion to the test
+  that covers it or to the manual check and its evidence. Say which criteria
+  are not met yet.
 - If validation cannot run, state what is missing and the residual risk.
 
 ## Architecture and decisions

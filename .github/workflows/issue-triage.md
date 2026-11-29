@@ -83,7 +83,13 @@ The Agent Landing Zone repositories are:
 4. Missing information. List only the information a maintainer needs to
    decide and the issue does not give. For a bug, check for steps to
    reproduce, expected and actual result, version and deployment mode. For a
-   feature, check for the problem, expected result and acceptance criteria.
+   feature or task, check for the problem, expected result and acceptance
+   criteria.
+   Acceptance criteria are verifiable when a test or a documented manual
+   check can show that each one is met. For a bug, the expected result is
+   the acceptance criterion. When the criteria are missing or not
+   verifiable, list them as missing and, in the question, propose verifiable
+   criteria that the requester can confirm or correct.
 5. Suggested path. Suggest `spec-driven` when the work changes more than one
    repository, has unclear requirements, needs more than one pull request,
    or changes a contract, configuration key or deployment parameter.
@@ -103,6 +109,7 @@ The Agent Landing Zone repositories are:
    | Affected repositories | <repositories> |
    | Possible duplicates | <links or None found> |
    | Missing information | <items or None> |
+   | Acceptance criteria | <Verifiable, Not verifiable or Missing> |
    | Suggested path | <direct or spec-driven>: <one-line reason> |
 
    <!-- agent-lz-triage:questions -->
