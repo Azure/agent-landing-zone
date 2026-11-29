@@ -158,6 +158,22 @@ or another hard-to-reverse characteristic.
 Use an issue with acceptance criteria for local, reversible work. Record a
 decision under `docs/adr/` before implementing broad or high-risk changes.
 
+## Spec-driven issues
+
+An issue is spec-driven when it has the `spec-driven` label or its triage
+comment shows `spec-driven` as the suggested path. For a spec-driven issue,
+plan before implementing:
+
+1. Run the Spec Kit skills in order: `speckit-specify`, `speckit-clarify`,
+   `speckit-plan`, and `speckit-tasks`.
+2. When clarification is needed, write numbered questions in the pull request
+   and stop until a maintainer answers.
+3. Open a pull request to `develop` with only `specs/<n>-<name>/` and any ADR
+   the plan requires. Do not change code in it.
+
+Implementation starts in a separate pull request after the spec pull request
+merges.
+
 ## Branching, releases, and documentation
 
 The existing repository-specific rules are mandatory and remain in
