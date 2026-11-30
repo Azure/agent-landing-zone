@@ -9,6 +9,10 @@ on:
         description: Report the changes without writing them.
         type: boolean
         default: false
+      lookback_days:
+        description: Days of merged pull requests to scan when recovering missed tracking runs.
+        type: number
+        default: 90
 
 permissions:
   contents: read
@@ -33,5 +37,11 @@ jobs:
       - name: Track issues
         env:
           GH_TOKEN: ${{ github.token }}
-          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
-        run: python3 util/issue-tracking/release_tracking.py $DRY_RUN
+          DRY_RUN: ${{ inputs.dry_run }}
+          LOOKBACK_DAYS: ${{ inputs.lookback_days }}
+        run: |
+          args=(--lookback-days "${LOOKBACK_DAYS:-90}")
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python3 util/issue-tracking/release_tracking.py "${args[@]}"
