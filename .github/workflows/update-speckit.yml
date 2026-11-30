@@ -37,19 +37,18 @@ jobs:
             echo "::error::Unexpected Spec Kit release tag: $tag"
             exit 1
           }
+          commit="$(gh api "repos/github/spec-kit/commits/$tag" --jq .sha)"
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
           installed="$(python -c 'import json; print(json.load(open(".specify/integration.json"))["version"])')"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
           if [[ "$tag" == "v$installed" ]]; then
             echo "update=false" >> "$GITHUB_OUTPUT"
           else
-            commit="$(gh api "repos/github/spec-kit/commits/$tag" --jq .sha)"
-            [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
-            echo "commit=$commit" >> "$GITHUB_OUTPUT"
             echo "update=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
-        if: steps.release.outputs.update == 'true'
 
       - name: Upgrade managed Copilot skills and shared assets
         if: steps.release.outputs.update == 'true'
@@ -62,28 +61,80 @@ jobs:
           uvx --from "git+https://github.com/github/spec-kit.git@$SPECKIT_COMMIT" \
             specify integration upgrade copilot --script ps --integration-options="--skills"
           python -c 'import json, os; version = json.load(open(".specify/integration.json"))["version"]; assert "v" + version == os.environ["SPECKIT_TAG"], "Installed Spec Kit version does not match the resolved release"'
+
+      - name: Install or update the bug extension
+        id: bug
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPECKIT_COMMIT: ${{ steps.release.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f .specify/extensions/.registry ]]; then
+            installed="$(python -c 'import json; print("yes" if "bug" in json.load(open(".specify/extensions/.registry"))["extensions"] else "no")')"
+          else
+            installed=no
+          fi
+          if [[ "$installed" == yes ]]; then
+            printf 'y\n' | uvx --from "git+https://github.com/github/spec-kit.git@$SPECKIT_COMMIT" \
+              specify extension update bug
+          else
+            uvx --from "git+https://github.com/github/spec-kit.git@$SPECKIT_COMMIT" \
+              specify extension add bug
+          fi
+          expected_version="$(
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/github/spec-kit/contents/extensions/bug/extension.yml?ref=$SPECKIT_COMMIT" |
+              python -c 'import re, sys; m = re.search(r"(?m)^  version:\s*[\"\x27]?([0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?)[\"\x27]?\s*$", sys.stdin.read()); print(m.group(1) if m else sys.exit("Missing bundled bug extension version"))'
+          )"
+          installed_version="$(python -c 'import json; print(json.load(open(".specify/extensions/.registry"))["extensions"]["bug"]["version"])')"
+          if [[ "$installed_version" != "$expected_version" ]]; then
+            echo "::error::Bug extension version $installed_version does not match the bundled version $expected_version"
+            exit 1
+          fi
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/github/spec-kit/contents/LICENSE?ref=$SPECKIT_COMMIT" > .specify/LICENSE-spec-kit
+          echo "version=$installed_version" >> "$GITHUB_OUTPUT"
+
+      - name: Verify managed assets
+        shell: bash
+        run: |
+          set -euo pipefail
           git diff --exit-code -- .specify/memory .github/copilot-instructions.md
           uv run --no-project --with pytest python -m pytest tests/test_speckit_installation.py --quiet
 
+      - name: Check for managed changes
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git status --porcelain -- .github/skills/speckit-* .specify/init-options.json .specify/integration.json .specify/integrations .specify/scripts .specify/templates .specify/workflows .specify/.gitignore .specify/LICENSE-spec-kit .specify/extensions.yml .specify/extensions)" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Open or update review pull request
-        if: steps.release.outputs.update == 'true'
+        if: steps.changes.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
           token: ${{ secrets.SPECKIT_UPDATE_TOKEN || github.token }}
           base: develop
           branch: feature/update-speckit
-          title: "chore: update Spec Kit to ${{ steps.release.outputs.tag }}"
+          title: "chore: update Spec Kit (${{ steps.release.outputs.tag }}) and bug extension"
           commit-message: |
-            chore: update Spec Kit to ${{ steps.release.outputs.tag }}
+            chore: update Spec Kit and bug extension
 
             Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>
           body: |
-            Updates the repository's Spec Kit Copilot skills and shared assets to the latest stable upstream release.
+            Updates the repository's Spec Kit Copilot skills, shared assets and bundled bug extension.
 
             - Release: https://github.com/github/spec-kit/releases/tag/${{ steps.release.outputs.tag }}
             - Source commit: `${{ steps.release.outputs.commit }}`
+            - Bug extension version: `${{ steps.bug.outputs.version }}`
+            - Includes the upstream license.
             - Preserves the repository constitution and Copilot instructions.
-            - Verifies generated file hashes and consistent installation metadata.
+            - Verifies generated file hashes, the bug skills and consistent installation metadata.
             - No application, Bicep, Terraform, or azd lifecycle changes.
 
             Review required. This workflow does not merge the update.
@@ -96,3 +147,6 @@ jobs:
             .specify/templates
             .specify/workflows
             .specify/.gitignore
+            .specify/LICENSE-spec-kit
+            .specify/extensions.yml
+            .specify/extensions
