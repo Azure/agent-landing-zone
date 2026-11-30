@@ -49,5 +49,15 @@ class TrackingStateTests(unittest.TestCase):
         })
 
 
+class ArgumentTests(unittest.TestCase):
+    def test_default_lookback_covers_prolonged_workflow_outages(self):
+        self.assertEqual(tracking.parse_args([]).lookback_days, 90)
+
+    def test_lookback_must_be_positive(self):
+        with self.assertRaises(SystemExit) as error:
+            tracking.parse_args(["--lookback-days", "0"])
+        self.assertEqual(error.exception.code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

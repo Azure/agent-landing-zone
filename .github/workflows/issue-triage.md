@@ -6,11 +6,25 @@ on:
     types: [opened, transferred, edited]
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number to triage manually.
+        required: true
+        type: string
 if: >-
-  (github.event_name == 'issues' && github.event.action != 'edited') ||
-  (github.event.issue.pull_request == null &&
+  github.event_name == 'workflow_dispatch' ||
+  (github.event_name == 'issues' &&
+  github.event.issue.pull_request == null &&
+  (github.event.action != 'edited' ||
+  (github.event.sender.login == github.event.issue.user.login &&
+  contains(github.event.issue.labels.*.name, 'needs-info')))) ||
+  (github.event_name == 'issue_comment' &&
+  github.event.issue.pull_request == null &&
   github.event.sender.login == github.event.issue.user.login &&
   contains(github.event.issue.labels.*.name, 'needs-info'))
+concurrency:
+  job-discriminator: ${{ inputs.issue_number || github.event.issue.number || github.run_id }}
 permissions:
   contents: read
   issues: read
@@ -26,18 +40,18 @@ safe-outputs:
   set-issue-type:
     allowed: ["Bug", "Feature", "Task"]
     max: 1
-    target: triggering
+    target: "${{ github.event.issue.number || inputs.issue_number }}"
   add-comment:
     max: 1
-    target: triggering
+    target: "${{ github.event.issue.number || inputs.issue_number }}"
   add-labels:
-    allowed: ["triaged", "needs-info"]
+    allowed: ["triaged", "needs-info", "spec-driven"]
     max: 2
-    target: triggering
+    target: "${{ github.event.issue.number || inputs.issue_number }}"
   remove-labels:
     allowed: ["needs-info"]
     max: 1
-    target: triggering
+    target: "${{ github.event.issue.number || inputs.issue_number }}"
 timeout-minutes: 10
 ---
 
@@ -64,6 +78,9 @@ The Agent Landing Zone repositories are:
 - **Requester reply**: the issue author commented on the issue or edited it
   while it has the `needs-info` label. Go to
   "Requester reply" below.
+- **Manual triage**: fetch the open issue identified by `inputs.issue_number`.
+  If the number is invalid, the issue is closed, or the target is a pull
+  request, call `noop` and stop. Otherwise do the full triage below.
 
 ## Full triage
 
@@ -93,8 +110,9 @@ The Agent Landing Zone repositories are:
 5. Suggested path. Suggest `spec-driven` when the work changes more than one
    repository, has unclear requirements, needs more than one pull request,
    or changes a contract, configuration key or deployment parameter.
-   Otherwise suggest `direct`. Do not apply the `needs-spec` label. The
-   maintainer decides.
+   Otherwise suggest `direct`. When the suggested path is `spec-driven`, add
+   the `spec-driven` label. A maintainer can remove it when they choose the
+   direct path. Do not add a label for the `direct` path.
 6. Call `add_comment` once with this format. Include the "Questions" part
    only when information is missing. Ask at most five numbered questions.
    Each question asks for one missing item and says why it is needed.
@@ -123,7 +141,8 @@ The Agent Landing Zone repositories are:
    ```
 
 7. Call `add_labels` with `triaged`. If you asked questions, also add
-   `needs-info`.
+   `needs-info`. If the suggested path is `spec-driven`, also add
+   `spec-driven`.
 
 ## Requester reply
 
@@ -134,7 +153,8 @@ The Agent Landing Zone repositories are:
    `needs-info`. Then call `add_comment` once with
    `<!-- agent-lz-triage:update -->`, a short summary of the answers and any
    change to the type, affected repositories or suggested path. Do not
-   change the issue type.
+   change the issue type. If the suggested path is now `spec-driven`, add the
+   `spec-driven` label. Do not remove that label automatically.
 4. If information is still missing and fewer than two comments contain
    `<!-- agent-lz-triage:questions -->`, call `add_comment` once with
    `<!-- agent-lz-triage:questions -->` and only the open questions,
