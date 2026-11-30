@@ -1,5 +1,6 @@
-"""Apply the triage's Spec Kit label without overriding a previous removal."""
+"""Apply the Spec Kit decision and update an existing triage comment."""
 
+import html
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ import sys
 
 LABEL = "spec-driven"
 REQUEST_TYPE = "classify_spec_driven"
+TRIAGE_HEADING = re.compile(r"(?m)^### Automated triage[ \t]*\r?$")
+PATH_ROW = re.compile(r"(?m)^\|[ \t]*Suggested path[ \t]*\|[^\r\n]*\|[ \t]*(?=\r?$)")
 
 
 class GitHubAPIError(RuntimeError):
@@ -141,11 +144,65 @@ def snapshot(endpoint):
     }
 
 
-def apply(item, endpoint, staged=False):
-    if not qualifies(item):
+def existing_triage_comment(endpoint):
+    pages = api("--paginate", "--slurp", f"{endpoint}/comments?per_page=100")
+    if not isinstance(pages, list) or any(not isinstance(page, list) for page in pages):
+        raise ValueError("GitHub returned invalid issue comment pages")
+    matches = []
+    for page in pages:
+        for comment in page:
+            if not isinstance(comment, dict):
+                raise ValueError("GitHub returned an invalid issue comment")
+            body = comment.get("body")
+            user = comment.get("user")
+            trusted = (
+                comment.get("author_association") in {"OWNER", "MEMBER", "COLLABORATOR"}
+                or isinstance(user, dict) and user.get("login") == "github-actions[bot]"
+            )
+            if trusted and isinstance(body, str) and TRIAGE_HEADING.search(body):
+                matches.append(comment)
+    if len(matches) != 1:
+        raise ValueError("expected exactly one trusted Automated triage comment")
+    comment = matches[0]
+    if not isinstance(comment.get("id"), int) or comment["id"] <= 0:
+        raise ValueError("the triage comment has an invalid ID")
+    if len(PATH_ROW.findall(comment["body"])) != 1:
+        raise ValueError("the triage comment must contain exactly one suggested-path row")
+    return comment
+
+
+def update_triage_comment(endpoint, comment, state, eligible, reason):
+    if state["present"] and not eligible:
+        reason = "The current label selects this path. " + reason
+    elif not state["present"] and eligible:
+        reason = "The current label is absent; the maintainer's choice takes precedence. " + reason
+    reason = html.escape(reason, quote=False).replace("|", "&#124;")
+    path = "spec-driven" if state["present"] else "direct"
+    body = PATH_ROW.sub(lambda _: f"| Suggested path | `{path}`: {reason} |", comment["body"])
+    if body == comment["body"]:
+        return
+    comment_endpoint = endpoint.rsplit("/", 1)[0] + f"/comments/{comment['id']}"
+    latest = api(comment_endpoint)
+    if not isinstance(latest, dict) or latest.get("body") != comment["body"] or (
+        latest.get("updated_at") != comment.get("updated_at")
+    ):
+        raise ValueError("the triage comment changed during reassessment")
+    updated = api("--method", "PATCH", comment_endpoint, "--raw-field", f"body={body}")
+    if not isinstance(updated, dict) or updated.get("body") != body:
+        raise ValueError("GitHub did not confirm the triage comment update")
+
+
+def apply(item, endpoint, staged=False, reassess_existing=False):
+    eligible = qualifies(item)
+    if not eligible and not reassess_existing:
         return "not eligible"
     if staged:
         return "staged"
+    reason = text(item, "reason")
+    if reassess_existing and (
+        "\n" in reason or "\r" in reason or "@" in reason or len(reason) > 600
+    ):
+        raise ValueError("the reason must be a single line of at most 600 characters without mentions")
 
     state = snapshot(endpoint)
     if not state["valid"]:
@@ -154,18 +211,30 @@ def apply(item, endpoint, staged=False):
         raise ValueError("the issue has no type")
     if state["issue_type"].casefold() != item["issue_type"].casefold():
         raise ValueError("the requested type differs from the issue's current type")
-    if state["present"]:
-        return "already present"
-    if state["removed"]:
-        return "previously removed"
+    comment = existing_triage_comment(endpoint) if reassess_existing else None
+    if not eligible:
+        result = "not eligible"
+    elif state["present"]:
+        result = "already present"
+    elif state["removed"]:
+        result = "previously removed"
+    else:
+        labels = api("--method", "POST", endpoint + "/labels", "--raw-field", "labels[]=spec-driven")
+        if not isinstance(labels, list) or not any(
+            isinstance(label, dict) and label.get("name", "").casefold() == LABEL
+            for label in labels
+        ):
+            raise ValueError("GitHub did not confirm the spec-driven label")
+        result = "applied"
 
-    labels = api("--method", "POST", endpoint + "/labels", "--raw-field", "labels[]=spec-driven")
-    if not isinstance(labels, list) or not any(
-        isinstance(label, dict) and label.get("name", "").casefold() == LABEL
-        for label in labels
-    ):
-        raise ValueError("GitHub did not confirm the spec-driven label")
-    return "applied"
+    if reassess_existing:
+        current = snapshot(endpoint)
+        if not current["valid"] or not current["issue_type"] or (
+            current["issue_type"].casefold() != item["issue_type"].casefold()
+        ):
+            raise ValueError("the issue changed during reassessment")
+        update_triage_comment(endpoint, comment, current, eligible, reason)
+    return result
 
 
 def write_outputs(values):
@@ -198,7 +267,12 @@ def main():
     if len(requests) > 1:
         raise ValueError("only one Spec Kit classification is allowed")
     result = (
-        apply(requests[0], endpoint, os.environ.get("GH_AW_SAFE_OUTPUTS_STAGED") == "true")
+        apply(
+            requests[0],
+            endpoint,
+            os.environ.get("GH_AW_SAFE_OUTPUTS_STAGED") == "true",
+            os.environ.get("REASSESS_EXISTING") == "true",
+        )
         if requests
         else "not requested"
     )

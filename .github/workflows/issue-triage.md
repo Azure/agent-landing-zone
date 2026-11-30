@@ -37,6 +37,28 @@ tools:
     mode: gh-proxy
     toolsets: [issues, repos]
 jobs:
+  require_manual_reassessment:
+    needs: [detection, safe_outputs, classify_spec_driven, spec_label_state]
+    if: >-
+      always() &&
+      needs.detection.result == 'success' &&
+      github.event_name == 'workflow_dispatch' &&
+      needs.spec_label_state.outputs.valid == 'true' &&
+      needs.spec_label_state.outputs.triaged == 'true' &&
+      needs.safe_outputs.result == 'success'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require a classification for an existing triage
+        env:
+          CLASSIFICATION_RESULT: ${{ needs.classify_spec_driven.result }}
+        run: |
+          if [ "$CLASSIFICATION_RESULT" != "success" ]; then
+            echo "::error::The existing triage was not reassessed."
+            exit 1
+          fi
+  safe_outputs:
+    needs: spec_label_state
   spec_label_state:
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -76,6 +98,7 @@ safe-outputs:
   add-comment:
     max: 1
     target: "${{ github.event.issue.number || inputs.issue_number }}"
+    staged: ${{ github.event_name == 'workflow_dispatch' && needs.spec_label_state.outputs.triaged == 'true' }}
   add-labels:
     allowed: ["triaged", "needs-info"]
     max: 2
@@ -147,11 +170,12 @@ safe-outputs:
         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
           with:
             persist-credentials: false
-        - name: Apply the decision if no removal overrides it
+        - name: Apply the decision and update an existing triage comment
           id: apply
           env:
-            GH_TOKEN: ${{ github.token }}
+            GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN || github.token }}
             ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+            REASSESS_EXISTING: ${{ github.event_name == 'workflow_dispatch' }}
           run: python .github/scripts/issue-triage-label.py apply
 timeout-minutes: 10
 ---
@@ -194,9 +218,11 @@ current label is authoritative; old triage recommendations are not.
   while it has the `needs-info` label. Go to
   "Requester reply" below.
 - **Manual triage**: fetch the open issue identified by `inputs.issue_number`.
-  If it was already triaged, reassess only the Spec Kit decision below. Do
-  not repeat the full triage or post another comment when the decision does
-  not change. Otherwise do the full triage below.
+  If it was already triaged, reassess only the Spec Kit decision below. Call
+  `classify_spec_driven` once even when the path is direct or the label is
+  already present or was removed. It updates the suggested path and reason
+  in the existing triage comment. Never call `add_comment` for this reassessment.
+  Otherwise do the full triage below.
 
 ## Full triage
 
@@ -283,18 +309,18 @@ The number of repositories, files, PRs, parameters, or unknown technical
 details does not independently trigger `spec-driven`. Do not add a `direct`
 label.
 
-When recommending a new `spec-driven` label, call `classify_spec_driven`
-once with the issue type and an issue-specific reason. For a Feature, set
+When recommending a new `spec-driven` label, or reassessing a previously
+triaged issue manually, call `classify_spec_driven` once with the issue type
+and a short, single-line issue-specific reason without mentions. For a Feature, set
 each `feature_*` field to true only when the corresponding exception fact
 is established. For a Bug, supply both decision descriptions, both options
 for each, and set `bug_decisions_open` and `bug_decisions_required` to true
 only when the issue establishes those facts. The workflow rechecks the
 criteria and label history before applying the label.
 
-For a previously triaged issue, add a short comment explaining the decision
-only when recommending a new `spec-driven` label and no existing triage
-comment already explains the same evidence. Otherwise do not add a
-comment merely to report the assessment.
+Never add a comment merely to report a reassessment. For a manual reassessment,
+the workflow updates the existing triage comment, preserves its other content
+and reports an error if that comment cannot be identified or edited.
 
 ## Requester reply
 

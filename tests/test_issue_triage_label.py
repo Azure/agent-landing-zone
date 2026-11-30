@@ -39,6 +39,24 @@ def issue(issue_type="Feature", labels=()):
     }
 
 
+def triage_comment(body=None):
+    return {
+        "id": 456,
+        "author_association": "MEMBER",
+        "user": {"login": "maintainer"},
+        "updated_at": "2026-01-01T00:00:00Z",
+        "body": body or (
+            "<!-- agent-lz-triage:v1 -->\r\n"
+            "### Automated triage\r\n\r\n"
+            "| Item | Result |\r\n"
+            "| --- | --- |\r\n"
+            "| Type | Task |\r\n"
+            "| Suggested path | `direct`: Old reason. |\r\n\r\n"
+            "Other content and @requester must remain untouched.\r\n"
+        ),
+    }
+
+
 class ClassificationTests(unittest.TestCase):
     def test_feature_defaults_to_spec_and_only_the_complete_exception_skips_it(self):
         self.assertTrue(triage.qualifies(request("Feature")))
@@ -120,6 +138,10 @@ class OverrideTests(unittest.TestCase):
     def test_staged_and_ineligible_requests_do_not_write(self, api):
         self.assertEqual(triage.apply(request("Feature"), self.endpoint, staged=True), "staged")
         self.assertEqual(triage.apply(request("Task"), self.endpoint), "not eligible")
+        self.assertEqual(
+            triage.apply(request("Task"), self.endpoint, staged=True, reassess_existing=True),
+            "staged",
+        )
         api.assert_not_called()
 
     @patch.object(triage, "api")
@@ -135,6 +157,112 @@ class OverrideTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             triage.apply(request("Feature"), self.endpoint)
         self.assertEqual(api.call_count, 2)
+
+
+class ReassessmentTests(unittest.TestCase):
+    endpoint = "repos/Azure/agent-landing-zone/issues/123"
+
+    @patch.object(triage, "api")
+    def test_feature_reassessment_applies_label_and_updates_existing_comment(self, api):
+        comment = triage_comment()
+        before = issue(labels=["triaged"])
+        after = issue(labels=["triaged", "spec-driven"])
+        expected = comment["body"].replace(
+            "| Suggested path | `direct`: Old reason. |",
+            "| Suggested path | `spec-driven`: The issue identifies the relevant behavior. |",
+        )
+        api.side_effect = [
+            before, [[]], [[comment]], [{"name": "spec-driven"}],
+            after, [[]], comment, {"body": expected},
+        ]
+        self.assertEqual(
+            triage.apply(request("Feature"), self.endpoint, reassess_existing=True), "applied"
+        )
+        posts = [call.args for call in api.call_args_list if call.args[:2] == ("--method", "POST")]
+        self.assertEqual(posts, [
+            ("--method", "POST", self.endpoint + "/labels", "--raw-field", "labels[]=spec-driven")
+        ])
+        self.assertEqual(api.call_args_list[-1].args[-1], f"body={expected}")
+
+    @patch.object(triage, "api")
+    def test_reuses_paginated_comment_and_preserves_every_other_line(self, api):
+        comment = triage_comment()
+        item = request("Task", reason="Maintenance | no new behavior.")
+        expected = comment["body"].replace(
+            "| Suggested path | `direct`: Old reason. |",
+            "| Suggested path | `direct`: Maintenance &#124; no new behavior. |",
+        )
+        current = issue("Task", labels=["triaged"])
+        api.side_effect = [current, [[]], [[], [comment]], current, [[]], comment, {"body": expected}]
+        self.assertEqual(triage.apply(item, self.endpoint, reassess_existing=True), "not eligible")
+        self.assertEqual(
+            api.call_args_list[-1].args,
+            ("--method", "PATCH", "repos/Azure/agent-landing-zone/issues/comments/456",
+             "--raw-field", f"body={expected}"),
+        )
+        self.assertFalse(any(call.args[:2] == ("--method", "POST") for call in api.call_args_list))
+
+    @patch.object(triage, "api")
+    def test_manual_label_is_respected_even_for_a_task(self, api):
+        comment = triage_comment()
+        current = issue("Task", labels=["triaged", "spec-driven"])
+        expected = comment["body"].replace(
+            "| Suggested path | `direct`: Old reason. |",
+            "| Suggested path | `spec-driven`: The current label selects this path. "
+            "The issue identifies the relevant behavior. |",
+        )
+        api.side_effect = [current, [[]], [[comment]], current, [[]], comment, {"body": expected}]
+        self.assertEqual(
+            triage.apply(request("Task"), self.endpoint, reassess_existing=True), "not eligible"
+        )
+        self.assertFalse(any(call.args[:2] == ("--method", "POST") for call in api.call_args_list))
+        self.assertEqual(api.call_args_list[-1].args[-1], f"body={expected}")
+
+    @patch.object(triage, "api")
+    def test_previous_removal_remains_authoritative_in_the_updated_comment(self, api):
+        comment = triage_comment()
+        current = issue(labels=["triaged"])
+        history = [[{"event": "unlabeled", "label": {"name": "spec-driven"}}]]
+        expected = comment["body"].replace(
+            "| Suggested path | `direct`: Old reason. |",
+            "| Suggested path | `direct`: The current label is absent; the maintainer's choice "
+            "takes precedence. The issue identifies the relevant behavior. |",
+        )
+        api.side_effect = [current, history, [[comment]], current, history, comment, {"body": expected}]
+        self.assertEqual(
+            triage.apply(request("Feature"), self.endpoint, reassess_existing=True),
+            "previously removed",
+        )
+        self.assertFalse(any(call.args[:2] == ("--method", "POST") for call in api.call_args_list))
+        self.assertEqual(api.call_args_list[-1].args[-1], f"body={expected}")
+
+    @patch.object(triage, "api")
+    def test_missing_or_untrusted_comment_fails_before_adding_the_label(self, api):
+        untrusted = {**triage_comment(), "author_association": "NONE"}
+        api.side_effect = [issue(labels=["triaged"]), [[]], [[untrusted]]]
+        with self.assertRaisesRegex(ValueError, "exactly one trusted"):
+            triage.apply(request("Feature"), self.endpoint, reassess_existing=True)
+        self.assertFalse(any(call.args[:2] == ("--method", "POST") for call in api.call_args_list))
+
+    @patch.object(triage, "api")
+    def test_concurrent_comment_edit_is_not_overwritten(self, api):
+        comment = triage_comment()
+        current = issue("Task", labels=["triaged"])
+        changed = {**comment, "body": comment["body"] + "Maintainer update.\r\n"}
+        api.side_effect = [current, [[]], [[comment]], current, [[]], changed]
+        with self.assertRaisesRegex(ValueError, "changed during reassessment"):
+            triage.apply(request("Task"), self.endpoint, reassess_existing=True)
+        self.assertFalse(any(call.args[:2] == ("--method", "PATCH") for call in api.call_args_list))
+
+    @patch.object(triage, "api")
+    def test_edit_permission_failure_never_creates_a_replacement_comment(self, api):
+        comment = triage_comment()
+        current = issue("Task", labels=["triaged"])
+        api.side_effect = [current, [[]], [[comment]], current, [[]], comment,
+                           triage.GitHubAPIError("HTTP 403: cannot edit")]
+        with self.assertRaisesRegex(triage.GitHubAPIError, "cannot edit"):
+            triage.apply(request("Task"), self.endpoint, reassess_existing=True)
+        self.assertFalse(any(call.args[:2] == ("--method", "POST") for call in api.call_args_list))
 
 
 if __name__ == "__main__":
