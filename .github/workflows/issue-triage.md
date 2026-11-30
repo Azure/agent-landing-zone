@@ -255,6 +255,7 @@ current label is authoritative; old triage recommendations are not.
 6. Call `add_comment` once with this format. Include the "Questions" part
    only when information is missing. Ask at most five numbered questions.
    Each question asks for one missing item and says why it is needed.
+   Always end the comment with the `**Note:**` line.
 
    ```markdown
    <!-- agent-lz-triage:v1 -->
@@ -275,9 +276,9 @@ current label is authoritative; old triage recommendations are not.
 
    1. <question>
 
-   The current `spec-driven` label, not this recommendation, determines the
-   path. A maintainer confirms the triage, sets the Milestone and moves the
-   issue to Backlog.
+   **Note:** A maintainer confirms this triage, sets the Milestone and moves
+   the issue to Backlog. The current `spec-driven` label, not this
+   recommendation, determines the path.
    ```
 
 7. Call `add_labels` with `triaged`. If you asked questions, also add
