@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -37,3 +38,34 @@ def test_installation_metadata_agrees():
             ).read_text(encoding="utf-8")
         )
         assert manifest["version"] == state["version"]
+
+
+def test_bug_extension_and_copilot_skills_are_available():
+    registry = json.loads(
+        (ROOT / ".specify" / "extensions" / ".registry").read_text(encoding="utf-8")
+    )
+    bug = registry["extensions"]["bug"]
+    assert bug["enabled"] is True
+    expected_skills = {
+        "speckit-bug-assess",
+        "speckit-bug-fix",
+        "speckit-bug-test",
+    }
+    assert expected_skills <= set(bug["registered_skills"])
+
+    extension_manifest = ROOT / ".specify" / "extensions" / "bug" / "extension.yml"
+    assert bug["manifest_hash"] == (
+        "sha256:" + hashlib.sha256(extension_manifest.read_bytes()).hexdigest()
+    )
+    version = re.search(
+        r"""(?m)^  version:\s*["']?([^"'\s]+)""",
+        extension_manifest.read_text(encoding="utf-8"),
+    )
+    assert version is not None and version.group(1) == bug["version"]
+    for skill in expected_skills:
+        content = (ROOT / ".github" / "skills" / skill / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        assert f"name: {skill}\n" in content
+        assert "  source: extension:bug\n" in content
+        assert f"  version: {bug['version']}\n" in content
