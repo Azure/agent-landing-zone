@@ -163,9 +163,9 @@ decision under `docs/adr/` before implementing broad or high-risk changes.
 
 ## Spec-driven issues
 
-An issue is spec-driven when it has the `spec-driven` label or its triage
-comment shows `spec-driven` as the suggested path. For a spec-driven issue,
-plan before implementing:
+An issue is spec-driven only when it currently has the `spec-driven` label.
+Maintainers can add or remove that label; an earlier triage comment does not
+override their choice. For a spec-driven issue, plan before implementing:
 
 1. Run the Spec Kit skills in order: `speckit-specify`, `speckit-clarify`,
    `speckit-plan`, and `speckit-tasks`.
