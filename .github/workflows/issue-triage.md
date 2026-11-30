@@ -31,7 +31,7 @@ permissions:
   copilot-requests: write
 engine:
   id: copilot
-  version: "1.0.80"
+  version: "1.0.103"
 tools:
   github:
     mode: gh-proxy
