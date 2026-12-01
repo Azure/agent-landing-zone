@@ -135,16 +135,57 @@ def render_publication(root: Path, environment: Mapping[str, str], digest: str) 
 # azd gates deploying an already-built image (AZD_AGENT_SKIP_ACR / image
 # passthrough) to a Foundry hosted agent behind this preview feature.
 ACR_REUSE_FEATURE = {"AZD_ALPHA_ENABLE_FOUNDRY_ACR_REUSE": "true"}
+ERROR_EXCERPT_LINES = 20
+_VERB = re.compile(r"[a-z][a-z0-9-]*")
+_SECRET_PATTERNS = (
+    (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_.-]+"), "<redacted-token>"),
+    (re.compile(r"(?i)\b(bearer)\s+\S+"), r"\1 <redacted>"),
+    (re.compile(
+        r"(?i)\b(account ?key|shared ?access ?key|shared ?access ?signature|sig|password|secret"
+        r"|client[_-]?secret|access[_-]?token|api[_-]?key|connection ?string)(\s*[=:]\s*)\S+"
+    ), r"\1\2<redacted>"),
+    (re.compile(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"), "<guid>"),
+)
+
+
+def command_label(arguments: list[str]) -> str:
+    """Program and subcommand verbs only; arguments can carry setting values."""
+    label = [Path(arguments[0]).stem.lower()] if arguments else []
+    for part in arguments[1:4]:
+        if not _VERB.fullmatch(part):
+            break
+        label.append(part)
+    return " ".join(label) or "<command>"
+
+
+def error_excerpt(text: str, sensitive: list[str], limit: int = ERROR_EXCERPT_LINES) -> str:
+    """Return the last lines of CLI output with known and likely secrets removed."""
+    for value in sorted({value for value in sensitive if len(value) >= 6}, key=len, reverse=True):
+        text = text.replace(value, "<redacted>")
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+    lines = [line.rstrip()[:400] for line in text.splitlines() if line.strip()]
+    return "\n".join(lines[-limit:])
 
 
 def _run(
     arguments: list[str], *, cwd: Path, run: Run, env: Mapping[str, str] | None = None,
+    sensitive: list[str] | None = None,
 ) -> subprocess.CompletedProcess:
     options = {} if env is None else {"env": dict(env)}
     result = run(arguments, cwd=cwd, capture_output=True, text=True, check=False, timeout=1800, **options)
     if result.returncode:
-        # Never echo CLI input/output; settings can include reference metadata.
-        raise RuntimeError("Native application lifecycle command failed; inspect local CLI diagnostics securely.")
+        label = command_label(arguments)
+        values = [part for part in arguments[len(label.split()):] if not part.startswith("-")]
+        # Never echo CLI input; argument, environment and setting values are redacted.
+        excerpt = error_excerpt(
+            result.stderr or result.stdout or "",
+            values + list((env or {}).values()) + list(sensitive or []),
+        )
+        if excerpt:
+            LOGGER.error("'%s' output (last %d lines, redacted):\n%s", label, ERROR_EXCERPT_LINES, excerpt)
+        raise RuntimeError(f"Native application lifecycle command '{label}' failed with exit code {result.returncode}.")
     return result
 
 
@@ -252,7 +293,7 @@ def prepare_container_apps(root: Path, environment: Mapping[str, str], *, run: R
             _run([
                 resolve_az_command(), "containerapp", "update", "--name", names[service],
                 "--resource-group", group, "--subscription", subscription, "--yaml", str(path),
-            ], cwd=root, run=run)
+            ], cwd=root, run=run, sensitive=list(settings.values()))
     return settings
 
 

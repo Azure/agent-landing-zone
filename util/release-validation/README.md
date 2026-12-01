@@ -84,10 +84,26 @@ or credential is needed. An unavailable query emits a warning and is not
 treated as evidence of an outage. Event descriptions and impacted subscription
 or tenant identifiers are not included in the evidence.
 
-`report.py` opens or updates `Release validation regression in <tag>` issues
-with the provider, reasons and run link. Availability and harness failures
-produce warnings without regression issues, irrespective of consecutive days.
-Issues are identified by a hidden marker, not just their title.
+`classify.py` also records, per provider, the failed step and exit code, a
+cause (`product`, `azure`, `harness` or `unknown`), the most relevant error
+lines with a second secret redaction, a short cause signature (provider, step
+and the first error line without volatile values), steps recovered by a retry
+and read-only diagnostics captured before teardown (`diagnostic` steps, such as
+recent ACR runs). Diagnostic steps never become the failed step.
+
+`azd deploy` is retried once only when its output matches a known transient
+signature (for example `InternalServerError`, `ServiceUnavailable`,
+`TooManyRequests` or an ACR run that succeeded without listing its output
+image). The failed attempt stays in the evidence and a recovered run lists it.
+
+`report.py` writes that diagnosis, the last good run read from the release
+notes evidence, the uncertainties and a next step for the category to the run
+summary. Only regressions open or update a `Release validation regression in
+<tag>` issue with the same diagnosis. A repeated signature adds a short
+comment. A new signature replaces the body and keeps the previous body in a
+comment. Availability, harness and ambiguous failures produce warnings without
+issues, irrespective of consecutive days. Issues are identified by a hidden
+marker, not just their title.
 
 For ambiguous candidate failures, the workflow dispatches a Latest baseline
 with the same ambiguous providers, region and hosted-agent resource scope,
@@ -95,9 +111,11 @@ using internal `compare_for` and `compare_run` inputs. Promotion is forcibly
 disabled. A passing baseline reports the candidate regression. A failed
 baseline is inconclusive, not proof of an Azure outage, and cannot recursively
 dispatch another comparison. An ambiguous failure of Latest has no independent
-baseline and requires maintainer investigation.
+baseline. It opens no issue and its diagnosis stays in the run summary.
 
-Both-provider success closes marked regression issues for that exact tag only.
+Both-provider success closes marked regression issues for that exact tag only,
+and the legacy `Scheduled release validation failed for <tag>` issues. The
+issue history is preserved.
 An older issue is not automatically closed just because another version passes.
 If a fix requires a new version, review the new evidence and close the older
 issue explicitly. No release tag is moved.

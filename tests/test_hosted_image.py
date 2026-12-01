@@ -240,6 +240,57 @@ class RunAcrBuildAndWaitTests(unittest.TestCase):
 
     @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
     @patch("config.deployment.hosted_image.subprocess.run")
+    def test_waits_for_output_images_after_success(
+        self, mock_run: MagicMock, _mock_cli: MagicMock
+    ) -> None:
+        def show(images: list[dict]) -> subprocess.CompletedProcess:
+            return subprocess.CompletedProcess(
+                args=[], returncode=0, stderr="",
+                stdout=json.dumps({"status": "Succeeded", "outputImages": images}),
+            )
+
+        mock_run.side_effect = [
+            subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=json.dumps({"runId": "abc"}), stderr=""
+            ),
+            show([]),
+            show([{"repository": "agent-app-orchestrator", "tag": "v3.9.0-hosted", "digest": BASE_DIGEST}]),
+        ]
+
+        digest = run_acr_build_and_wait(
+            ["az", "acr", "build"], registry="myregistry",
+            image_name="agent-app-orchestrator", image_tag="v3.9.0-hosted",
+            poll_interval=0, output_grace=60,
+        )
+
+        self.assertEqual(BASE_DIGEST, digest)
+        self.assertEqual(3, mock_run.call_count)
+
+    @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
+    @patch("config.deployment.hosted_image.subprocess.run")
+    def test_fails_when_output_image_never_appears(
+        self, mock_run: MagicMock, _mock_cli: MagicMock
+    ) -> None:
+        mock_run.side_effect = [
+            subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=json.dumps({"runId": "abc"}), stderr=""
+            ),
+            subprocess.CompletedProcess(
+                args=[], returncode=0, stderr="",
+                stdout=json.dumps({"status": "Succeeded", "outputImages": [
+                    {"repository": "other", "tag": "x", "digest": BASE_DIGEST}]}),
+            ),
+        ]
+
+        with self.assertRaisesRegex(RuntimeError, r"after 0 seconds \(output images: other:x\)"):
+            run_acr_build_and_wait(
+                ["az", "acr", "build"], registry="myregistry",
+                image_name="agent-app-orchestrator", image_tag="v3.9.0-hosted",
+                poll_interval=0, output_grace=0,
+            )
+
+    @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
+    @patch("config.deployment.hosted_image.subprocess.run")
     def test_fails_closed_when_build_run_fails(
         self, mock_run: MagicMock, _mock_cli: MagicMock
     ) -> None:
