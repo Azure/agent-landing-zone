@@ -527,10 +527,10 @@ resource "azurerm_virtual_machine_extension" "jumpbox_bootstrap" {
   auto_upgrade_minor_version = true
   tags                       = local.compute_tags
   settings = jsonencode({
-    fileUris = ["https://raw.githubusercontent.com/Azure/bicep-ptn-aiml-landing-zone/refs/tags/${local.compute_manifest.infra.source.tag}/install.ps1"]
+    fileUris = ["https://raw.githubusercontent.com/Azure/agent-landing-zone/refs/tags/${local.compute_manifest.tag}/scripts/infra/install.ps1"]
     commandToExecute = join(" ", [
       "powershell.exe -ExecutionPolicy Unrestricted -File install.ps1",
-      "-release ${local.compute_manifest.infra.source.tag}",
+      "-release ${local.compute_manifest.tag}",
       "-UseUAI ${var.useUAI}", "-ResourceToken ${local.resource_token}",
       "-AzureTenantId ${local.deployment_context.tenant_id}",
       "-AzureLocation \"${local.effective_locations.main}\"",

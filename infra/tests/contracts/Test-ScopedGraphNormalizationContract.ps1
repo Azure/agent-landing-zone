@@ -62,6 +62,9 @@ try {
     }
 
     $mutations = @(
+        @{ Name = 'jumpbox uses provenance pin'; Change = { param($t) $t.variables._jumpboxRelease = "[variables('_manifest').infra.source.tag]" } },
+        @{ Name = 'jumpbox installer follows main'; Change = { param($t) $t.variables._fileUris[0] = 'https://raw.githubusercontent.com/Azure/agent-landing-zone/main/scripts/infra/install.ps1' } },
+        @{ Name = 'jumpbox checkout uses different release'; Change = { param($t) $t.resources.cse.properties.parameters.commandToExecute.value = $t.resources.cse.properties.parameters.commandToExecute.value.Replace("variables('_jumpboxRelease')", "'v0.0.0'") } },
         @{ Name = 'metadata extra secret field'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.connectionString = 'prohibited' } },
         @{ Name = 'metadata disabled slot lost'; Change = { param($t) $null = $t.outputs.DEPLOYMENT_METADATA.value.resources.Remove('appConfig') } },
         @{ Name = 'metadata wrong provider'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.context.provider = 'terraform' } },

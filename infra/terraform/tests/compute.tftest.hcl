@@ -370,10 +370,11 @@ run "isolated_registry_pool_jumpbox_and_uai" {
   }
   assert {
     condition = (
-      endswith(jsondecode(azurerm_virtual_machine_extension.jumpbox_bootstrap["this"].settings).fileUris[0], "/refs/tags/${local.compute_manifest.infra.source.tag}/install.ps1") &&
+      jsondecode(azurerm_virtual_machine_extension.jumpbox_bootstrap["this"].settings).fileUris == ["https://raw.githubusercontent.com/Azure/agent-landing-zone/refs/tags/${local.compute_manifest.tag}/scripts/infra/install.ps1"] &&
+      strcontains(jsondecode(azurerm_virtual_machine_extension.jumpbox_bootstrap["this"].settings).commandToExecute, "-release ${local.compute_manifest.tag} ") &&
       strcontains(jsondecode(azurerm_virtual_machine_extension.jumpbox_bootstrap["this"].settings).commandToExecute, "-AzureResourceGroupName \"rg-tf-compute\"")
     )
-    error_message = "Jumpbox bootstrap must reuse the manifest-pinned installer and safely quote destination arguments."
+    error_message = "Jumpbox bootstrap must pin the local installer and checkout to the umbrella release and safely quote destination arguments."
   }
   assert {
     condition = (

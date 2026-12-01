@@ -1172,9 +1172,10 @@ module componentFlagValidation 'modules/validation/component-flags.bicep' = {
 // ----------------------------------------------------------------------
 
 // The repository-root manifest.json is the single release manifest: `components`
-// feed the jumpbox clone list and `infra.source.tag` pins install.ps1 (ADR-0015).
+// feed the jumpbox clone list and `tag` pins install.ps1 and its checkout.
+// `infra.source` is incorporation provenance only (ADR-0015).
 var _manifest = loadJsonContent('../../manifest.json')
-var _infraSourceTag = _manifest.infra.source.tag
+var _jumpboxRelease = _manifest.tag
 var _azdTags = { 'azd-env-name': environmentName }
 var _modeTags = { deploymentMode: deploymentMode, 'ai-lz-version': 'v2.0.0' }
 var _tags = union(_azdTags, _modeTags, deploymentTags)
@@ -1184,13 +1185,8 @@ var _applicationResourceGroupName = empty(applicationResourceGroupName) ? resour
 var _networkResourceGroupName = empty(networkResourceGroupName) ? resourceGroup().name : networkResourceGroupName
 
 // Derive the list of additional Git repositories to clone onto the jumpbox
-// directly from `manifest.json#components`. Consumers that use this landing
-// zone as a Bicep module / git submodule overlay their own `manifest.json`
-// (the documented submodule pattern) and so control the components there as
-// the single source of truth, without needing per-deployment Bicep params.
-// The derived CSV strings are forwarded to install.ps1 via the CSE
-// commandToExecute as `-ExtraRepoUrls/-ExtraRepoTags/-ExtraRepoNames`. See
-// issue #22.
+// directly from `manifest.json#components`. Forward the reviewed local list
+// to install.ps1 so local component overrides remain available on the VM.
 var _manifestComponents = _manifest.?components ?? []
 var _extraRepoUrls  = [for c in _manifestComponents: c.repo]
 var _extraRepoTags  = [for c in _manifestComponents: c.?tag ?? c.?branch ?? 'main']
@@ -2293,7 +2289,7 @@ module assignCosmosDBCosmosDbBuiltInDataContributorTestVm 'modules/security/cosm
 }
 
 var _fileUris = [
-  'https://raw.githubusercontent.com/Azure/bicep-ptn-aiml-landing-zone/refs/tags/${_infraSourceTag}/install.ps1'
+  'https://raw.githubusercontent.com/Azure/agent-landing-zone/refs/tags/${_jumpboxRelease}/scripts/infra/install.ps1'
 ]
 
 // Windows CustomScriptExtension has a FIXED 90-minute platform provisioning
@@ -2304,11 +2300,9 @@ var _fileUris = [
 // therefore self-limiting: it caps every network operation and tracks an
 // overall wall-clock budget (~75 min) so it always reports a terminal status
 // before the 90-minute cap, skipping OPTIONAL steps (Python, win-acme,
-// component/extra repos) under low budget while keeping CORE steps fatal. See
-// issue #82. NOTE: this script is fetched from the tag pinned in
-// `manifest.json#infra.source.tag` (and passed as `-release`), so a fix to
-// install.ps1 only takes effect once a new tag containing it is published AND
-// `infra.source.tag` is bumped to that tag.
+// component/extra repos) under low budget while keeping CORE steps fatal.
+// The script and checkout use the same umbrella release (`manifest.json#tag`,
+// passed as `-release`). Installer changes ship with the next umbrella release.
 module cse 'modules/networking/jumpbox-extension.bicep' = if (_deployJumpbox && deploySoftware) {
   scope: resourceGroup(_networkResourceGroupName)
   name: 'jumpboxExtensionDeployment'
@@ -2317,7 +2311,7 @@ module cse 'modules/networking/jumpbox-extension.bicep' = if (_deployJumpbox && 
     location: location
     forceUpdateTag: deployment().name
     fileUris: _fileUris
-    commandToExecute: 'powershell.exe -ExecutionPolicy Unrestricted -File install.ps1 -release ${_infraSourceTag} -UseUAI ${_useUAI} -ResourceToken ${resourceToken} -AzureTenantId ${subscription().tenantId} -AzureLocation ${location} -AzureSubscriptionId ${subscription().subscriptionId} -AzureResourceGroupName ${resourceGroup().name} -AzdEnvName ${environmentName} -ExtraRepoUrls "${join(_extraRepoUrls, ',')}" -ExtraRepoTags "${join(_extraRepoTags, ',')}" -ExtraRepoNames "${join(_extraRepoNames, ',')}"'
+    commandToExecute: 'powershell.exe -ExecutionPolicy Unrestricted -File install.ps1 -release ${_jumpboxRelease} -UseUAI ${_useUAI} -ResourceToken ${resourceToken} -AzureTenantId ${subscription().tenantId} -AzureLocation ${location} -AzureSubscriptionId ${subscription().subscriptionId} -AzureResourceGroupName ${resourceGroup().name} -AzdEnvName ${environmentName} -ExtraRepoUrls "${join(_extraRepoUrls, ',')}" -ExtraRepoTags "${join(_extraRepoTags, ',')}" -ExtraRepoNames "${join(_extraRepoNames, ',')}"'
   }
   dependsOn: [
     testVm
