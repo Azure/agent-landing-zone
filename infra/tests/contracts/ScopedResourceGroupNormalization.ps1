@@ -298,7 +298,9 @@ function ConvertTo-HistoricalFoundationGraph {
     # product manifest. The compiled object must still match the actual root.
     $foundation = Get-Content (Join-Path $PSScriptRoot 'fixtures\historical-foundation-manifest.json') -Raw | ConvertFrom-Json -AsHashtable
     Assert-ScopedValue $copy.variables['$fxv#0'] $umbrella '/variables/loadedUmbrellaManifest'
-    Assert-ScopedValue $umbrella.infra.source.tag $foundation.tag '/manifest/infraSourceTag'
+    if ($umbrella.Contains('infra')) {
+        throw 'SCOPED: the release manifest must not carry retired infra.source provenance (ADR-0042).'
+    }
     if ($umbrella.tag -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
         throw 'SCOPED: invalid umbrella release version.'
     }

@@ -37,7 +37,8 @@ It runs both providers' offline contracts without Azure authentication.
 - The external Terraform automation retirement guard, scanning current
   operational source and rejecting retired dispatch and credential references.
 - The repository-owned Windows jumpbox bootstrap: both providers pin the
-  installer and checkout to root `manifest.json.tag`, never `infra.source`.
+  installer and checkout to root `manifest.json.tag`. The root manifest has
+  no `infra` source pin (ADR-0042).
   The compiled contract checks the CSE feature gate and existing GitHub
   firewall hosts and rejects retired foundation references in operational
   `infra/` and `scripts/` sources. Mocked setup tests exercise the real checkout,
@@ -147,8 +148,8 @@ live DTS, private DNS, RBAC or provider-parity validation.
 `historical-foundation-manifest.json` contains exactly the four fields from
 the retired incorporated manifest at `v2.7.3`. It is only a regression fixture,
 not deployment or release configuration. The normalizer first checks the
-compiled manifest against the actual repository-root manifest and verifies
-`infra.source.tag` against the historical fixture. Existing incorporation
+compiled manifest against the actual repository-root manifest and rejects a
+retired `infra` source pin. Existing incorporation
 allowlists continue to protect source/component pins and shape. The Storage
 contract checks the projected manifest against the exact fixture, including
 negative mutations, then normalizes only `tag` and `ailz_tag` to `v2.6.1` for

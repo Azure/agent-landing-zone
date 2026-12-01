@@ -41,13 +41,30 @@ installer at `v2.7.3`. Both providers download it from this repository at
 this repository into the existing `C:\github\ai-lz` location and reads its
 manifest. Preserve timeouts, retry limits, optional-step budgets and fatal core
 failures. Preserve local component overrides without cloning exact duplicates.
-`infra.source` remains incorporation provenance only.
+
+Remove `infra.source` from the active `manifest.json`. The infrastructure ships
+from `Azure/agent-landing-zone` and is versioned by the umbrella release tag,
+so it no longer has a separate source pin. Future release notes and changelog
+component tables list only the runtime components in `manifest.json`
+`components[]`, without an `infra / AI Landing Zone` row. Published release
+notes and existing changelog entries stay unchanged.
+
+The historical incorporation provenance that `infra.source` recorded is
+preserved here:
+
+| Field | Value |
+| --- | --- |
+| Repository | `https://github.com/Azure/bicep-ptn-aiml-landing-zone.git` |
+| Tag | `v2.7.3` |
+| Commit | `97e2375b89dcda4900d75aac9e7ffb7b20cce165` |
 
 ## Consequences
 
 Installer changes now ship in the umbrella release. Existing paths, tooling
 and access requirements stay the same. Historical foundation fixtures remain
-test-only and are not rewritten to disguise the change.
+test-only and are not rewritten to disguise the change. ADR-0015's requirement
+to record provenance in `manifest.json` `infra.source` is superseded by this
+ADR. Re-synchronizing from the retired repository is no longer expected.
 
 ## Adoption and migration
 

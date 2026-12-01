@@ -8,9 +8,9 @@ applyTo: "manifest.json,CHANGELOG.md,.gitmodules,scripts/preDeploy.ps1,scripts/p
 - `manifest.json` is the authoritative list of runtime components and tags.
 - Keep the umbrella `manifest.json` `tag` equal to the release branch,
   changelog, Git tag, and GitHub Release version.
-- Keep `manifest.json` `infra.source` (`repo`, `tag`, `commit`) aligned with the
-  AI Landing Zone release incorporated into the Bicep foundation. Do not use
-  this field for the local Terraform composition or its dependency pins.
+- `infra/` is versioned by the umbrella `manifest.json` `tag` and has no
+  separate source pin (ADR-0042). Do not add an `infra / AI Landing Zone` row
+  to future component version tables.
 - Require Bicep-to-Terraform and Terraform-to-Bicep parity assessment for every
   infrastructure change, including patches. Record counterpart changes or
   justified non-impact and evidence for each provider; never infer deployed
