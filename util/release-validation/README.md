@@ -60,13 +60,70 @@ Every day at 09:00 UTC the workflow picks its target with both providers:
 
 - When a pre-release with a higher `vX.Y.Z` than the Latest release exists, it
   validates the newest one and promotes it to Latest when both providers pass.
-  A failure opens no issue, because the release is still a candidate.
+  A failure is classified before deciding whether to open an issue.
 - Otherwise it revalidates the Latest release without promotion. A pass adds a
   compact line (date, providers, workflow run) under `## Validation` in the
   release notes (`evidence.py amend-history`), after the promotion evidence.
-  Only the last 30 lines are kept. A failure opens a GitHub issue, or comments
-  on the open one. Fix it on a feature branch, cut a patch release as a
-  pre-release and the next daily run validates it.
+  Only the last 30 lines are kept. Confirmed regressions open a GitHub issue,
+  or update the existing automation-owned issue for the tag.
+
+### Failure classification
+
+`classify.py` examines the failed command, excluding teardown and previous
+retries, for known Azure availability errors or product errors such as Bicep
+compiler errors, invalid Terraform configuration and Python import/syntax
+errors. Generic timeouts, smoke failures and mixed error types remain ambiguous.
+
+After a failed validation, the executor queries Azure Service Health using
+its existing subscription identity. The workflow filters that evidence. Only
+service issues overlapping the run and matching the region (or global) are
+retained. An incident can explain an otherwise unknown failure only when its
+service is mentioned in that command. It never hides a known product error.
+The OIDC identity retains its existing hub-scoped permissions. No role change
+or credential is needed. An unavailable query emits a warning and is not
+treated as evidence of an outage. Event descriptions and impacted subscription
+or tenant identifiers are not included in the evidence.
+
+`classify.py` also records, per provider, the failed step and exit code, a
+cause (`product`, `azure`, `harness` or `unknown`), the most relevant error
+lines with a second secret redaction, a short cause signature (provider, step
+and the first error line without volatile values), steps recovered by a retry
+and read-only diagnostics captured before teardown (`diagnostic` steps, such as
+recent ACR runs). Diagnostic steps never become the failed step.
+
+`azd deploy` is retried once only when its output matches a known transient
+signature (for example `InternalServerError`, `ServiceUnavailable`,
+`TooManyRequests` or an ACR run that succeeded without listing its output
+image). The failed attempt stays in the evidence and a recovered run lists it.
+
+`report.py` writes that diagnosis, the last good run read from the release
+notes evidence, the uncertainties and a next step for the category to the run
+summary. Only regressions open or update a `Release validation regression in
+<tag>` issue with the same diagnosis. A repeated signature adds a short
+comment. A new signature replaces the body and keeps the previous body in a
+comment. Availability, harness and ambiguous failures produce warnings without
+issues, irrespective of consecutive days. Issues are identified by a hidden
+marker, not just their title.
+
+For ambiguous candidate failures, the workflow dispatches a Latest baseline
+with the same ambiguous providers, region and hosted-agent resource scope,
+using internal `compare_for` and `compare_run` inputs. Promotion is forcibly
+disabled. A passing baseline reports the candidate regression. A failed
+baseline is inconclusive, not proof of an Azure outage, and cannot recursively
+dispatch another comparison. An ambiguous failure of Latest has no independent
+baseline. It opens no issue and its diagnosis stays in the run summary.
+
+Both-provider success closes marked regression issues for that exact tag only,
+and the legacy `Scheduled release validation failed for <tag>` issues. The
+issue history is preserved.
+An older issue is not automatically closed just because another version passes.
+If a fix requires a new version, review the new evidence and close the older
+issue explicitly. No release tag is moved.
+
+Comparisons share the existing single-run concurrency group. GitHub may replace
+a pending comparison with a newer queued validation or cleanup. The dispatch
+and its origin are recorded in the run summary. If it is replaced, redispatch
+the baseline or let the next scheduled candidate validation retry the diagnosis.
 
 Each run creates and removes two spokes, so it costs about the hourly price of
 one standard scenario for a few hours a day.
