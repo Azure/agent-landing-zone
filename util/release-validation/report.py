@@ -22,29 +22,121 @@ def gh(*args: str) -> str:
     return result.stdout.strip()
 
 
+LEGACY_TITLE = "Scheduled release validation failed for {tag}"
+NEXT_STEPS = {
+    "regression": "Product errors were found. Fix on a feature branch from develop, validate the fix and cut a "
+                  "patch release.",
+    "ambiguous": "The cause is not proven. Compare this run with the last good run and the Latest baseline "
+                 "before choosing a fix. Do not patch only because of this failure.",
+    "environment": "Azure or the validation harness failed, not the product. Revalidate later. A product patch "
+                   "is only needed if the same signature repeats.",
+}
+RUN_LINK = re.compile(r"\((https://github\.com/[^)\s]+/actions/runs/\d+)\)")
+
+
 def marker(tag: str) -> str:
     return f"<!-- release-validation-regression:{tag} -->"
 
 
-def issues(repo: str, tag: str) -> list[dict]:
-    title = f"Release validation regression in {tag}"
+def signature_marker(signature: str) -> str:
+    return f"<!-- release-validation-signature:{signature} -->"
+
+
+def last_good_runs(repo: str, tag: str) -> dict[str, str]:
+    """Latest passing run per provider, read from the release notes evidence."""
+    try:
+        body = gh("release", "view", tag, "--repo", repo, "--json", "body", "-q", ".body")
+    except (subprocess.CalledProcessError, OSError):
+        return {}
+    found: dict[str, str] = {}
+    for line in body.replace("\r\n", "\n").split("\n"):
+        link = RUN_LINK.search(line)
+        if not link:
+            continue
+        for provider in ("bicep", "terraform"):
+            if f"<!-- release-validation:{provider} -->" in line:
+                found.setdefault(provider, link.group(1))
+            elif "release-validation:history" in line and provider in line.lower() and "passed" in line:
+                date = re.search(r"Revalidated on (\S+):", line)
+                found[provider] = f"{link.group(1)} ({date.group(1)})" if date else link.group(1)
+    return found
+
+
+def uncertainties(result: dict) -> list[str]:
+    notes = []
+    if result["category"] != "regression" and not result.get("azure_codes") and not result.get("product_codes"):
+        notes.append("No known Azure or product error code was found in the failed step.")
+    excerpt = result.get("error_excerpt") or ""
+    if "inspect local CLI diagnostics securely" in excerpt:
+        notes.append("This release hides the failed CLI command and its output, so the root cause is not visible. "
+                     "Releases with the improved deploy diagnostics show the command, exit code and redacted output.")
+    if "succeeded without the expected image" in excerpt:
+        notes.append("ACR can report a run as Succeeded before its output images are listed. The image may exist, "
+                     "so this can be a transient race and not a product defect.")
+    if not result.get("diagnostics") and result["category"] != "passed":
+        notes.append("No pre-teardown diagnostics were captured.")
+    if result.get("teardown"):
+        notes.append(f"Teardown state: {result['teardown']}. The temporary environment is no longer available.")
+    return notes
+
+
+def diagnosis(result: dict, last_good: dict[str, str]) -> str:
+    """Markdown diagnosis for one provider, built only from sanitized evidence."""
+    lines = [f"### {result['provider']}: {result['category']}",
+             f"- Step: `{result.get('step')}` ({result.get('command_kind') or 'unknown'} command, "
+             f"exit {result.get('exit', 'unknown')})",
+             f"- Cause: {result.get('cause', 'unknown')}. {' '.join(result.get('reasons') or [])}"]
+    if result.get("signature"):
+        lines.append(f"- Signature: `{result['signature']}`")
+    if result.get("recovered"):
+        lines.append(f"- Recovered by retry: {', '.join(result['recovered'])}")
+    lines.append(f"- Last good run: {last_good.get(result['provider'], 'not found in the release notes')}")
+    if result.get("error_excerpt"):
+        lines += ["", "Relevant error output (sanitized):", "", "```text", result["error_excerpt"], "```"]
+    if result.get("diagnostics"):
+        lines += ["", "<details><summary>Diagnostics captured before teardown</summary>", "", "```text",
+                  result["diagnostics"], "```", "", "</details>"]
+    notes = uncertainties(result)
+    if notes:
+        lines += ["", "Uncertainties:"] + [f"- {note}" for note in notes]
+    if result["category"] in NEXT_STEPS:
+        lines += ["", f"Next step: {NEXT_STEPS[result['category']]}"]
+    return "\n".join(lines)
+
+
+def combined_signature(results: list[dict]) -> str:
+    return "-".join(sorted(result["signature"] for result in results if result.get("signature"))) or "unknown"
+
+
+def issues(repo: str, tag: str, legacy: bool = False) -> list[dict]:
+    title = LEGACY_TITLE.format(tag=tag) if legacy else f"Release validation regression in {tag}"
     found = json.loads(gh("issue", "list", "--repo", repo, "--state", "open",
                           "--search", f'"{title}" in:title', "--limit", "100", "--json", "number,title,body"))
-    return [issue for issue in found if issue["title"] == title and marker(tag) in issue["body"]]
+    return [issue for issue in found if issue["title"] == title and (legacy or marker(tag) in issue["body"])]
 
 
-def open_issue(repo: str, tag: str, body: str) -> None:
-    body = f"{marker(tag)}\n\n{body}"
+def open_issue(repo: str, tag: str, body: str, signature: str = "", run_url: str = "") -> None:
+    """Create one issue per tag. Same cause adds a short comment, a new cause updates the body."""
+    body = f"{marker(tag)}\n{signature_marker(signature)}\n\n{body}" if signature else f"{marker(tag)}\n\n{body}"
     existing = issues(repo, tag)
-    if existing:
-        if existing[0]["body"] != body:
-            gh("issue", "comment", str(existing[0]["number"]), "--repo", repo, "--body", body)
-    else:
+    if not existing:
         gh("issue", "create", "--repo", repo, "--title", f"Release validation regression in {tag}", "--body", body)
+        return
+    number, previous = str(existing[0]["number"]), existing[0]["body"]
+    if previous == body:
+        return
+    if signature and signature_marker(signature) in previous:
+        gh("issue", "comment", number, "--repo", repo, "--body",
+           f"Failed again with the same cause (signature `{signature}`): {run_url}")
+        return
+    gh("issue", "comment", number, "--repo", repo, "--body",
+       f"The failure cause changed. The issue body now shows the new diagnosis. Previous diagnosis:\n\n"
+       f"<details><summary>Previous body</summary>\n\n{previous}\n\n</details>")
+    gh("issue", "edit", number, "--repo", repo, "--body", body)
 
 
 def close_issues(repo: str, tag: str, run_url: str) -> None:
-    for issue in issues(repo, tag):
+    for issue in issues(repo, tag) + issues(repo, tag, legacy=True):
         gh("issue", "close", str(issue["number"]), "--repo", repo, "--comment",
            f"{tag} passed validation with Bicep and Terraform: {run_url}")
 
@@ -58,15 +150,19 @@ def report(
     lines = [f"## Failure classification: {tag}", f"Run: {run_url}"]
     for result in results:
         lines.append(f"- {result['provider']}: **{result['category']}**. {' '.join(result['reasons'])}")
+    failed = [result for result in results if result["category"] != "passed"]
+    last_good = last_good_runs(repo, tag) if failed or any(r.get("recovered") for r in results) else {}
+    for result in results:
+        if result["category"] != "passed" or result.get("recovered"):
+            lines += ["", diagnosis(result, last_good)]
+    lines.append("")
     regressions = [result for result in results if result["category"] == "regression"]
     ambiguous = [result["provider"] for result in results if result["category"] == "ambiguous"]
     if regressions:
-        details = "\n".join(
-            f"- {result['provider']}, step `{result.get('step')}`: {' '.join(result['reasons'])}"
-            for result in regressions
-        )
+        details = "\n\n".join(diagnosis(result, last_good) for result in failed)
         open_issue(repo, tag, f"Validation found product errors in {tag}.\n\n{details}\n\n"
-                   f"Evidence: {run_url}\n\nFix on a feature branch from develop and validate the fix.")
+                   f"Evidence: [workflow run and artifacts]({run_url}).",
+                   signature=combined_signature(regressions), run_url=run_url)
 
     all_passed = all(result["category"] == "passed" for result in results) and validate_result == "success"
     if compare_for:
@@ -94,7 +190,7 @@ def report(
            "-f", f"compare_for={tag}", "-f", f"compare_run={run_url}")
         lines.append(f"Requested a Latest baseline comparison ({latest}, {providers}) without promotion.")
     elif ambiguous:
-        lines.append("Latest has no independent baseline: cause unclear, maintainer investigation required.")
+        lines.append("Latest has no independent baseline: no issue opened. Use the diagnosis above before acting.")
 
     if not all_passed and not regressions:
         LOGGER.warning("::warning::%s", lines[-1] if ambiguous or compare_for else

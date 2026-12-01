@@ -9,6 +9,10 @@
 - Centralizes issue triage guidance, applies the `spec-driven` label from the recommended path, and supports manual triage of one issue.
 - Extends release issue tracking recovery from 14 to 90 days, with a manual lookback setting.
 - Installs the Spec Kit bug extension and keeps it current through the weekly update workflow.
+- Release validation failures now report a diagnosis instead of only a link: failed step, cause, sanitized error lines, cause signature, last good run, pre-teardown ACR diagnostics, uncertainties and a next step by category. Only regressions open an issue. A repeated cause adds a short comment, a new cause updates the issue body, and a passing revalidation with both providers closes the issue, including the legacy `Scheduled release validation failed` issue.
+- Release validation retries `azd deploy` once only for known transient signatures and keeps the failed attempt visible in the evidence.
+- Hosted image builds wait a bounded time for ACR to list the output image after a run succeeds, and the error now shows the images that were listed.
+- Native application lifecycle failures now log the command, its exit code and redacted output instead of a generic message.
 
 ## [v7.5.23] - 2026-11-27
 

@@ -10,6 +10,7 @@ from unittest.mock import patch
 import sys
 
 _PATH = Path(__file__).resolve().parents[1] / "util" / "release-validation" / "classify.py"
+sys.path.insert(0, str(_PATH.parent))
 _SPEC = importlib.util.spec_from_file_location("release_validation_classify", _PATH)
 classify = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(classify)
@@ -109,6 +110,32 @@ class ClassifyProviderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(classify.classify_provider(Path(tmp))["category"], "environment")
 
+    def test_failed_step_reports_redacted_excerpt_and_stable_signature(self):
+        log = provision_log("Deploying...\nERROR: request failed key=abc123secret\n"
+                            "ERROR: token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig on run 0601261130")
+        result = self.classify(PROVISION, log)
+        self.assertIn("ERROR: request failed", result["error_excerpt"])
+        self.assertNotIn("abc123secret", result["error_excerpt"])
+        self.assertNotIn("eyJhbGci", result["error_excerpt"])
+        other_run = self.classify(PROVISION, log.replace("0601261130", "0702271245"))
+        self.assertEqual(result["signature"], other_run["signature"])
+        other_cause = self.classify(PROVISION, provision_log("ERROR: quota exceeded"))
+        self.assertNotEqual(result["signature"], other_cause["signature"])
+
+    def test_diagnostics_are_captured_but_never_become_the_failed_step(self):
+        steps = [("azd-deploy", "user", 1), ("diagnostic-acr-runs", "diagnostic", 1)]
+        log = ("$ azd deploy\nERROR: predeploy hook failed\n[exit 1, 9s]\n"
+               "$ az acr task list-runs\nrun dt2 Succeeded\n[exit 1, 2s]\n")
+        result = self.classify(steps, log)
+        self.assertEqual(result["step"], "azd-deploy")
+        self.assertIn("run dt2 Succeeded", result["diagnostics"])
+
+    def test_passed_run_keeps_retried_steps_visible(self):
+        steps = [("azd-deploy", "user", 1), ("azd-deploy-retry-1", "user", 0)]
+        result = self.classify(steps, "", result="passed")
+        self.assertEqual(result["category"], "passed")
+        self.assertEqual(result["recovered"], ["azd-deploy"])
+
     def test_overall_prefers_regression_then_ambiguous(self):
         results = [{"category": "environment"}, {"category": "ambiguous"}, {"category": "passed"}]
         self.assertEqual(classify.overall(results), "ambiguous")
@@ -153,9 +180,15 @@ class ReportingTests(unittest.TestCase):
         "validate_result": "failure",
     }
 
+    def setUp(self):
+        patcher = patch.object(report, "last_good_runs", return_value={})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @staticmethod
-    def result(category, provider="bicep"):
-        return {"provider": provider, "category": category, "step": "azd-provision", "reasons": ["Evidence reason"]}
+    def result(category, provider="bicep", signature="abc"):
+        return {"provider": provider, "category": category, "step": "azd-provision", "reasons": ["Evidence reason"],
+                "signature": signature, "error_excerpt": "ERROR: boom", "exit": 1, "command_kind": "user"}
 
     def test_environment_failure_does_not_open_an_issue_or_dispatch(self):
         with patch.object(report, "gh") as github:
@@ -213,6 +246,46 @@ class ReportingTests(unittest.TestCase):
             report.report(results[:1], **{**self.CONTEXT, "validate_result": "success"})
             close.assert_not_called()
 
+    def test_regression_issue_carries_diagnosis_last_good_run_and_next_step(self):
+        good = {"bicep": "https://github.com/Azure/agent-landing-zone/actions/runs/99 (2026-11-30)"}
+        with patch.object(report, "open_issue") as issue, patch.object(report, "last_good_runs", return_value=good):
+            lines = report.report([self.result("regression")], **self.CONTEXT)
+        body = issue.call_args.args[2]
+        for expected in ("azd-provision", "ERROR: boom", "runs/99", "Next step", "feature branch"):
+            self.assertIn(expected, body)
+        self.assertEqual(issue.call_args.kwargs["signature"], "abc")
+        self.assertIn("ERROR: boom", "\n".join(lines))
+
+    def test_non_regression_summary_explains_without_asking_for_a_patch(self):
+        with patch.object(report, "gh"):
+            lines = "\n".join(report.report([self.result("environment")], **self.CONTEXT))
+        self.assertIn("not the product", lines)
+        self.assertNotIn("patch release", lines)
+
+    def test_acr_output_image_failure_is_flagged_as_a_possible_race(self):
+        result = {**self.result("ambiguous"),
+                  "error_excerpt": "ERROR ACR build run 'dt2' succeeded without the expected image app:tag."}
+        self.assertIn("transient race", report.diagnosis(result, {}))
+
+    def test_same_cause_comments_briefly_and_new_cause_updates_the_body(self):
+        old = f"{report.marker('v1.2.4')}\n{report.signature_marker('abc')}\n\nold"
+        existing = [{"number": 7, "title": "Release validation regression in v1.2.4", "body": old}]
+        with patch.object(report, "issues", return_value=existing), patch.object(report, "gh") as github:
+            report.open_issue("repo", "v1.2.4", "new", signature="abc", run_url="RUN")
+            self.assertEqual(github.call_count, 1)
+            self.assertIn("Failed again", github.call_args.args[-1])
+        with patch.object(report, "issues", return_value=existing), patch.object(report, "gh") as github:
+            report.open_issue("repo", "v1.2.4", "new", signature="def", run_url="RUN")
+            commands = [call.args[:2] for call in github.call_args_list]
+            self.assertEqual(commands, [("issue", "comment"), ("issue", "edit")])
+            self.assertIn("old", github.call_args_list[0].args[-1])
+
+    def test_passing_revalidation_also_closes_the_legacy_issue(self):
+        legacy = [{"number": 5, "title": "Scheduled release validation failed for v1.2.4", "body": "static"}]
+        with patch.object(report, "gh", side_effect=["[]", json.dumps(legacy), ""]) as github:
+            report.close_issues("repo", "v1.2.4", "RUN")
+            self.assertEqual(github.call_args.args[:3], ("issue", "close", "5"))
+
     def test_only_marked_automation_issues_are_updated(self):
         found = [
             {"number": 1, "title": "Release validation regression in v1.2.4", "body": "A human issue"},
@@ -220,6 +293,21 @@ class ReportingTests(unittest.TestCase):
         ]
         with patch.object(report, "gh", return_value=json.dumps(found)):
             self.assertEqual([issue["number"] for issue in report.issues(self.CONTEXT["repo"], "v1.2.4")], [2])
+
+
+class LastGoodRunTests(unittest.TestCase):
+    def test_latest_revalidation_wins_over_the_publication_evidence(self):
+        notes = ("## Validation\n- Live Bicep passed. Evidence: [workflow run](https://github.com/o/r/actions/runs/1). "
+                 "<!-- release-validation:bicep -->\n- Revalidated on 2026-11-30: Bicep passed "
+                 "([workflow run](https://github.com/o/r/actions/runs/2)). <!-- release-validation:history -->")
+        with patch.object(report, "gh", return_value=notes):
+            found = report.last_good_runs("o/r", "v1.2.4")
+        self.assertEqual(found, {"bicep": "https://github.com/o/r/actions/runs/2 (2026-11-30)"})
+
+    def test_missing_release_notes_do_not_block_the_report(self):
+        error = report.subprocess.CalledProcessError(1, ["gh"])
+        with patch.object(report, "gh", side_effect=error):
+            self.assertEqual(report.last_good_runs("o/r", "v1.2.4"), {})
 
 
 if __name__ == "__main__":
