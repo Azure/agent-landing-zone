@@ -333,8 +333,7 @@ if ((Test-Path $regionalPreflightScript) -and (-not (Test-Truthy $env:PREFLIGHT_
     }
 }
 
-# AI Landing Zone v2.0.4+ preflight validation
-# https://github.com/Azure/bicep-ptn-aiml-landing-zone/blob/v2.0.4/scripts/Invoke-PreflightChecks.ps1
+# Repository-owned infrastructure preflight validation
 # Covers parameter/topology/BYO/IP checks plus regional readiness (subscription drift,
 # provider/location, AI Search & Cosmos capacity warnings, jumpbox VM SKU, model quota).
 $preflightScript = Join-Path $PSScriptRoot "infra/Invoke-PreflightChecks.ps1"

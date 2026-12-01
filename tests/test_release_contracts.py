@@ -21,10 +21,7 @@ class IntegrationPinTests(unittest.TestCase):
         self.assertRegex(manifest["tag"], r"^v\d+\.\d+\.\d+$")
         self.assertNotIn("ailz_tag", manifest)
         self.assertNotIn("ailz_commit", manifest)
-        self.assertEqual({
-            "repo": "https://github.com/Azure/bicep-ptn-aiml-landing-zone.git",
-            "tag": "v2.7.3", "commit": "97e2375b89dcda4900d75aac9e7ffb7b20cce165",
-        }, manifest["infra"]["source"])
+        self.assertNotIn("infra", manifest)
         self.assertEqual({
             "agent-app-mcp", "agent-app-orchestrator", "agent-app-ingestion", "agent-app-ui",
         }, set(components))

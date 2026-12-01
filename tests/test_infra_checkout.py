@@ -9,22 +9,31 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-INFRA_SOURCE_REPO = "https://github.com/Azure/bicep-ptn-aiml-landing-zone.git"
+# Historical incorporation provenance is preserved in ADR-0015 and ADR-0042,
+# not in the active release manifest.
+HISTORICAL_INFRA_SOURCE = {
+    "repo": "https://github.com/Azure/bicep-ptn-aiml-landing-zone.git",
+    "tag": "v2.7.3",
+    "commit": "97e2375b89dcda4900d75aac9e7ffb7b20cce165",
+}
 
 
 def _manifest() -> dict:
     return json.loads((REPO_ROOT / "manifest.json").read_text(encoding="utf-8"))
 
 
-def test_manifest_records_infra_source_provenance() -> None:
+def test_manifest_has_no_retired_infra_provenance() -> None:
     manifest = _manifest()
     assert "ailz_tag" not in manifest
     assert "ailz_commit" not in manifest
-    source = manifest["infra"]["source"]
-    assert set(source) == {"repo", "tag", "commit"}
-    assert source["repo"] == INFRA_SOURCE_REPO
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", source["tag"])
-    assert re.fullmatch(r"[0-9a-f]{40}", source["commit"])
+    assert "infra" not in manifest
+    assert "bicep-ptn-aiml-landing-zone" not in json.dumps(manifest)
+
+
+def test_historical_infra_provenance_is_preserved_in_adrs() -> None:
+    adr = (REPO_ROOT / "docs" / "adr" / "ADR-0042-repository-owned-jumpbox-bootstrap.md").read_text(encoding="utf-8")
+    for value in HISTORICAL_INFRA_SOURCE.values():
+        assert value in adr
 
 
 def test_infra_is_repo_owned_not_a_submodule() -> None:
@@ -39,7 +48,7 @@ def test_infra_is_repo_owned_not_a_submodule() -> None:
 
 
 def test_infra_provenance_commit_matches_manifest() -> None:
-    source = _manifest()["infra"]["source"]
+    source = HISTORICAL_INFRA_SOURCE
     subjects = _git(
         REPO_ROOT, "log", "--format=%s", "--", "infra/bicep/main.bicep", "infra/main.bicep"
     ).splitlines()
@@ -91,8 +100,9 @@ def test_preprovision_hooks_do_not_write_tracked_infra_files() -> None:
         assert '"$INFRA_DIR/manifest.json"' not in content
 
 
-def test_main_bicep_reads_root_manifest_and_infra_source_tag() -> None:
+def test_main_bicep_reads_root_manifest_and_pins_jumpbox_to_umbrella_release() -> None:
     bicep = (REPO_ROOT / "infra" / "bicep" / "main.bicep").read_text(encoding="utf-8")
     assert "loadJsonContent('../../manifest.json')" in bicep
-    assert "_manifest.infra.source.tag" in bicep
+    assert "var _jumpboxRelease = _manifest.tag" in bicep
+    assert "_manifest.infra" not in bicep
     assert "_manifest.ailz_tag" not in bicep

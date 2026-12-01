@@ -13,8 +13,8 @@ Preserve these boundaries:
 - `scripts/` coordinates `azd` lifecycle operations.
 - `main.parameters.json` expresses deployment topology.
 - `manifest.json` binds a validated multi-repository release.
-- `manifest.json` `infra.source` records the incorporated Bicep provenance,
-  not the local Terraform composition.
+- `manifest.json` `tag` also versions the repository-owned `infra/`, which has
+  no separate source pin (ADR-0042).
 - `contracts/` contains shared versioned schemas.
 - `infra/` is repository-owned foundation source, changed only through reviewed edits;
   `infra/bicep/main.parameters.json` is a tracked seed regenerated locally by
