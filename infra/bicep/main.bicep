@@ -1173,7 +1173,7 @@ module componentFlagValidation 'modules/validation/component-flags.bicep' = {
 
 // The repository-root manifest.json is the single release manifest: `components`
 // feed the jumpbox clone list and `tag` pins install.ps1 and its checkout.
-// `infra.source` is incorporation provenance only (ADR-0015).
+// It has no separate infra source pin (ADR-0042).
 var _manifest = loadJsonContent('../../manifest.json')
 var _jumpboxRelease = _manifest.tag
 var _azdTags = { 'azd-env-name': environmentName }

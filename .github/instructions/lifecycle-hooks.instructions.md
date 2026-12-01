@@ -10,7 +10,7 @@ applyTo: "scripts/**/*.ps1,scripts/**/*.sh,azure.yaml"
 - Preserve `azd` environment reuse when component repositories are cloned and
   deployed.
 - `infra/` is repository-owned, foundation-only source; change it through
-  reviewed edits and keep `manifest.json` `infra.source` accurate. Read
+  reviewed edits. Read
   configuration under App Configuration label `agent-lz`.
 - Validate every shared lifecycle change against both Bicep and Terraform.
   Respect provider selection, typed input/output adapters, original resource
