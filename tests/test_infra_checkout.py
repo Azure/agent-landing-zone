@@ -91,8 +91,9 @@ def test_preprovision_hooks_do_not_write_tracked_infra_files() -> None:
         assert '"$INFRA_DIR/manifest.json"' not in content
 
 
-def test_main_bicep_reads_root_manifest_and_infra_source_tag() -> None:
+def test_main_bicep_reads_root_manifest_and_pins_jumpbox_to_umbrella_release() -> None:
     bicep = (REPO_ROOT / "infra" / "bicep" / "main.bicep").read_text(encoding="utf-8")
     assert "loadJsonContent('../../manifest.json')" in bicep
-    assert "_manifest.infra.source.tag" in bicep
+    assert "var _jumpboxRelease = _manifest.tag" in bicep
+    assert "_manifest.infra.source.tag" not in bicep
     assert "_manifest.ailz_tag" not in bicep
