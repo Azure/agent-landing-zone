@@ -124,13 +124,14 @@ When preparing a release branch:
   published GitHub Release notes (the `gh release create` / `gh release edit`
   body, NOT just the `CHANGELOG.md`) MUST include a `## Component versions`
   section with a Markdown table listing every validated runtime component
-  from `manifest.json` `components[]` plus `infra / AI Landing Zone` from
-  `manifest.json` `infra.source.tag`. This is required even for a patch release where
-  only the landing-zone pin changed and the runtime component versions are
+  from `manifest.json` `components[]`. The infrastructure ships from this
+  repository and is versioned by the release tag, so do not add an
+  `infra / AI Landing Zone` row. This is required even for a patch release where
+  the runtime component versions are
   unchanged — always restate the full validated combination so operators see
   the exact set without cross-referencing other releases.
 - Read the versions directly from `manifest.json` at release time (`tag` for
-  each entry in `components[]`, and `infra.source.tag` for the landing zone). Do not
+  each entry in `components[]`). Do not
   hand-copy from a previous release.
 - Place the `## Component versions` table immediately after the `## Changed`
   section and before `## Validation`, matching the existing published
@@ -149,10 +150,10 @@ Required GitHub Release notes skeleton:
 
 | Component | Version |
 | --- | --- |
+| agent-app-mcp | vX.Y.Z |
 | agent-app-ui | vX.Y.Z |
 | agent-app-orchestrator | vX.Y.Z |
 | agent-app-ingestion | vX.Y.Z |
-| infra / AI Landing Zone | vX.Y.Z |
 
 ## Validation
 - <commands / Azure env used to validate>

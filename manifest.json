@@ -1,13 +1,6 @@
 {
   "tag": "v7.5.23",
   "repo": "https://github.com/Azure/agent-landing-zone.git",
-  "infra": {
-    "source": {
-      "repo": "https://github.com/Azure/bicep-ptn-aiml-landing-zone.git",
-      "tag": "v2.7.3",
-      "commit": "97e2375b89dcda4900d75aac9e7ffb7b20cce165"
-    }
-  },
   "components": [
     {
       "name": "agent-app-mcp",
