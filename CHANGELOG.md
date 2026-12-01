@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Owns the jumpbox installer in this repository and pins its download and checkout to the umbrella release for both Bicep and Terraform, removing the retired foundation repository's runtime dependency (#970).
 - Centralizes issue triage guidance, applies the `spec-driven` label from the recommended path, and supports manual triage of one issue.
 - Extends release issue tracking recovery from 14 to 90 days, with a manual lookback setting.
 - Installs the Spec Kit bug extension and keeps it current through the weekly update workflow.

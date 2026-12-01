@@ -142,9 +142,56 @@ function Get-KnowledgeToolboxProjection {
     return $fixture.projection
 }
 
+function Get-JumpboxBootstrapProjection {
+    $commandBefore = '[format(''powershell.exe -ExecutionPolicy Unrestricted -File install.ps1 -release {0} -UseUAI {1} -ResourceToken {2} -AzureTenantId {3} -AzureLocation {4} -AzureSubscriptionId {5} -AzureResourceGroupName {6} -AzdEnvName {7} -ExtraRepoUrls "{8}" -ExtraRepoTags "{9}" -ExtraRepoNames "{10}"'', variables(''_infraSourceTag''), variables(''_useUAI''), parameters(''resourceToken''), subscription().tenantId, parameters(''location''), subscription().subscriptionId, resourceGroup().name, parameters(''environmentName''), join(variables(''_extraRepoUrls''), '',''), join(variables(''_extraRepoTags''), '',''), join(variables(''_extraRepoNames''), '',''))]'
+    return @{
+        kind = 'object'
+        changes = @{
+            variables = @{
+                kind = 'object'
+                changes = @{
+                    _jumpboxRelease = @{ kind = 'added'; after = "[variables('_manifest').tag]" }
+                    _infraSourceTag = @{ kind = 'removed'; before = "[variables('_manifest').infra.source.tag]" }
+                    _fileUris = @{
+                        kind = 'changed'
+                        before = @("[format('https://raw.githubusercontent.com/Azure/bicep-ptn-aiml-landing-zone/refs/tags/{0}/install.ps1', variables('_infraSourceTag'))]")
+                        after = @("[format('https://raw.githubusercontent.com/Azure/agent-landing-zone/refs/tags/{0}/scripts/infra/install.ps1', variables('_jumpboxRelease'))]")
+                    }
+                }
+            }
+            resources = @{
+                kind = 'object'
+                changes = @{
+                    cse = @{
+                        kind = 'object'
+                        changes = @{
+                            properties = @{
+                                kind = 'object'
+                                changes = @{
+                                    parameters = @{
+                                        kind = 'object'
+                                        changes = @{
+                                            commandToExecute = @{
+                                                kind = 'changed'
+                                                before = @{ value = $commandBefore }
+                                                after = @{ value = $commandBefore.Replace('_infraSourceTag', '_jumpboxRelease') }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 function ConvertTo-ApplicationRootResourceGroupGraph {
     param([Parameter(Mandatory)] $Template)
     $copy = ConvertTo-PrePostgreSqlGraph (ConvertTo-PreDeploymentMetadataGraph (ConvertTo-PreSubnetConditionalReferencesGraph (ConvertTo-PreModelDeploymentsOptionalGraph (ConvertTo-PrePrivateMonitoringTraceRbacGraph (ConvertTo-PreArmLiteralSafetyGraph $Template)))))
+    $copy = Invoke-ScopedProjection $copy (Get-JumpboxBootstrapProjection)
     # Validate the exact managed Toolbox connection, binding and scoped grants
     # before the existing adapters. Historical fingerprints remain unchanged.
     $copy = Invoke-ScopedProjection $copy (Get-KnowledgeToolboxProjection)

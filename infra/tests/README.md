@@ -8,6 +8,8 @@ pwsh -NoProfile -File infra/tests/Invoke-OfflineContracts.ps1
 
 # Narrow selections before running the full suite:
 pwsh -NoProfile -File infra/tests/contracts/Test-ScopedGraphNormalizationContract.ps1
+pwsh -NoProfile -File infra/tests/contracts/Test-JumpboxBootstrapContract.ps1
+pwsh -NoProfile -File infra/tests/scripts/JumpboxBootstrap.Tests.ps1
 pwsh -NoProfile -File infra/tests/contracts/Test-SolutionStorageAccessContract.ps1
 pwsh -NoProfile -File infra/tests/scripts/Invoke-PreflightChecks.Tests.ps1
 pwsh -NoProfile -File infra/tests/contracts/Test-PostgreSqlContract.ps1
@@ -34,6 +36,15 @@ It runs both providers' offline contracts without Azure authentication.
   defaults and all warning/failure paths in root `scripts/infra/`.
 - The external Terraform automation retirement guard, scanning current
   operational source and rejecting retired dispatch and credential references.
+- The repository-owned Windows jumpbox bootstrap: both providers pin the
+  installer and checkout to root `manifest.json.tag`, never `infra.source`.
+  The compiled contract checks the CSE feature gate and existing GitHub
+  firewall hosts and rejects retired foundation references in operational
+  `infra/` and `scripts/` sources. Mocked setup tests exercise the real checkout,
+  azd auth/init and manifest-clone statements, exact duplicate suppression,
+  local overrides, low-budget skips and fatal core failures. They never install
+  software, access Azure or reboot the test host. The installer remains
+  Windows-only for both providers, so no shell installer counterpart is needed.
 
 Terraform's native mocked contracts remain under
 [`infra/terraform/tests/`](../terraform/tests/); shared lifecycle and input
@@ -51,6 +62,14 @@ environment from legacy Consumption-only ACA, and check explicit server
 settings, dedicated NAT, exact firewall ranges and all three DNS owners.
 
 ## Historical graph fixtures
+
+`Get-JumpboxBootstrapProjection` checks only the exact umbrella release-pin,
+installer URL and checkout-argument delta before restoring the historical
+foundation representation. Mutation tests reject provenance pins, floating
+URLs and mismatched checkout releases. Original fixtures and fingerprints
+remain unchanged. A new installer is deployable only after an umbrella tag
+containing it is published. Offline tests do not establish live CSE completion
+or azd readiness on either provider's Azure VM.
 
 `contracts/fixtures/` records reviewed exact before/after graph deltas.
 `ScopedResourceGroupNormalization.ps1` checks those deltas before projecting
