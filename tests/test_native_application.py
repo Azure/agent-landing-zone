@@ -472,6 +472,16 @@ def test_failed_lifecycle_command_reports_verb_and_redacted_output(caplog) -> No
         assert leaked not in caplog.text
 
 
-def test_command_label_stops_at_values() -> None:
-    assert native_deploy.command_label([r"C:\az\az.cmd", "containerapp", "update", "--name", "x"]) == "az containerapp update"
+@pytest.mark.parametrize("executable", [
+    "az",
+    "az.cmd",
+    r"C:\az\az.cmd",
+    r"C:\Program Files\Azure CLI\AZ.EXE",
+    r"\\server\tools\az.cmd",
+    "C:/az/az.cmd",
+    "/usr/bin/az",
+    "/opt/Azure CLI/az",
+])
+def test_command_label_stops_at_values(executable) -> None:
+    assert native_deploy.command_label([executable, "containerapp", "update", "--name", "x"]) == "az containerapp update"
     assert native_deploy.command_label(["azd", "deploy", "publication", "--environment", "e"]) == "azd deploy publication"
