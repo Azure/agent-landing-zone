@@ -10,7 +10,7 @@ import copy
 import json
 import logging
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shlex
 import shutil
@@ -150,7 +150,7 @@ _SECRET_PATTERNS = (
 
 def command_label(arguments: list[str]) -> str:
     """Program and subcommand verbs only; arguments can carry setting values."""
-    label = [Path(arguments[0]).stem.lower()] if arguments else []
+    label = [PureWindowsPath(arguments[0]).stem.lower()] if arguments else []
     for part in arguments[1:4]:
         if not _VERB.fullmatch(part):
             break
