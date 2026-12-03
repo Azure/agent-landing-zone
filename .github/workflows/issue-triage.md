@@ -100,8 +100,8 @@ safe-outputs:
     target: "${{ github.event.issue.number || inputs.issue_number }}"
     staged: ${{ github.event_name == 'workflow_dispatch' && needs.spec_label_state.outputs.triaged == 'true' }}
   add-labels:
-    allowed: ["triaged", "needs-info"]
-    max: 2
+    allowed: ["triaged", "needs-info", "review-triage"]
+    max: 3
     target: "${{ github.event.issue.number || inputs.issue_number }}"
   remove-labels:
     allowed: ["needs-info"]
@@ -276,14 +276,19 @@ current label is authoritative; old triage recommendations are not.
 
    1. <question>
 
-   **Note:** A maintainer confirms this triage, sets the Milestone and moves
-   the issue to Backlog. The current `spec-driven` label, not this
-   recommendation, determines the path.
+   **Note:** `review-triage` means maintainer review is pending. A maintainer
+   confirms this triage, removes `review-triage`, sets the Milestone and moves
+   accepted work to Todo when queued to start. The current `spec-driven`
+   label, not this recommendation, determines the path.
    ```
 
-7. Call `add_labels` with `triaged`. If you asked questions, also add
-   `needs-info`. Use `classify_spec_driven`, not `add_labels`, for a new
-   `spec-driven` label.
+7. Call `add_labels` with `triaged` and `review-triage`. `triaged` records
+   completion of automated triage, not maintainer confirmation. If you asked
+   questions, also add `needs-info`. Never remove `review-triage`
+   automatically, including after a requester reply or manual reassessment.
+   A native status change caused by assignment or a linked PR is not
+   maintainer confirmation. Use `classify_spec_driven`, not `add_labels`, for
+   a new `spec-driven` label.
 
 ## Spec Kit criteria
 
