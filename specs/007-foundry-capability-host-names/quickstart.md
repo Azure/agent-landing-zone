@@ -255,14 +255,23 @@ fresh injection, same-name reprovision and different-name rejection. Compare
 before/after IDs, host count, subnet and connections. Do not delete/recreate a
 host to test naming. This guide authorizes no Azure mutations.
 
-**Current live status**: Unverified for both providers. The maintainer has now
-authorized a minimal disposable check of generated/custom host names,
-compatible reprovision and changed-name rejection, using the existing native
-modules. Subscription, region, scoped test resources and their cleanup were
-confirmed separately. No production or full-stack deployment is part of this
-check. Results will be attached to the implementation PR when available.
-Fresh injected acceptance and full-stack coverage remain for the release
-revalidation workflow. No live result is claimed from the authorization alone.
+**Scoped live evidence**: Bicep provisioning with generated and custom names
+passed using the production Foundry modules. Identical reprovision retained
+account, project, host and connection IDs, exactly one Succeeded host at each
+scope and three service connections per project. The shared preflight accepted
+the same custom names and rejected account and project renames separately.
+Both project identities have the five expected resource-scoped ARM roles and
+the Cosmos native database-scoped contributor role, including the Storage
+owner workspace condition.
+
+The real project-list API returns `account/project` as its name. Shared
+preflight accepts that form only with the verified owning account and matching
+resource ID. Focused regressions cover both providers and reject malformed
+or mismatched qualified names.
+
+Per maintainer direction, Terraform live, fresh injected acceptance and
+full-stack coverage belong to release validation. No production or full-stack
+deployment was performed in this disposable check.
 
 ## Documentation and reporting
 
@@ -297,13 +306,13 @@ was opened and published `main` remains unchanged.
 | FR-014 | This evidence separates compilation, mocks, built-in Terraform execution and unverified live Azure scenarios |
 | FR-015 | No runtime implementation, runtime keys, App Configuration keys, component pins, outputs, data stores, RBAC or network ownership additions. `manifest.json` and the provider lock file are unchanged |
 | FR-016 | Exact scoped inventories reject mismatched/in-progress/ambiguous observations, same-name cases pass, and the production-module fixture retains the original ID and parent input after deferred-plan rejection |
-| SC-001 | Exact requested names and unchanged parents are established offline. Real fresh-deployment IDs/counts remain unverified |
-| SC-002 | No-override naming/graph regressions and Python zero-inventory tests pass. Native Terraform's additional reads and clearing-input protection are explicitly approved. No deployed update/plan or retained live host ID was observed |
+| SC-001 | Offline cases cover both providers. Bicep live generated/custom hosts have the exact expected names and one host per parent |
+| SC-002 | Bicep identical live reprovision retained parent/host/connection IDs. No-override naming/graph regressions and Python zero-inventory tests pass. Terraform live remains part of release validation |
 | SC-003 | Invalid syntax, boundaries and unsupported modes reject locally. The complete Bash custom-foundation rejection passed on its exact rerun, without relaxing the timeout |
 | SC-004 | Equivalent supported native/adaptation cases pass offline. This is not a deployed parity claim |
 | SC-005 | Supported-service feasibility is cited and both native implementations retain automatic injected account ownership. Fresh injected Azure acceptance is unverified |
 | SC-006 | Operators' configuration and recovery guidance is staged in the central documentation branch. It is not published or a claim that the feature has shipped |
-| SC-007 | Same-name and mismatched-name cases, unknown-inventory plan rejection and incomplete-plan refusal preserve the original fixture host and parent. Deployed service confirmation remains unverified |
+| SC-007 | Bicep live same-name preflight/reprovision passed and account/project rename attempts were rejected without inventory changes. Native Terraform fixture cases cover unknown-inventory plan rejection and incomplete-plan refusal |
 
 `.specify/extensions.yml` contains `hooks: {}`. No before/after implementation
 hook is registered.
