@@ -167,7 +167,7 @@ try {
     Assert-Equal '_modelDeploymentSettings gated by deployModelDeployments' $settingsLoop[0] $projection.changes.variables.changes.copy.changes['18'].after
 
     # Foundry account, project, Search connection, and knowledge base connection remain gated by deployAiFoundry, not deployModelDeployments.
-    Assert-Equal 'aiFoundry module condition ignores deployModelDeployments' $t.resources.aiFoundry.condition "[parameters('deployAiFoundry')]"
+    Assert-Equal 'aiFoundry module validates host names without using deployModelDeployments' $t.resources.aiFoundry.condition "[if(variables('_capabilityHostNames').valid, parameters('deployAiFoundry'), false())]"
     Assert-Equal 'Search connection condition ignores deployModelDeployments' $t.resources.aiFoundryConnectionSearch.condition "[and(parameters('deployAiFoundry'), parameters('deploySearchService'))]"
     Assert-Equal 'Knowledge base connection condition ignores deployModelDeployments' $t.resources.aiFoundryKnowledgeBaseSearchConnection.condition "[and(and(and(parameters('deployAiFoundry'), parameters('deployAfProject')), parameters('deploySearchService')), equals(parameters('retrievalBackend'), 'foundry_iq'))]"
 

@@ -48,6 +48,14 @@ needs inventory preconditions and safe replacement ordering. Direct Bicep
 deployment requires the documented preflight and incremental mode. Singleton
 rejection is a final race boundary, never permission to delete the old host.
 
+ADR-0043 implements native Terraform safety with a resource-free plan-time
+barrier, not a parent lifecycle policy. It checks every enabled managed host's
+effective explicit or generated name, including when overrides are omitted.
+Clearing an established custom input must reject, not delete and recreate the
+host. The maintainer approved these additional native inventory reads.
+Unknown inventory blocks an applicable plan. Restore the last successful host
+and parent inputs before deliberate teardown after a rejected change.
+
 ## Unchanged contracts
 
 - Root output names, schemas and count remain unchanged.

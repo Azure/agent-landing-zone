@@ -1,0 +1,1916 @@
+{
+  "sourceCommit": "18c77d7",
+  "compiler": "0.42.1",
+  "scope": "Shared native naming extraction and creation-only Foundry capability-host names.",
+  "projection": {
+    "kind": "object",
+    "changes": {
+      "definitions": {
+        "kind": "object",
+        "changes": {
+          "_4.namingOptions": {
+            "kind": "added",
+            "after": {
+              "type": "object",
+              "properties": {
+                "resourceToken": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "resourceNamingMode": {
+                  "type": "string",
+                  "allowedValues": [
+                    "caf",
+                    "legacy"
+                  ],
+                  "nullable": true
+                },
+                "cafWorkloadName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "cafEnvironmentName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "cafRegionName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "cafInstance": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "aiFoundryAccountName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "aiFoundryProjectName": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "metadata": {
+                "__bicep_imported_from!": {
+                  "sourceTemplate": "constants/naming.bicep"
+                }
+              }
+            }
+          },
+          "_4.storageAccountNetworkAclsBypassType": {
+            "kind": "removed",
+            "before": {
+              "type": "string",
+              "allowedValues": [
+                "AzureServices",
+                "AzureServices, Logging",
+                "AzureServices, Logging, Metrics",
+                "AzureServices, Metrics",
+                "Logging",
+                "Logging, Metrics",
+                "Metrics",
+                "None"
+              ],
+              "metadata": {
+                "description": "Supported network ACL bypass values for the solution Storage account, matching Storage AVM 0.26.2.",
+                "__bicep_imported_from!": {
+                  "sourceTemplate": "constants/storage-types.bicep"
+                }
+              }
+            }
+          },
+          "_4.storageAccountResourceAccessRuleType": {
+            "kind": "removed",
+            "before": {
+              "type": "object",
+              "properties": {
+                "resourceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "metadata": {
+                    "description": "Full ARM resource ID of the eligible resource instance. Supply an existing approved resource; no resource is created by this rule."
+                  }
+                },
+                "tenantId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "metadata": {
+                    "description": "Tenant ID of the resource instance. Azure requires the resource instance and Storage account to belong to the same tenant."
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "metadata": {
+                "description": "An explicitly approved resource-instance network access rule for the solution Storage account.",
+                "__bicep_imported_from!": {
+                  "sourceTemplate": "constants/storage-types.bicep"
+                }
+              }
+            }
+          },
+          "_5.storageAccountNetworkAclsBypassType": {
+            "kind": "added",
+            "after": {
+              "type": "string",
+              "allowedValues": [
+                "AzureServices",
+                "AzureServices, Logging",
+                "AzureServices, Logging, Metrics",
+                "AzureServices, Metrics",
+                "Logging",
+                "Logging, Metrics",
+                "Metrics",
+                "None"
+              ],
+              "metadata": {
+                "description": "Supported network ACL bypass values for the solution Storage account, matching Storage AVM 0.26.2.",
+                "__bicep_imported_from!": {
+                  "sourceTemplate": "constants/storage-types.bicep"
+                }
+              }
+            }
+          },
+          "_5.storageAccountResourceAccessRuleType": {
+            "kind": "added",
+            "after": {
+              "type": "object",
+              "properties": {
+                "resourceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "metadata": {
+                    "description": "Full ARM resource ID of the eligible resource instance. Supply an existing approved resource; no resource is created by this rule."
+                  }
+                },
+                "tenantId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "metadata": {
+                    "description": "Tenant ID of the resource instance. Azure requires the resource instance and Storage account to belong to the same tenant."
+                  }
+                }
+              },
+              "additionalProperties": false,
+              "metadata": {
+                "description": "An explicitly approved resource-instance network access rule for the solution Storage account.",
+                "__bicep_imported_from!": {
+                  "sourceTemplate": "constants/storage-types.bicep"
+                }
+              }
+            }
+          }
+        },
+        "beforeKeys": [
+          "publicIngressType",
+          "hostedAgentProtocolType",
+          "hostedAgentRuntimeType",
+          "hostedAgentConfigurationType",
+          "additionalAppConfigurationSettingType",
+          "_1.workloadProfileInfo",
+          "_4.storageAccountNetworkAclsBypassType",
+          "_4.storageAccountResourceAccessRuleType"
+        ],
+        "afterKeys": [
+          "publicIngressType",
+          "hostedAgentProtocolType",
+          "hostedAgentRuntimeType",
+          "hostedAgentConfigurationType",
+          "additionalAppConfigurationSettingType",
+          "_1.workloadProfileInfo",
+          "_4.namingOptions",
+          "_5.storageAccountNetworkAclsBypassType",
+          "_5.storageAccountResourceAccessRuleType"
+        ]
+      },
+      "functions": {
+        "kind": "changed",
+        "before": [
+          {
+            "namespace": "__bicep",
+            "members": {
+              "cafTrim": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "candidate"
+                  },
+                  {
+                    "type": "int",
+                    "name": "maxLength"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[if(endsWith(take(parameters('candidate'), parameters('maxLength')), '-'), take(parameters('candidate'), sub(parameters('maxLength'), 1)), take(parameters('candidate'), parameters('maxLength')))]"
+                }
+              }
+            }
+          }
+        ],
+        "after": [
+          {
+            "namespace": "__bicep",
+            "members": {
+              "cafNameStem": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "subscriptionId"
+                  },
+                  {
+                    "type": "string",
+                    "name": "environmentName"
+                  },
+                  {
+                    "type": "string",
+                    "name": "location"
+                  },
+                  {
+                    "$ref": "#/definitions/_4.namingOptions",
+                    "name": "options"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[format('{0}-{1}-{2}-{3}', toLower(if(empty(tryGet(parameters('options'), 'cafWorkloadName')), substring(uniqueString(parameters('subscriptionId'), parameters('environmentName'), parameters('location')), 0, 6), parameters('options').cafWorkloadName)), toLower(if(empty(tryGet(parameters('options'), 'cafEnvironmentName')), parameters('environmentName'), parameters('options').cafEnvironmentName)), _4.cafRegion(toLower(replace(if(empty(tryGet(parameters('options'), 'cafRegionName')), parameters('location'), parameters('options').cafRegionName), ' ', ''))), toLower(if(empty(tryGet(parameters('options'), 'cafInstance')), '001', parameters('options').cafInstance)))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "cafTrim": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "candidate"
+                  },
+                  {
+                    "type": "int",
+                    "name": "maxLength"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[if(endsWith(take(parameters('candidate'), parameters('maxLength')), '-'), take(parameters('candidate'), sub(parameters('maxLength'), 1)), take(parameters('candidate'), parameters('maxLength')))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "foundryParentNames": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "subscriptionId"
+                  },
+                  {
+                    "type": "string",
+                    "name": "environmentName"
+                  },
+                  {
+                    "type": "string",
+                    "name": "location"
+                  },
+                  {
+                    "$ref": "#/definitions/_4.namingOptions",
+                    "name": "options"
+                  }
+                ],
+                "output": {
+                  "type": "object",
+                  "value": {
+                    "aiFoundryAccountName": "[_4.effectiveName(coalesce(tryGet(parameters('options'), 'aiFoundryAccountName'), ''), _4.legacyAccountName(_4.token(parameters('subscriptionId'), parameters('environmentName'), parameters('location'), parameters('options'))), __bicep.cafTrim(format('aif-{0}', __bicep.cafNameStem(parameters('subscriptionId'), parameters('environmentName'), parameters('location'), parameters('options'))), 64), coalesce(tryGet(parameters('options'), 'resourceNamingMode'), 'caf'))]",
+                    "aiFoundryProjectName": "[_4.effectiveName(coalesce(tryGet(parameters('options'), 'aiFoundryProjectName'), ''), _4.legacyProjectName(_4.token(parameters('subscriptionId'), parameters('environmentName'), parameters('location'), parameters('options'))), __bicep.cafTrim(format('aifp-{0}', __bicep.cafNameStem(parameters('subscriptionId'), parameters('environmentName'), parameters('location'), parameters('options'))), 64), coalesce(tryGet(parameters('options'), 'resourceNamingMode'), 'caf'))]"
+                  }
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "validateCapabilityHostNames": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "account"
+                  },
+                  {
+                    "type": "string",
+                    "name": "project"
+                  },
+                  {
+                    "type": "bool",
+                    "name": "enabled"
+                  },
+                  {
+                    "type": "bool",
+                    "name": "injected"
+                  }
+                ],
+                "output": {
+                  "type": "object",
+                  "value": "[if(not(_4.validCapabilityHostName(parameters('account'))), fail('aiFoundryAccountCapabilityHostName must be 1-255 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.'), if(not(_4.validCapabilityHostName(parameters('project'))), fail('aiFoundryProjectCapabilityHostName must be 1-255 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.'), if(and(not(empty(parameters('account'))), parameters('injected')), fail('aiFoundryAccountCapabilityHostName cannot be set with agent-subnet injection. The account host is service-managed. Remove the override.'), if(and(not(empty(parameters('account'))), not(parameters('enabled'))), fail('aiFoundryAccountCapabilityHostName requires enabled Foundry, project and Agent Service capabilities.'), if(and(not(empty(parameters('project'))), not(parameters('enabled'))), fail('aiFoundryProjectCapabilityHostName requires enabled Foundry, project and Agent Service capabilities.'), createObject('account', parameters('account'), 'project', parameters('project'), 'valid', true()))))))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "namespace": "_4",
+            "members": {
+              "cafRegion": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "region"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[if(contains(variables('_4.cafRegionAbbreviations'), parameters('region')), variables('_4.cafRegionAbbreviations')[parameters('region')], take(parameters('region'), 5))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "effectiveName": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "override"
+                  },
+                  {
+                    "type": "string",
+                    "name": "legacy"
+                  },
+                  {
+                    "type": "string",
+                    "name": "caf"
+                  },
+                  {
+                    "type": "string",
+                    "name": "mode"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[if(and(not(empty(parameters('override'))), not(and(equals(parameters('mode'), 'caf'), equals(parameters('override'), parameters('legacy'))))), parameters('override'), if(equals(parameters('mode'), 'caf'), parameters('caf'), parameters('legacy')))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "legacyAccountName": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "resourceToken"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[format('{0}{1}', variables('_1.abbrs').ai.aiFoundry, parameters('resourceToken'))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "legacyProjectName": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "resourceToken"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[format('{0}{1}', variables('_1.abbrs').ai.aiFoundryProject, parameters('resourceToken'))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "token": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "subscriptionId"
+                  },
+                  {
+                    "type": "string",
+                    "name": "environmentName"
+                  },
+                  {
+                    "type": "string",
+                    "name": "location"
+                  },
+                  {
+                    "$ref": "#/definitions/_4.namingOptions",
+                    "name": "options"
+                  }
+                ],
+                "output": {
+                  "type": "string",
+                  "value": "[coalesce(tryGet(parameters('options'), 'resourceToken'), toLower(uniqueString(parameters('subscriptionId'), parameters('environmentName'), parameters('location'))))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              },
+              "validCapabilityHostName": {
+                "parameters": [
+                  {
+                    "type": "string",
+                    "name": "name"
+                  }
+                ],
+                "output": {
+                  "type": "bool",
+                  "value": "[if(empty(parameters('name')), true(), and(and(lessOrEquals(length(parameters('name')), 255), contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', substring(parameters('name'), 0, 1))), empty(filter(range(0, length(parameters('name'))), lambda('i', not(contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-', substring(parameters('name'), lambdaVariables('i'), 1))))))))]"
+                },
+                "metadata": {
+                  "__bicep_imported_from!": {
+                    "sourceTemplate": "constants/naming.bicep"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "parameters": {
+        "kind": "object",
+        "changes": {
+          "aiFoundryAccountCapabilityHostName": {
+            "kind": "added",
+            "after": {
+              "type": "string",
+              "nullable": true,
+              "maxLength": 255,
+              "metadata": {
+                "description": "Optional initial-creation-only name for the explicit account capability host. Unsupported with agent-subnet injection. Null or empty preserves the generated name."
+              }
+            }
+          },
+          "aiFoundryProjectCapabilityHostName": {
+            "kind": "added",
+            "after": {
+              "type": "string",
+              "nullable": true,
+              "maxLength": 255,
+              "metadata": {
+                "description": "Optional initial-creation-only name for the project capability host. Null or empty preserves the generated name."
+              }
+            }
+          },
+          "storageAccountNetworkAclsBypass": {
+            "kind": "object",
+            "changes": {
+              "$ref": {
+                "kind": "changed",
+                "before": "#/definitions/_4.storageAccountNetworkAclsBypassType",
+                "after": "#/definitions/_5.storageAccountNetworkAclsBypassType"
+              }
+            }
+          },
+          "storageAccountResourceAccessRules": {
+            "kind": "object",
+            "changes": {
+              "items": {
+                "kind": "object",
+                "changes": {
+                  "$ref": {
+                    "kind": "changed",
+                    "before": "#/definitions/_4.storageAccountResourceAccessRuleType",
+                    "after": "#/definitions/_5.storageAccountResourceAccessRuleType"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "beforeKeys": [
+          "environmentName",
+          "applicationResourceGroupName",
+          "networkResourceGroupName",
+          "location",
+          "cosmosLocation",
+          "searchServiceLocation",
+          "speechServiceLocation",
+          "principalId",
+          "principalType",
+          "deploymentTags",
+          "appConfigLabel",
+          "applicationId",
+          "additionalAppConfigurationSettings",
+          "networkIsolation",
+          "deployPostgreSql",
+          "postgreSqlServerName",
+          "postgreSqlDatabaseName",
+          "postgreSqlVersion",
+          "postgreSqlTier",
+          "postgreSqlSkuName",
+          "postgreSqlStorageSizeGb",
+          "postgreSqlBackupRetentionDays",
+          "postgreSqlHighAvailability",
+          "postgreSqlGeoRedundantBackup",
+          "postgreSqlStorageAutoGrow",
+          "postgreSqlAdministratorObjectId",
+          "postgreSqlAdministratorPrincipalName",
+          "postgreSqlAdministratorPrincipalType",
+          "postgreSqlAllowedIpRanges",
+          "existingPrivateDnsZonePostgreSqlResourceId",
+          "deploymentMode",
+          "allowedIpRanges",
+          "policyManagedPrivateDns",
+          "existingPrivateDnsZoneCogSvcsResourceId",
+          "existingPrivateDnsZoneOpenAiResourceId",
+          "existingPrivateDnsZoneAiServicesResourceId",
+          "existingPrivateDnsZoneSearchResourceId",
+          "existingPrivateDnsZoneCosmosResourceId",
+          "existingPrivateDnsZoneBlobResourceId",
+          "existingPrivateDnsZoneKeyVaultResourceId",
+          "existingPrivateDnsZoneAppConfigResourceId",
+          "existingPrivateDnsZoneContainerAppsResourceId",
+          "existingPrivateDnsZoneAcrResourceId",
+          "existingPrivateDnsZoneAzureMonitorResourceId",
+          "existingPrivateDnsZoneOmsOpsInsightsResourceId",
+          "existingPrivateDnsZoneOdsOpsInsightsResourceId",
+          "existingPrivateDnsZoneAzureAutomationResourceId",
+          "existingPrivateDnsZoneAppInsightsResourceId",
+          "privateEndpointLocation",
+          "privateEndpointResourceGroupName",
+          "useExistingVNet",
+          "existingVnetResourceId",
+          "agentSubnetName",
+          "peSubnetName",
+          "applicationPeSubnetName",
+          "applicationPeSubnetPrefix",
+          "gatewaySubnetName",
+          "azureBastionSubnetName",
+          "azureFirewallSubnetName",
+          "azureFirewallManagementSubnetName",
+          "azureAppGatewaySubnetName",
+          "jumpboxSubnetName",
+          "acaEnvironmentSubnetName",
+          "devopsBuildAgentsSubnetName",
+          "powerPlatformSubnetName",
+          "aiGatewaySubnetName",
+          "powerPlatformSubnetPrefix",
+          "aiGatewaySubnetPrefix",
+          "deployAgentSubnet",
+          "deployPeSubnet",
+          "deployApplicationPeSubnet",
+          "deployAzureBastionSubnet",
+          "deployAzureFirewallSubnet",
+          "deployAzureFirewallManagementSubnet",
+          "deployGatewaySubnet",
+          "deployAppGatewaySubnet",
+          "deployJumpboxSubnet",
+          "deployAcaEnvironmentSubnet",
+          "deployDevopsBuildAgentsSubnet",
+          "deployPowerPlatformSubnet",
+          "deployAiGatewaySubnet",
+          "vnetAddressPrefixes",
+          "dnsZoneLinkSuffix",
+          "agentSubnetPrefix",
+          "acaEnvironmentSubnetPrefix",
+          "peSubnetPrefix",
+          "azureBastionSubnetPrefix",
+          "azureFirewallSubnetPrefix",
+          "azureFirewallManagementSubnetPrefix",
+          "gatewaySubnetPrefix",
+          "azureAppGatewaySubnetPrefix",
+          "jumpboxSubnetPrefix",
+          "devopsBuildAgentsSubnetPrefix",
+          "deployGroundingWithBing",
+          "deployAiFoundry",
+          "deployModelDeployments",
+          "deployAiFoundrySubnet",
+          "deployAppConfig",
+          "appRuntimeConfigurationMode",
+          "deployKeyVault",
+          "deployVmKeyVault",
+          "deployLogAnalytics",
+          "existingLogAnalyticsWorkspaceResourceId",
+          "enablePrivateLogAnalytics",
+          "deployAppInsights",
+          "existingApplicationInsightsResourceId",
+          "existingApplicationInsightsConnectionString",
+          "allowMixedObservabilityWorkspaces",
+          "hubIntegrationEgressNextHopIp",
+          "hubIntegrationExistingRouteTableResourceId",
+          "hubIntegrationHubVnetResourceId",
+          "hubIntegrationCreateHubPeering",
+          "hubIntegrationPeeringAllowGatewayTransit",
+          "hubIntegrationPeeringUseRemoteGateways",
+          "deploySearchService",
+          "deploySpeechService",
+          "speechServiceSku",
+          "deployStorageAccount",
+          "storageAccountNetworkAclsBypass",
+          "storageAccountResourceAccessRules",
+          "storageAccountAllowSharedKeyAccess",
+          "deployCosmosDb",
+          "enableCosmosVectorSearch",
+          "cosmosAccountCapabilities",
+          "deployContainerApps",
+          "deployContainerRegistry",
+          "deployContainerEnv",
+          "deployJumpbox",
+          "deployBastion",
+          "deployNatGateway",
+          "existingBastionResourceId",
+          "existingNatGatewayResourceId",
+          "existingJumpboxResourceId",
+          "deployVM",
+          "deploySubnets",
+          "deployNsgs",
+          "deployAzureFirewall",
+          "azureFirewallSku",
+          "enableFirewallDnsProxy",
+          "deployAcrTaskAgentPool",
+          "prepareHostedAgent",
+          "deployDurableTaskScheduler",
+          "durableTaskSchedulerName",
+          "durableTaskHubName",
+          "durableTaskSchedulerSku",
+          "durableTaskSchedulerCapacity",
+          "existingPrivateDnsZoneDurableTaskResourceId",
+          "grantHostedAgentProjectManager",
+          "grantProjectTraceEvaluationReader",
+          "grantProjectProtectedTraceContentReader",
+          "deployHostedAgent",
+          "hostedAgent",
+          "hostedAgentContainerRegistryResourceId",
+          "hostedAgentContainerRegistryEndpoint",
+          "hostedAgentContainerRegistryRoleAssignmentMode",
+          "acrTaskAgentPoolName",
+          "acrTaskAgentPoolTier",
+          "acrTaskAgentPoolCount",
+          "extendFirewallForJumpboxBootstrap",
+          "extendFirewallForAcrTaskBuilds",
+          "additionalAcrTaskBuildFqdns",
+          "bastionAllowedSourceIPs",
+          "bastionSkuName",
+          "bastionEnableTunneling",
+          "enableAcsMediaEgress",
+          "publicIngress",
+          "sideBySideDeploy",
+          "deploySoftware",
+          "deployAfProject",
+          "deployAAfAgentSvc",
+          "aiFoundryDisableLocalAuth",
+          "enableAgenticRetrieval",
+          "retrievalBackend",
+          "foundryIqPattern",
+          "foundryIqApiVersion",
+          "foundryIqKnowledgeRetrievalBillingPlan",
+          "knowledgeBaseName",
+          "knowledgeBaseConnectionName",
+          "foundryIqKnowledgeSourceName",
+          "foundryIqKnowledgeSourceKind",
+          "foundryIqStorageContainerName",
+          "foundryIqStorageFolderPath",
+          "foundryIqIsAdlsGen2",
+          "foundryIqContentExtractionMode",
+          "foundryIqAiServicesEndpoint",
+          "foundryIqIngestionPermissionOptions",
+          "foundryIqIngestionPermissionOptionsJson",
+          "foundryIqSearchIndexName",
+          "foundryIqSemanticConfigurationName",
+          "foundryIqSourceDataFields",
+          "foundryIqSearchFields",
+          "foundryIqBaseFilter",
+          "foundryIqFilterAddOnEnabled",
+          "foundryIqSecurityFieldName",
+          "foundryIqMaxOutputDocuments",
+          "aiSearchResourceId",
+          "aiFoundryStorageAccountResourceId",
+          "aiFoundryStorageSku",
+          "aiFoundryCosmosDBAccountResourceId",
+          "keyVaultResourceId",
+          "useUAI",
+          "useCAppAPIKey",
+          "useZoneRedundancy",
+          "resourceToken",
+          "resourceNamingMode",
+          "cafWorkloadName",
+          "cafEnvironmentName",
+          "cafRegionName",
+          "cafInstance",
+          "aiFoundryAccountName",
+          "aiFoundryProjectName",
+          "aiFoundryProjectDisplayName",
+          "aiFoundryProjectDescription",
+          "aiFoundryStorageAccountName",
+          "aiFoundrySearchServiceName",
+          "aiFoundryCosmosDbName",
+          "bingSearchName",
+          "appConfigName",
+          "appInsightsName",
+          "containerEnvName",
+          "containerRegistryName",
+          "dbAccountName",
+          "dbDatabaseName",
+          "keyVaultName",
+          "logAnalyticsWorkspaceName",
+          "searchServiceName",
+          "speechServiceName",
+          "storageAccountName",
+          "vnetName",
+          "modelDeploymentList",
+          "containerAppsList",
+          "workloadProfiles",
+          "acrDnsSuffix",
+          "dbDatabaseThroughput",
+          "databaseContainersList",
+          "enableCosmosAnalyticalStorage",
+          "vmName",
+          "vmUserName",
+          "vmAdminPassword",
+          "vmSize",
+          "vmImageSku",
+          "vmImagePublisher",
+          "vmImageOffer",
+          "vmImageVersion",
+          "storageAccountContainersList"
+        ],
+        "afterKeys": [
+          "environmentName",
+          "applicationResourceGroupName",
+          "networkResourceGroupName",
+          "location",
+          "cosmosLocation",
+          "searchServiceLocation",
+          "speechServiceLocation",
+          "principalId",
+          "principalType",
+          "deploymentTags",
+          "appConfigLabel",
+          "applicationId",
+          "additionalAppConfigurationSettings",
+          "networkIsolation",
+          "deployPostgreSql",
+          "postgreSqlServerName",
+          "postgreSqlDatabaseName",
+          "postgreSqlVersion",
+          "postgreSqlTier",
+          "postgreSqlSkuName",
+          "postgreSqlStorageSizeGb",
+          "postgreSqlBackupRetentionDays",
+          "postgreSqlHighAvailability",
+          "postgreSqlGeoRedundantBackup",
+          "postgreSqlStorageAutoGrow",
+          "postgreSqlAdministratorObjectId",
+          "postgreSqlAdministratorPrincipalName",
+          "postgreSqlAdministratorPrincipalType",
+          "postgreSqlAllowedIpRanges",
+          "existingPrivateDnsZonePostgreSqlResourceId",
+          "deploymentMode",
+          "allowedIpRanges",
+          "policyManagedPrivateDns",
+          "existingPrivateDnsZoneCogSvcsResourceId",
+          "existingPrivateDnsZoneOpenAiResourceId",
+          "existingPrivateDnsZoneAiServicesResourceId",
+          "existingPrivateDnsZoneSearchResourceId",
+          "existingPrivateDnsZoneCosmosResourceId",
+          "existingPrivateDnsZoneBlobResourceId",
+          "existingPrivateDnsZoneKeyVaultResourceId",
+          "existingPrivateDnsZoneAppConfigResourceId",
+          "existingPrivateDnsZoneContainerAppsResourceId",
+          "existingPrivateDnsZoneAcrResourceId",
+          "existingPrivateDnsZoneAzureMonitorResourceId",
+          "existingPrivateDnsZoneOmsOpsInsightsResourceId",
+          "existingPrivateDnsZoneOdsOpsInsightsResourceId",
+          "existingPrivateDnsZoneAzureAutomationResourceId",
+          "existingPrivateDnsZoneAppInsightsResourceId",
+          "privateEndpointLocation",
+          "privateEndpointResourceGroupName",
+          "useExistingVNet",
+          "existingVnetResourceId",
+          "agentSubnetName",
+          "peSubnetName",
+          "applicationPeSubnetName",
+          "applicationPeSubnetPrefix",
+          "gatewaySubnetName",
+          "azureBastionSubnetName",
+          "azureFirewallSubnetName",
+          "azureFirewallManagementSubnetName",
+          "azureAppGatewaySubnetName",
+          "jumpboxSubnetName",
+          "acaEnvironmentSubnetName",
+          "devopsBuildAgentsSubnetName",
+          "powerPlatformSubnetName",
+          "aiGatewaySubnetName",
+          "powerPlatformSubnetPrefix",
+          "aiGatewaySubnetPrefix",
+          "deployAgentSubnet",
+          "deployPeSubnet",
+          "deployApplicationPeSubnet",
+          "deployAzureBastionSubnet",
+          "deployAzureFirewallSubnet",
+          "deployAzureFirewallManagementSubnet",
+          "deployGatewaySubnet",
+          "deployAppGatewaySubnet",
+          "deployJumpboxSubnet",
+          "deployAcaEnvironmentSubnet",
+          "deployDevopsBuildAgentsSubnet",
+          "deployPowerPlatformSubnet",
+          "deployAiGatewaySubnet",
+          "vnetAddressPrefixes",
+          "dnsZoneLinkSuffix",
+          "agentSubnetPrefix",
+          "acaEnvironmentSubnetPrefix",
+          "peSubnetPrefix",
+          "azureBastionSubnetPrefix",
+          "azureFirewallSubnetPrefix",
+          "azureFirewallManagementSubnetPrefix",
+          "gatewaySubnetPrefix",
+          "azureAppGatewaySubnetPrefix",
+          "jumpboxSubnetPrefix",
+          "devopsBuildAgentsSubnetPrefix",
+          "deployGroundingWithBing",
+          "deployAiFoundry",
+          "deployModelDeployments",
+          "deployAiFoundrySubnet",
+          "deployAppConfig",
+          "appRuntimeConfigurationMode",
+          "deployKeyVault",
+          "deployVmKeyVault",
+          "deployLogAnalytics",
+          "existingLogAnalyticsWorkspaceResourceId",
+          "enablePrivateLogAnalytics",
+          "deployAppInsights",
+          "existingApplicationInsightsResourceId",
+          "existingApplicationInsightsConnectionString",
+          "allowMixedObservabilityWorkspaces",
+          "hubIntegrationEgressNextHopIp",
+          "hubIntegrationExistingRouteTableResourceId",
+          "hubIntegrationHubVnetResourceId",
+          "hubIntegrationCreateHubPeering",
+          "hubIntegrationPeeringAllowGatewayTransit",
+          "hubIntegrationPeeringUseRemoteGateways",
+          "deploySearchService",
+          "deploySpeechService",
+          "speechServiceSku",
+          "deployStorageAccount",
+          "storageAccountNetworkAclsBypass",
+          "storageAccountResourceAccessRules",
+          "storageAccountAllowSharedKeyAccess",
+          "deployCosmosDb",
+          "enableCosmosVectorSearch",
+          "cosmosAccountCapabilities",
+          "deployContainerApps",
+          "deployContainerRegistry",
+          "deployContainerEnv",
+          "deployJumpbox",
+          "deployBastion",
+          "deployNatGateway",
+          "existingBastionResourceId",
+          "existingNatGatewayResourceId",
+          "existingJumpboxResourceId",
+          "deployVM",
+          "deploySubnets",
+          "deployNsgs",
+          "deployAzureFirewall",
+          "azureFirewallSku",
+          "enableFirewallDnsProxy",
+          "deployAcrTaskAgentPool",
+          "prepareHostedAgent",
+          "deployDurableTaskScheduler",
+          "durableTaskSchedulerName",
+          "durableTaskHubName",
+          "durableTaskSchedulerSku",
+          "durableTaskSchedulerCapacity",
+          "existingPrivateDnsZoneDurableTaskResourceId",
+          "grantHostedAgentProjectManager",
+          "grantProjectTraceEvaluationReader",
+          "grantProjectProtectedTraceContentReader",
+          "deployHostedAgent",
+          "hostedAgent",
+          "hostedAgentContainerRegistryResourceId",
+          "hostedAgentContainerRegistryEndpoint",
+          "hostedAgentContainerRegistryRoleAssignmentMode",
+          "acrTaskAgentPoolName",
+          "acrTaskAgentPoolTier",
+          "acrTaskAgentPoolCount",
+          "extendFirewallForJumpboxBootstrap",
+          "extendFirewallForAcrTaskBuilds",
+          "additionalAcrTaskBuildFqdns",
+          "bastionAllowedSourceIPs",
+          "bastionSkuName",
+          "bastionEnableTunneling",
+          "enableAcsMediaEgress",
+          "publicIngress",
+          "sideBySideDeploy",
+          "deploySoftware",
+          "deployAfProject",
+          "deployAAfAgentSvc",
+          "aiFoundryDisableLocalAuth",
+          "enableAgenticRetrieval",
+          "retrievalBackend",
+          "foundryIqPattern",
+          "foundryIqApiVersion",
+          "foundryIqKnowledgeRetrievalBillingPlan",
+          "knowledgeBaseName",
+          "knowledgeBaseConnectionName",
+          "foundryIqKnowledgeSourceName",
+          "foundryIqKnowledgeSourceKind",
+          "foundryIqStorageContainerName",
+          "foundryIqStorageFolderPath",
+          "foundryIqIsAdlsGen2",
+          "foundryIqContentExtractionMode",
+          "foundryIqAiServicesEndpoint",
+          "foundryIqIngestionPermissionOptions",
+          "foundryIqIngestionPermissionOptionsJson",
+          "foundryIqSearchIndexName",
+          "foundryIqSemanticConfigurationName",
+          "foundryIqSourceDataFields",
+          "foundryIqSearchFields",
+          "foundryIqBaseFilter",
+          "foundryIqFilterAddOnEnabled",
+          "foundryIqSecurityFieldName",
+          "foundryIqMaxOutputDocuments",
+          "aiSearchResourceId",
+          "aiFoundryStorageAccountResourceId",
+          "aiFoundryStorageSku",
+          "aiFoundryCosmosDBAccountResourceId",
+          "keyVaultResourceId",
+          "useUAI",
+          "useCAppAPIKey",
+          "useZoneRedundancy",
+          "resourceToken",
+          "resourceNamingMode",
+          "cafWorkloadName",
+          "cafEnvironmentName",
+          "cafRegionName",
+          "cafInstance",
+          "aiFoundryAccountName",
+          "aiFoundryProjectName",
+          "aiFoundryAccountCapabilityHostName",
+          "aiFoundryProjectCapabilityHostName",
+          "aiFoundryProjectDisplayName",
+          "aiFoundryProjectDescription",
+          "aiFoundryStorageAccountName",
+          "aiFoundrySearchServiceName",
+          "aiFoundryCosmosDbName",
+          "bingSearchName",
+          "appConfigName",
+          "appInsightsName",
+          "containerEnvName",
+          "containerRegistryName",
+          "dbAccountName",
+          "dbDatabaseName",
+          "keyVaultName",
+          "logAnalyticsWorkspaceName",
+          "searchServiceName",
+          "speechServiceName",
+          "storageAccountName",
+          "vnetName",
+          "modelDeploymentList",
+          "containerAppsList",
+          "workloadProfiles",
+          "acrDnsSuffix",
+          "dbDatabaseThroughput",
+          "databaseContainersList",
+          "enableCosmosAnalyticalStorage",
+          "vmName",
+          "vmUserName",
+          "vmAdminPassword",
+          "vmSize",
+          "vmImageSku",
+          "vmImagePublisher",
+          "vmImageOffer",
+          "vmImageVersion",
+          "storageAccountContainersList"
+        ]
+      },
+      "resources": {
+        "kind": "object",
+        "changes": {
+          "aiFoundry": {
+            "kind": "object",
+            "changes": {
+              "condition": {
+                "kind": "changed",
+                "before": "[parameters('deployAiFoundry')]",
+                "after": "[if(variables('_capabilityHostNames').valid, parameters('deployAiFoundry'), false())]"
+              },
+              "properties": {
+                "kind": "object",
+                "changes": {
+                  "parameters": {
+                    "kind": "object",
+                    "changes": {
+                      "aiFoundryConfiguration": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "object",
+                            "changes": {
+                              "accountCapabilityHostName": {
+                                "kind": "added",
+                                "after": "[variables('_capabilityHostNames').account]"
+                              },
+                              "project": {
+                                "kind": "changed",
+                                "before": "[if(parameters('deployAfProject'), createObject('name', variables('resourceNames').aiFoundryProjectName, 'displayName', if(empty(parameters('aiFoundryProjectDisplayName')), variables('resourceNames').aiFoundryProjectName, parameters('aiFoundryProjectDisplayName')), 'description', if(empty(parameters('aiFoundryProjectDescription')), 'This is the default project for AI Foundry.', parameters('aiFoundryProjectDescription'))), null())]",
+                                "after": "[if(parameters('deployAfProject'), createObject('name', variables('resourceNames').aiFoundryProjectName, 'capabilityHostName', variables('_capabilityHostNames').project, 'displayName', if(empty(parameters('aiFoundryProjectDisplayName')), variables('resourceNames').aiFoundryProjectName, parameters('aiFoundryProjectDisplayName')), 'description', if(empty(parameters('aiFoundryProjectDescription')), 'This is the default project for AI Foundry.', parameters('aiFoundryProjectDescription'))), null())]"
+                              }
+                            },
+                            "beforeKeys": [
+                              "accountName",
+                              "allowProjectManagement",
+                              "createCapabilityHosts",
+                              "disableLocalAuth",
+                              "location",
+                              "networking",
+                              "project"
+                            ],
+                            "afterKeys": [
+                              "accountName",
+                              "allowProjectManagement",
+                              "createCapabilityHosts",
+                              "accountCapabilityHostName",
+                              "disableLocalAuth",
+                              "location",
+                              "networking",
+                              "project"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "template": {
+                    "kind": "object",
+                    "changes": {
+                      "resources": {
+                        "kind": "array",
+                        "count": 2,
+                        "changes": {
+                          "0": {
+                            "kind": "object",
+                            "changes": {
+                              "properties": {
+                                "kind": "object",
+                                "changes": {
+                                  "template": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "definitions": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "foundryConfigurationType": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "properties": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "accountCapabilityHostName": {
+                                                    "kind": "added",
+                                                    "after": {
+                                                      "type": "string",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional initial-creation-only name for the explicit account capability host."
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "beforeKeys": [
+                                                  "accountName",
+                                                  "location",
+                                                  "sku",
+                                                  "createCapabilityHosts",
+                                                  "disableLocalAuth",
+                                                  "allowProjectManagement",
+                                                  "networking",
+                                                  "project",
+                                                  "roleAssignments"
+                                                ],
+                                                "afterKeys": [
+                                                  "accountName",
+                                                  "location",
+                                                  "sku",
+                                                  "createCapabilityHosts",
+                                                  "accountCapabilityHostName",
+                                                  "disableLocalAuth",
+                                                  "allowProjectManagement",
+                                                  "networking",
+                                                  "project",
+                                                  "roleAssignments"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          "foundryProjectConfigurationType": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "properties": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "capabilityHostName": {
+                                                    "kind": "added",
+                                                    "after": {
+                                                      "type": "string",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional initial-creation-only name for the project capability host."
+                                                      }
+                                                    }
+                                                  }
+                                                },
+                                                "beforeKeys": [
+                                                  "name",
+                                                  "displayName",
+                                                  "desc"
+                                                ],
+                                                "afterKeys": [
+                                                  "name",
+                                                  "capabilityHostName",
+                                                  "displayName",
+                                                  "desc"
+                                                ]
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "resources": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "foundryProject": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "properties": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "parameters": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "accountCapabilityHostName": {
+                                                        "kind": "added",
+                                                        "after": {
+                                                          "value": "[coalesce(tryGet(parameters('aiFoundryConfiguration'), 'accountCapabilityHostName'), '')]"
+                                                        }
+                                                      },
+                                                      "projectCapabilityHostName": {
+                                                        "kind": "added",
+                                                        "after": {
+                                                          "value": "[coalesce(tryGet(tryGet(parameters('aiFoundryConfiguration'), 'project'), 'capabilityHostName'), '')]"
+                                                        }
+                                                      }
+                                                    },
+                                                    "beforeKeys": [
+                                                      "name",
+                                                      "desc",
+                                                      "displayName",
+                                                      "accountName",
+                                                      "location",
+                                                      "createAccountCapabilityHost",
+                                                      "createProjectCapabilityHost",
+                                                      "storageAccountConnection",
+                                                      "aiSearchConnection",
+                                                      "cosmosDbConnection",
+                                                      "tags",
+                                                      "lock"
+                                                    ],
+                                                    "afterKeys": [
+                                                      "name",
+                                                      "desc",
+                                                      "displayName",
+                                                      "accountName",
+                                                      "location",
+                                                      "createAccountCapabilityHost",
+                                                      "createProjectCapabilityHost",
+                                                      "accountCapabilityHostName",
+                                                      "projectCapabilityHostName",
+                                                      "storageAccountConnection",
+                                                      "aiSearchConnection",
+                                                      "cosmosDbConnection",
+                                                      "tags",
+                                                      "lock"
+                                                    ]
+                                                  },
+                                                  "template": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "parameters": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "accountCapabilityHostName": {
+                                                            "kind": "added",
+                                                            "after": {
+                                                              "type": "string",
+                                                              "defaultValue": "",
+                                                              "maxLength": 255
+                                                            }
+                                                          },
+                                                          "projectCapabilityHostName": {
+                                                            "kind": "added",
+                                                            "after": {
+                                                              "type": "string",
+                                                              "defaultValue": "",
+                                                              "maxLength": 255
+                                                            }
+                                                          }
+                                                        },
+                                                        "beforeKeys": [
+                                                          "name",
+                                                          "displayName",
+                                                          "desc",
+                                                          "location",
+                                                          "accountName",
+                                                          "createAccountCapabilityHost",
+                                                          "createProjectCapabilityHost",
+                                                          "cosmosDbConnection",
+                                                          "aiSearchConnection",
+                                                          "storageAccountConnection",
+                                                          "lock",
+                                                          "tags"
+                                                        ],
+                                                        "afterKeys": [
+                                                          "name",
+                                                          "displayName",
+                                                          "desc",
+                                                          "location",
+                                                          "accountName",
+                                                          "createAccountCapabilityHost",
+                                                          "createProjectCapabilityHost",
+                                                          "accountCapabilityHostName",
+                                                          "projectCapabilityHostName",
+                                                          "cosmosDbConnection",
+                                                          "aiSearchConnection",
+                                                          "storageAccountConnection",
+                                                          "lock",
+                                                          "tags"
+                                                        ]
+                                                      },
+                                                      "resources": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "accountCapabilityHost": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "name": {
+                                                                "kind": "changed",
+                                                                "before": "[format('{0}/{1}', parameters('accountName'), format('chagent{0}', replace(parameters('accountName'), '-', '')))]",
+                                                                "after": "[format('{0}/{1}', parameters('accountName'), if(empty(parameters('accountCapabilityHostName')), format('chagent{0}', replace(parameters('accountName'), '-', '')), parameters('accountCapabilityHostName')))]"
+                                                              }
+                                                            }
+                                                          },
+                                                          "capabilityHost": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "name": {
+                                                                "kind": "changed",
+                                                                "before": "[format('{0}/{1}/{2}', parameters('accountName'), parameters('name'), format('chagent{0}', replace(parameters('name'), '-', '')))]",
+                                                                "after": "[format('{0}/{1}/{2}', parameters('accountName'), parameters('name'), if(empty(parameters('projectCapabilityHostName')), format('chagent{0}', replace(parameters('name'), '-', '')), parameters('projectCapabilityHostName')))]"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "variables": {
+        "kind": "object",
+        "changes": {
+          "_4.cafRegionAbbreviations": {
+            "kind": "added",
+            "after": {
+              "eastus": "eus",
+              "eastus2": "eus2",
+              "centralus": "cus",
+              "northcentralus": "ncus",
+              "southcentralus": "scus",
+              "westcentralus": "wcus",
+              "westus": "wus",
+              "westus2": "wus2",
+              "westus3": "wus3",
+              "canadacentral": "cnc",
+              "canadaeast": "cne",
+              "brazilsouth": "brs",
+              "brazilsoutheast": "brse",
+              "mexicocentral": "mxc",
+              "northeurope": "neu",
+              "westeurope": "weu",
+              "uksouth": "uks",
+              "ukwest": "ukw",
+              "francecentral": "frc",
+              "francesouth": "frs",
+              "germanywestcentral": "gwc",
+              "switzerlandnorth": "chn",
+              "switzerlandwest": "chw",
+              "norwayeast": "noe",
+              "swedencentral": "sdc",
+              "polandcentral": "plc",
+              "italynorth": "itn",
+              "spaincentral": "spc",
+              "uaenorth": "uan",
+              "qatarcentral": "qac",
+              "israelcentral": "ilc",
+              "southafricanorth": "san",
+              "australiaeast": "aue",
+              "australiasoutheast": "ause",
+              "southeastasia": "sea",
+              "eastasia": "ea",
+              "centralindia": "inc",
+              "southindia": "ins",
+              "westindia": "inw",
+              "japaneast": "jpe",
+              "japanwest": "jpw",
+              "koreacentral": "krc",
+              "koreasouth": "krs"
+            }
+          },
+          "_cafEnv": {
+            "kind": "removed",
+            "before": "[toLower(if(empty(parameters('cafEnvironmentName')), parameters('environmentName'), parameters('cafEnvironmentName')))]"
+          },
+          "_cafInstance": {
+            "kind": "removed",
+            "before": "[toLower(if(empty(parameters('cafInstance')), '001', parameters('cafInstance')))]"
+          },
+          "_cafNameStem": {
+            "kind": "changed",
+            "before": "[format('{0}-{1}-{2}-{3}', variables('_cafWorkload'), variables('_cafEnv'), variables('_cafRegion'), variables('_cafInstance'))]",
+            "after": "[__bicep.cafNameStem(subscription().id, parameters('environmentName'), parameters('location'), variables('_namingOptions'))]"
+          },
+          "_cafRegion": {
+            "kind": "removed",
+            "before": "[if(contains(variables('_cafRegionAbbrs'), variables('_cafRegionRaw')), variables('_cafRegionAbbrs')[variables('_cafRegionRaw')], take(variables('_cafRegionRaw'), 5))]"
+          },
+          "_cafRegionAbbrs": {
+            "kind": "removed",
+            "before": {
+              "eastus": "eus",
+              "eastus2": "eus2",
+              "centralus": "cus",
+              "northcentralus": "ncus",
+              "southcentralus": "scus",
+              "westcentralus": "wcus",
+              "westus": "wus",
+              "westus2": "wus2",
+              "westus3": "wus3",
+              "canadacentral": "cnc",
+              "canadaeast": "cne",
+              "brazilsouth": "brs",
+              "brazilsoutheast": "brse",
+              "mexicocentral": "mxc",
+              "northeurope": "neu",
+              "westeurope": "weu",
+              "uksouth": "uks",
+              "ukwest": "ukw",
+              "francecentral": "frc",
+              "francesouth": "frs",
+              "germanywestcentral": "gwc",
+              "switzerlandnorth": "chn",
+              "switzerlandwest": "chw",
+              "norwayeast": "noe",
+              "swedencentral": "sdc",
+              "polandcentral": "plc",
+              "italynorth": "itn",
+              "spaincentral": "spc",
+              "uaenorth": "uan",
+              "qatarcentral": "qac",
+              "israelcentral": "ilc",
+              "southafricanorth": "san",
+              "australiaeast": "aue",
+              "australiasoutheast": "ause",
+              "southeastasia": "sea",
+              "eastasia": "ea",
+              "centralindia": "inc",
+              "southindia": "ins",
+              "westindia": "inw",
+              "japaneast": "jpe",
+              "japanwest": "jpw",
+              "koreacentral": "krc",
+              "koreasouth": "krs"
+            }
+          },
+          "_cafRegionInput": {
+            "kind": "removed",
+            "before": "[if(empty(parameters('cafRegionName')), parameters('location'), parameters('cafRegionName'))]"
+          },
+          "_cafRegionRaw": {
+            "kind": "removed",
+            "before": "[toLower(replace(variables('_cafRegionInput'), ' ', ''))]"
+          },
+          "_cafResourceNames": {
+            "kind": "object",
+            "changes": {
+              "aiFoundryAccountName": {
+                "kind": "removed",
+                "before": "[__bicep.cafTrim(format('aif-{0}', variables('_cafNameStem')), 64)]"
+              },
+              "aiFoundryProjectName": {
+                "kind": "removed",
+                "before": "[__bicep.cafTrim(format('aifp-{0}', variables('_cafNameStem')), 64)]"
+              }
+            },
+            "beforeKeys": [
+              "aiFoundryAccountName",
+              "aiFoundryProjectName",
+              "aiFoundryStorageAccountName",
+              "aiFoundrySearchServiceName",
+              "aiFoundryCosmosDbName",
+              "bingSearchName",
+              "appConfigName",
+              "appInsightsName",
+              "containerEnvName",
+              "containerRegistryName",
+              "dbAccountName",
+              "dbDatabaseName",
+              "keyVaultName",
+              "logAnalyticsWorkspaceName",
+              "searchServiceName",
+              "speechServiceName",
+              "storageAccountName",
+              "vnetName",
+              "postgreSqlServerName"
+            ],
+            "afterKeys": [
+              "aiFoundryStorageAccountName",
+              "aiFoundrySearchServiceName",
+              "aiFoundryCosmosDbName",
+              "bingSearchName",
+              "appConfigName",
+              "appInsightsName",
+              "containerEnvName",
+              "containerRegistryName",
+              "dbAccountName",
+              "dbDatabaseName",
+              "keyVaultName",
+              "logAnalyticsWorkspaceName",
+              "searchServiceName",
+              "speechServiceName",
+              "storageAccountName",
+              "vnetName",
+              "postgreSqlServerName"
+            ]
+          },
+          "_cafWorkload": {
+            "kind": "removed",
+            "before": "[toLower(if(empty(parameters('cafWorkloadName')), substring(uniqueString(subscription().id, parameters('environmentName'), parameters('location')), 0, 6), parameters('cafWorkloadName')))]"
+          },
+          "_capabilityHostNames": {
+            "kind": "added",
+            "after": "[__bicep.validateCapabilityHostNames(coalesce(parameters('aiFoundryAccountCapabilityHostName'), ''), coalesce(parameters('aiFoundryProjectCapabilityHostName'), ''), and(and(parameters('deployAiFoundry'), parameters('deployAfProject')), parameters('deployAAfAgentSvc')), and(variables('_networkIsolation'), parameters('deployAiFoundrySubnet')))]"
+          },
+          "_foundryParentNames": {
+            "kind": "added",
+            "after": "[__bicep.foundryParentNames(subscription().id, parameters('environmentName'), parameters('location'), variables('_namingOptions'))]"
+          },
+          "_legacyResourceNames": {
+            "kind": "object",
+            "changes": {
+              "aiFoundryAccountName": {
+                "kind": "removed",
+                "before": "[format('{0}{1}', variables('_1.abbrs').ai.aiFoundry, parameters('resourceToken'))]"
+              },
+              "aiFoundryProjectName": {
+                "kind": "removed",
+                "before": "[format('{0}{1}', variables('_1.abbrs').ai.aiFoundryProject, parameters('resourceToken'))]"
+              }
+            },
+            "beforeKeys": [
+              "aiFoundryAccountName",
+              "aiFoundryProjectName",
+              "aiFoundryStorageAccountName",
+              "aiFoundrySearchServiceName",
+              "aiFoundryCosmosDbName",
+              "bingSearchName",
+              "appConfigName",
+              "appInsightsName",
+              "containerEnvName",
+              "containerRegistryName",
+              "dbAccountName",
+              "dbDatabaseName",
+              "keyVaultName",
+              "logAnalyticsWorkspaceName",
+              "searchServiceName",
+              "speechServiceName",
+              "storageAccountName",
+              "vnetName",
+              "postgreSqlServerName"
+            ],
+            "afterKeys": [
+              "aiFoundryStorageAccountName",
+              "aiFoundrySearchServiceName",
+              "aiFoundryCosmosDbName",
+              "bingSearchName",
+              "appConfigName",
+              "appInsightsName",
+              "containerEnvName",
+              "containerRegistryName",
+              "dbAccountName",
+              "dbDatabaseName",
+              "keyVaultName",
+              "logAnalyticsWorkspaceName",
+              "searchServiceName",
+              "speechServiceName",
+              "storageAccountName",
+              "vnetName",
+              "postgreSqlServerName"
+            ]
+          },
+          "_namingOptions": {
+            "kind": "added",
+            "after": {
+              "resourceToken": "[parameters('resourceToken')]",
+              "resourceNamingMode": "[parameters('resourceNamingMode')]",
+              "cafWorkloadName": "[parameters('cafWorkloadName')]",
+              "cafEnvironmentName": "[parameters('cafEnvironmentName')]",
+              "cafRegionName": "[parameters('cafRegionName')]",
+              "cafInstance": "[parameters('cafInstance')]",
+              "aiFoundryAccountName": "[parameters('aiFoundryAccountName')]",
+              "aiFoundryProjectName": "[parameters('aiFoundryProjectName')]"
+            }
+          },
+          "resourceNames": {
+            "kind": "object",
+            "changes": {
+              "aiFoundryAccountName": {
+                "kind": "changed",
+                "before": "[if(and(not(empty(parameters('aiFoundryAccountName'))), not(and(equals(parameters('resourceNamingMode'), 'caf'), equals(parameters('aiFoundryAccountName'), variables('_legacyResourceNames').aiFoundryAccountName)))), parameters('aiFoundryAccountName'), if(equals(parameters('resourceNamingMode'), 'caf'), variables('_cafResourceNames').aiFoundryAccountName, variables('_legacyResourceNames').aiFoundryAccountName))]",
+                "after": "[variables('_foundryParentNames').aiFoundryAccountName]"
+              },
+              "aiFoundryProjectName": {
+                "kind": "changed",
+                "before": "[if(and(not(empty(parameters('aiFoundryProjectName'))), not(and(equals(parameters('resourceNamingMode'), 'caf'), equals(parameters('aiFoundryProjectName'), variables('_legacyResourceNames').aiFoundryProjectName)))), parameters('aiFoundryProjectName'), if(equals(parameters('resourceNamingMode'), 'caf'), variables('_cafResourceNames').aiFoundryProjectName, variables('_legacyResourceNames').aiFoundryProjectName))]",
+                "after": "[variables('_foundryParentNames').aiFoundryProjectName]"
+              }
+            }
+          }
+        },
+        "beforeKeys": [
+          "copy",
+          "$fxv#0",
+          "_cafRegionAbbrs",
+          "_cafRegionInput",
+          "_cafRegionRaw",
+          "_cafRegion",
+          "_cafWorkload",
+          "_cafEnv",
+          "_cafInstance",
+          "_cafNameStem",
+          "_cafCompactStem",
+          "_legacyResourceNames",
+          "_cafResourceNames",
+          "resourceNames",
+          "effectiveFoundryIqKnowledgeSourceKind",
+          "effectiveFoundryIqIngestionPermissionOptions",
+          "_manifest",
+          "_jumpboxRelease",
+          "_azdTags",
+          "_modeTags",
+          "_tags",
+          "_foundryResourceGroupName",
+          "_applicationResourceGroupName",
+          "_networkResourceGroupName",
+          "_manifestComponents",
+          "_networkIsolation",
+          "_hostedAgentPrerequisitesEnabled",
+          "_hostedAgentContainerRegistryEndpoint",
+          "_hostedAgentImageReference",
+          "_containerRegistryRepositoryReaderRoleId",
+          "_logAnalyticsDataReaderRoleId",
+          "_privilegedMonitoringDataReaderRoleId",
+          "_hostedAgentContainerRegistryPullRoleId",
+          "_applyIpRules",
+          "_publicNetworkAccess",
+          "_cosmosIpRules",
+          "_hasExistingJumpbox",
+          "_hasExistingBastion",
+          "_hasExistingNatGateway",
+          "_legacyDeployVMSet",
+          "_legacyDeployVMValue",
+          "_deployJumpbox",
+          "_deployBastion",
+          "_deployNatGateway",
+          "_effectiveNatGatewayId",
+          "_hasExistingLaw",
+          "_hasExistingAI",
+          "_createLogAnalytics",
+          "_createAppInsights",
+          "_hasEffectiveLaw",
+          "_hasEffectiveAI",
+          "_hasExistingRouteTable",
+          "_hasExternalEgress",
+          "_localFirewall",
+          "_validatedAzureFirewallSku",
+          "_basicFirewallManagement",
+          "_createRouteTable",
+          "_effectiveRouteTableId",
+          "_createDefaultRoute",
+          "_hasHubVnet",
+          "_createSpokeToHubPeering",
+          "_hubVnetSegs",
+          "_hubVnetName",
+          "_deployAmpls",
+          "_deployPrivateDnsZones",
+          "_searchServiceLocation",
+          "_speechServiceLocation",
+          "_deployAiFoundryAgentService",
+          "_useExistingAiFoundrySearch",
+          "_useExistingAiFoundryStorage",
+          "_useExistingAiFoundryCosmos",
+          "_deployAiFoundrySearch",
+          "_deployAiFoundryStorage",
+          "_containerDummyImageName",
+          "varVnetIdSegments",
+          "varExistingVnetSubscriptionId",
+          "varExistingVnetResourceGroupName",
+          "varExistingVnetName",
+          "_postgreSqlBasic",
+          "_acaVnetIntegration",
+          "_peLocation",
+          "_defaultPeResourceGroupName",
+          "_peResourceGroupName",
+          "_peSubscriptionId",
+          "_peResourceGroupResourceId",
+          "_vmBaseName",
+          "_vmName",
+          "_vmUserName",
+          "_containerAppsKeyVaultKeys",
+          "_useUAI",
+          "_useCAppAPIKey",
+          "_containerAppApiKeyPrerequisitesMet",
+          "_deployContainerApps",
+          "_runtimeConfigIsAppConfig",
+          "_runtimeConfigIsContainerEnv",
+          "_deployAcrTaskAgentPool",
+          "_publicIngressEnabled",
+          "_publicIngressBackendIndex",
+          "_publicIngressAllowedSources",
+          "subnetDefinitions",
+          "selectedSubnetDefinitions",
+          "subnets",
+          "_dnsZonePostgreSqlId",
+          "_fileUris",
+          "_dnsZonesTargetRg",
+          "_dnsZonesLinkSuffix",
+          "_byoZoneCogSvcs",
+          "_byoZoneOpenAi",
+          "_byoZoneAiServices",
+          "_byoZoneSearch",
+          "_byoZoneCosmos",
+          "_byoZoneBlob",
+          "_byoZoneKeyVault",
+          "_byoZoneAppConfig",
+          "_byoZoneContainerApps",
+          "_byoZoneAcr",
+          "_byoZonePostgreSql",
+          "_byoZoneAppInsights",
+          "_byoZoneAzureMonitor",
+          "_byoZoneOmsOpInsights",
+          "_byoZoneOdsOpInsights",
+          "_byoZoneAzureAutomation",
+          "_dnsZonesList",
+          "_peDnsZoneGroups",
+          "_dnsZonesSubscriptionId",
+          "_dnsZonesResourceGroupName",
+          "_dnsZoneCogSvcsId",
+          "_dnsZoneOpenAiId",
+          "_dnsZoneAiServicesId",
+          "_dnsZoneSearchId",
+          "_dnsZoneCosmosId",
+          "_dnsZoneBlobId",
+          "_dnsZoneKeyVaultId",
+          "_dnsZoneAppConfigId",
+          "_dnsZoneContainerAppsId",
+          "_dnsZoneAcrId",
+          "_dnsZoneAzureMonitorId",
+          "_dnsZoneOmsOpsInsightsId",
+          "_dnsZoneOdsOpsInsightsId",
+          "_dnsZoneAzureAutomationId",
+          "varAfCosmosCfgComplete",
+          "varAfKVCfgComplete",
+          "_deploymentMetadataModels",
+          "appInsightsInvalidLocations",
+          "_containerRuntimeEnv",
+          "_additionalContainerEnv",
+          "_additionalContainerEnvNames",
+          "_containerRuntimeEnvWithAdditional",
+          "searchFoundrySharedPrivateLinkNameToken",
+          "searchFoundrySharedPrivateLinkMaxNameLength",
+          "searchFoundrySharedPrivateLinkResources",
+          "searchSharedPrivateLinkReadinessManifest",
+          "_documentsContainers",
+          "_normalizedAdditionalAppConfigSettings",
+          "_additionalAppConfigKeys",
+          "_cosmosMetadataResourceId",
+          "_deploymentMetadataCosmosBindings",
+          "_1._2",
+          "_1._3",
+          "_1.abbrs",
+          "_1.roles"
+        ],
+        "afterKeys": [
+          "copy",
+          "$fxv#0",
+          "_namingOptions",
+          "_cafNameStem",
+          "_cafCompactStem",
+          "_foundryParentNames",
+          "_legacyResourceNames",
+          "_cafResourceNames",
+          "resourceNames",
+          "effectiveFoundryIqKnowledgeSourceKind",
+          "effectiveFoundryIqIngestionPermissionOptions",
+          "_manifest",
+          "_jumpboxRelease",
+          "_azdTags",
+          "_modeTags",
+          "_tags",
+          "_foundryResourceGroupName",
+          "_applicationResourceGroupName",
+          "_networkResourceGroupName",
+          "_manifestComponents",
+          "_networkIsolation",
+          "_hostedAgentPrerequisitesEnabled",
+          "_hostedAgentContainerRegistryEndpoint",
+          "_hostedAgentImageReference",
+          "_containerRegistryRepositoryReaderRoleId",
+          "_logAnalyticsDataReaderRoleId",
+          "_privilegedMonitoringDataReaderRoleId",
+          "_hostedAgentContainerRegistryPullRoleId",
+          "_applyIpRules",
+          "_publicNetworkAccess",
+          "_cosmosIpRules",
+          "_hasExistingJumpbox",
+          "_hasExistingBastion",
+          "_hasExistingNatGateway",
+          "_legacyDeployVMSet",
+          "_legacyDeployVMValue",
+          "_deployJumpbox",
+          "_deployBastion",
+          "_deployNatGateway",
+          "_effectiveNatGatewayId",
+          "_hasExistingLaw",
+          "_hasExistingAI",
+          "_createLogAnalytics",
+          "_createAppInsights",
+          "_hasEffectiveLaw",
+          "_hasEffectiveAI",
+          "_hasExistingRouteTable",
+          "_hasExternalEgress",
+          "_localFirewall",
+          "_validatedAzureFirewallSku",
+          "_basicFirewallManagement",
+          "_createRouteTable",
+          "_effectiveRouteTableId",
+          "_createDefaultRoute",
+          "_hasHubVnet",
+          "_createSpokeToHubPeering",
+          "_hubVnetSegs",
+          "_hubVnetName",
+          "_deployAmpls",
+          "_deployPrivateDnsZones",
+          "_searchServiceLocation",
+          "_speechServiceLocation",
+          "_deployAiFoundryAgentService",
+          "_capabilityHostNames",
+          "_useExistingAiFoundrySearch",
+          "_useExistingAiFoundryStorage",
+          "_useExistingAiFoundryCosmos",
+          "_deployAiFoundrySearch",
+          "_deployAiFoundryStorage",
+          "_containerDummyImageName",
+          "varVnetIdSegments",
+          "varExistingVnetSubscriptionId",
+          "varExistingVnetResourceGroupName",
+          "varExistingVnetName",
+          "_postgreSqlBasic",
+          "_acaVnetIntegration",
+          "_peLocation",
+          "_defaultPeResourceGroupName",
+          "_peResourceGroupName",
+          "_peSubscriptionId",
+          "_peResourceGroupResourceId",
+          "_vmBaseName",
+          "_vmName",
+          "_vmUserName",
+          "_containerAppsKeyVaultKeys",
+          "_useUAI",
+          "_useCAppAPIKey",
+          "_containerAppApiKeyPrerequisitesMet",
+          "_deployContainerApps",
+          "_runtimeConfigIsAppConfig",
+          "_runtimeConfigIsContainerEnv",
+          "_deployAcrTaskAgentPool",
+          "_publicIngressEnabled",
+          "_publicIngressBackendIndex",
+          "_publicIngressAllowedSources",
+          "subnetDefinitions",
+          "selectedSubnetDefinitions",
+          "subnets",
+          "_dnsZonePostgreSqlId",
+          "_fileUris",
+          "_dnsZonesTargetRg",
+          "_dnsZonesLinkSuffix",
+          "_byoZoneCogSvcs",
+          "_byoZoneOpenAi",
+          "_byoZoneAiServices",
+          "_byoZoneSearch",
+          "_byoZoneCosmos",
+          "_byoZoneBlob",
+          "_byoZoneKeyVault",
+          "_byoZoneAppConfig",
+          "_byoZoneContainerApps",
+          "_byoZoneAcr",
+          "_byoZonePostgreSql",
+          "_byoZoneAppInsights",
+          "_byoZoneAzureMonitor",
+          "_byoZoneOmsOpInsights",
+          "_byoZoneOdsOpInsights",
+          "_byoZoneAzureAutomation",
+          "_dnsZonesList",
+          "_peDnsZoneGroups",
+          "_dnsZonesSubscriptionId",
+          "_dnsZonesResourceGroupName",
+          "_dnsZoneCogSvcsId",
+          "_dnsZoneOpenAiId",
+          "_dnsZoneAiServicesId",
+          "_dnsZoneSearchId",
+          "_dnsZoneCosmosId",
+          "_dnsZoneBlobId",
+          "_dnsZoneKeyVaultId",
+          "_dnsZoneAppConfigId",
+          "_dnsZoneContainerAppsId",
+          "_dnsZoneAcrId",
+          "_dnsZoneAzureMonitorId",
+          "_dnsZoneOmsOpsInsightsId",
+          "_dnsZoneOdsOpsInsightsId",
+          "_dnsZoneAzureAutomationId",
+          "varAfCosmosCfgComplete",
+          "varAfKVCfgComplete",
+          "_deploymentMetadataModels",
+          "appInsightsInvalidLocations",
+          "_containerRuntimeEnv",
+          "_additionalContainerEnv",
+          "_additionalContainerEnvNames",
+          "_containerRuntimeEnvWithAdditional",
+          "searchFoundrySharedPrivateLinkNameToken",
+          "searchFoundrySharedPrivateLinkMaxNameLength",
+          "searchFoundrySharedPrivateLinkResources",
+          "searchSharedPrivateLinkReadinessManifest",
+          "_documentsContainers",
+          "_normalizedAdditionalAppConfigSettings",
+          "_additionalAppConfigKeys",
+          "_cosmosMetadataResourceId",
+          "_deploymentMetadataCosmosBindings",
+          "_1._2",
+          "_1._3",
+          "_1.abbrs",
+          "_1.roles",
+          "_4.cafRegionAbbreviations"
+        ]
+      }
+    }
+  }
+}

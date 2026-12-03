@@ -1,0 +1,8 @@
+{
+  "sourceCommit": "18c77d7",
+  "compiler": "0.42.1",
+  "normalization": "Replace only resources.accountCapabilityHost.name and resources.capabilityHost.name with HOST_NAME_EXPRESSION.",
+  "resources": "d840793b501f836026167c9bd3937e5cdbf1b952cd1d8835780d8a12f7d75336",
+  "outputs": "119a4b0b5f5d77b151a8ccb8d8f379691922c8ac6cbf97f4adc189912c1c7145",
+  "variables": "723e0f28a5e0df800c662fac7c2e8d8ef30b01fab823534ea24ca857e7a2a572"
+}

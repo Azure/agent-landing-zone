@@ -43,6 +43,7 @@ function ConvertTo-PreArmLiteralSafetyGraph {
     param([Parameter(Mandatory)] $Template)
     $copy = ConvertTo-Json -InputObject $Template -Depth 100 -Compress |
         ConvertFrom-Json -AsHashtable -Depth 100
+    $copy = Invoke-ScopedProjection $copy (Get-CapabilityHostNamesProjection)
     $rule = Get-ArmLiteralSafetyProjection
 
     Assert-ScopedValue $copy.variables._additionalContainerEnv $rule.containerEnvAfter '/variables/_additionalContainerEnv'
