@@ -6,8 +6,28 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+function ConvertTo-PortableGraph {
+    param($Value, [string]$Path = '')
+    if ($Value -is [string]) { return $Value.Replace("`r`n", "`n") }
+    if ($Value -is [System.Collections.IDictionary]) {
+        $result = [ordered]@{}
+        [string[]]$keys = @($Value.Keys)
+        [Array]::Sort($keys, [StringComparer]::Ordinal)
+        foreach ($key in $keys) {
+            if ($key -ceq '_generator' -and $Path.EndsWith('/metadata')) { continue }
+            $result[$key] = ConvertTo-PortableGraph $Value[$key] "$Path/$key"
+        }
+        return $result
+    }
+    if ($Value -is [System.Collections.IEnumerable]) {
+        $result = [System.Collections.Generic.List[object]]::new()
+        foreach ($item in $Value) { $result.Add((ConvertTo-PortableGraph $item $Path)) }
+        return ,$result.ToArray()
+    }
+    return $Value
+}
 $root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
-$scratch = Join-Path ([IO.Path]::GetTempPath()) "foundry-host-names-$([guid]::NewGuid().ToString('N'))"
+$scratch = Join-Path (Join-Path $root 'infra\bicep') "foundry-host-names-$([guid]::NewGuid().ToString('N'))"
 $null = New-Item -ItemType Directory -Path $scratch
 $checks = 0
 try {
@@ -87,9 +107,10 @@ param project = $($expressions.capabilityHost)
     $compiled.resources.capabilityHost.name = 'HOST_NAME_EXPRESSION'
     $baseline = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'foundry-capability-host-graph.baseline.json') -Raw | ConvertFrom-Json -AsHashtable
     foreach ($section in @('resources', 'outputs', 'variables')) {
-        $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $compiled[$section] -Compress -Depth 100))
+        $portable = ConvertTo-PortableGraph $compiled[$section]
+        $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $portable -Compress -Depth 100))
         $actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-        if ($actual -cne $baseline[$section]) {
+        if ($actual -cne $baseline.portable[$section]) {
             throw "Unexpected project $section graph drift beyond the two approved name expressions."
         }
         $checks++

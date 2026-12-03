@@ -19,6 +19,8 @@ def test_parent_name_evaluation_uses_native_source_without_secret_inputs(provide
         assert kwargs["timeout"] > 0
         if provider == "bicep":
             path = Path(command[command.index("--file") + 1])
+            assert path.parent.parent == foundation_names.find_repo_root() / "infra" / "bicep"
+            observed["scratch"] = path.parent
             values = json.loads(path.with_name("values.json").read_text(encoding="utf-8"))
             assert "sentinelPassword" not in json.dumps(values)
             assert values["options"]["cafWorkloadName"] == "MyWorkload"
@@ -48,6 +50,8 @@ def test_parent_name_evaluation_uses_native_source_without_secret_inputs(provide
     assert names == ("Exact-Account", "Exact-Project")
     assert "deployment" not in observed["command"]
     assert not any(action in observed["command"] for action in ("apply", "init", "plan"))
+    if provider == "bicep":
+        assert not observed["scratch"].exists()
 
 
 @pytest.mark.parametrize("provider", ["bicep", "terraform"])

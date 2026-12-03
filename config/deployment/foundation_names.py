@@ -41,7 +41,10 @@ def resolve_parent_names(
         raise ValueError("Parent-name evaluation requires the selected environment and location.")
     if any(value is not None and not isinstance(value, str) for value in options.values()):
         raise ValueError("Parent-name evaluation requires native string naming inputs.")
-    with tempfile.TemporaryDirectory(prefix="agentlz-foundry-names-") as directory:
+    # Bicep imports must be relative, including when Windows TEMP is on another drive.
+    with tempfile.TemporaryDirectory(
+        prefix="agentlz-foundry-names-", dir=foundation if provider == "bicep" else None,
+    ) as directory:
         scratch = Path(directory)
         values_path = scratch / "values.json"
         result_path = scratch / "names.json"

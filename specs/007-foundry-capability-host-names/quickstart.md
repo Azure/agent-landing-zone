@@ -11,8 +11,10 @@ cannot silently replace a host with its generated name. No parent
 `create_before_destroy` policy is added. Shared Python preflight retains its
 no-override fast path and Bicep retains incremental ownership.
 The maintainer subsequently authorized the implementation PR to `develop`
-and a separate minimal Azure provisioning check. No merge, documentation
-publication, production deployment or full-stack provisioning is authorized.
+and a separate minimal Azure provisioning check. Paulo later authorized
+merging implementation PR #1026 into `develop` after resolving the required
+checks. Documentation publication, production deployment and full-stack
+provisioning remain outside this task.
 
 ## Implementation baseline
 
@@ -100,6 +102,30 @@ all 19 root names across seven original configurations.
 Intermittent full-hook timeouts were not silently treated as success, and
 their 120-second limit was not relaxed. Passing reruns do not establish the
 cause of those timeouts.
+
+The first implementation CI run exposed outdated full-suite input fixtures
+and a missing Terraform executable in the Python jobs. The fixtures now
+resolve the two new placeholders before the plain-value boundary and expect
+247 native Bicep inputs. The Python jobs install the same pinned Terraform
+used by the native contracts. Windows CI also exposed a cross-drive relative
+import when TEMP and the checkout are on different drives. Bicep naming now
+uses an automatically cleaned temporary directory under its foundation
+directory, keeping the import on the same drive without copying naming logic.
+The host graph contract also uses portable fingerprints derived independently
+from the original `18c77d7` source. Original fingerprints remain recorded.
+Portable serialization sorts keys ordinally, normalizes CRLF strings and
+omits only nested compiler `metadata._generator` fields, whose hashes differ
+between Windows and Linux source line endings. All deploying fields remain
+protected, with only the two approved host name expressions masked.
+
+The approved minimal live check has not provisioned resources. Its private
+wrapper compiles and passes ARM validation using the production Foundry and
+LRS Storage modules. Expanded what-if fails on a null `principalId` in nested
+role assignments for a managed identity that does not exist yet, including
+with Template-level validation. An earlier short-circuited preview is not
+counted as complete validation. Both disposable groups remain absent.
+The live phase is blocked, not passed, and full-stack/injected-network
+acceptance remains reserved for release revalidation.
 
 The complete Bicep run found one model-free contract expecting the old
 unconditional Foundry module gate. Its assertion now requires the exact new
