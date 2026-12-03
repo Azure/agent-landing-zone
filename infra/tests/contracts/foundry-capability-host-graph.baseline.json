@@ -1,0 +1,14 @@
+{
+  "sourceCommit": "18c77d7",
+  "compiler": "0.42.1",
+  "normalization": "Replace only resources.accountCapabilityHost.name and resources.capabilityHost.name with HOST_NAME_EXPRESSION.",
+  "resources": "d840793b501f836026167c9bd3937e5cdbf1b952cd1d8835780d8a12f7d75336",
+  "outputs": "119a4b0b5f5d77b151a8ccb8d8f379691922c8ac6cbf97f4adc189912c1c7145",
+  "variables": "723e0f28a5e0df800c662fac7c2e8d8ef30b01fab823534ea24ca857e7a2a572",
+  "portableNormalization": "From the same sourceCommit. Replace only the two approved host name expressions, sort object keys ordinally, normalize CRLF strings to LF and omit nested metadata._generator compiler-only fields. Retain all deploying fields.",
+  "portable": {
+    "resources": "f1249affa5fe725a1f661865a666673ea7d93ac75364f8b8c1ad9e785505d454",
+    "outputs": "e11c0ecdff115599bf3d0b7cbbaa0a273e12847f602f65c6bc8bb62039fc623d",
+    "variables": "510cce14436e71f2f6add442d72e9c0f188caa5a4379a8db5edfb1e7ff97a1c9"
+  }
+}

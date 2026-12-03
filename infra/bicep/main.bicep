@@ -53,6 +53,7 @@ targetScope = 'resourceGroup'
 // ----------------------------------------------------------------------
 import * as const from 'constants/constants.bicep'
 import * as storageTypes from 'constants/storage-types.bicep'
+import { cafTrim, cafNameStem, foundryParentNames, validateCapabilityHostNames } from 'constants/naming.bicep'
 
 // ----------------------------------------------------------------------
 // General Parameters
@@ -887,6 +888,14 @@ param aiFoundryAccountName string = '${const.abbrs.ai.aiFoundry}${resourceToken}
 @description('Name of the AI Foundry project resource.')
 param aiFoundryProjectName string = '${const.abbrs.ai.aiFoundryProject}${resourceToken}'
 
+@description('Optional initial-creation-only name for the explicit account capability host. Unsupported with agent-subnet injection. Null or empty preserves the generated name.')
+@maxLength(255)
+param aiFoundryAccountCapabilityHostName string?
+
+@description('Optional initial-creation-only name for the project capability host. Null or empty preserves the generated name.')
+@maxLength(255)
+param aiFoundryProjectCapabilityHostName string?
+
 @description('Optional display name for the AI Foundry project. When omitted, the default display name is used.')
 param aiFoundryProjectDisplayName string?
 
@@ -941,71 +950,21 @@ param storageAccountName string = '${const.abbrs.storage.storageAccount}${resour
 @description('Name of the Virtual Network to isolate resources and enable private endpoints.')
 param vnetName string = '${const.abbrs.networking.virtualNetwork}${resourceToken}'
 
-// Trims a candidate name to a maximum length and drops a trailing hyphen so the
-// result is never an invalid Azure resource name (e.g. `kv-...-` after truncation).
-func cafTrim(candidate string, maxLength int) string =>
-  endsWith(take(candidate, maxLength), '-') ? take(candidate, maxLength - 1) : take(candidate, maxLength)
-
-// CAF region tokens are abbreviated to short codes so generated names stay within
-// Azure resource name limits (storage 24, Key Vault 24, Container Apps env 32, etc.).
-// Unknown regions fall back to a 5-character slug of the raw region string.
-var _cafRegionAbbrs = {
-  eastus: 'eus'
-  eastus2: 'eus2'
-  centralus: 'cus'
-  northcentralus: 'ncus'
-  southcentralus: 'scus'
-  westcentralus: 'wcus'
-  westus: 'wus'
-  westus2: 'wus2'
-  westus3: 'wus3'
-  canadacentral: 'cnc'
-  canadaeast: 'cne'
-  brazilsouth: 'brs'
-  brazilsoutheast: 'brse'
-  mexicocentral: 'mxc'
-  northeurope: 'neu'
-  westeurope: 'weu'
-  uksouth: 'uks'
-  ukwest: 'ukw'
-  francecentral: 'frc'
-  francesouth: 'frs'
-  germanywestcentral: 'gwc'
-  switzerlandnorth: 'chn'
-  switzerlandwest: 'chw'
-  norwayeast: 'noe'
-  swedencentral: 'sdc'
-  polandcentral: 'plc'
-  italynorth: 'itn'
-  spaincentral: 'spc'
-  uaenorth: 'uan'
-  qatarcentral: 'qac'
-  israelcentral: 'ilc'
-  southafricanorth: 'san'
-  australiaeast: 'aue'
-  australiasoutheast: 'ause'
-  southeastasia: 'sea'
-  eastasia: 'ea'
-  centralindia: 'inc'
-  southindia: 'ins'
-  westindia: 'inw'
-  japaneast: 'jpe'
-  japanwest: 'jpw'
-  koreacentral: 'krc'
-  koreasouth: 'krs'
+var _namingOptions = {
+  resourceToken: resourceToken
+  resourceNamingMode: resourceNamingMode
+  cafWorkloadName: cafWorkloadName
+  cafEnvironmentName: cafEnvironmentName
+  cafRegionName: cafRegionName
+  cafInstance: cafInstance
+  aiFoundryAccountName: aiFoundryAccountName
+  aiFoundryProjectName: aiFoundryProjectName
 }
-var _cafRegionInput = empty(cafRegionName) ? location : cafRegionName
-var _cafRegionRaw = toLower(replace(_cafRegionInput, ' ', ''))
-var _cafRegion = contains(_cafRegionAbbrs, _cafRegionRaw) ? _cafRegionAbbrs[_cafRegionRaw] : take(_cafRegionRaw, 5)
-var _cafWorkload = toLower(empty(cafWorkloadName) ? substring(uniqueString(subscription().id, environmentName, location), 0, 6) : cafWorkloadName)
-var _cafEnv = toLower(empty(cafEnvironmentName) ? environmentName : cafEnvironmentName)
-var _cafInstance = toLower(empty(cafInstance) ? '001' : cafInstance)
-var _cafNameStem = '${_cafWorkload}-${_cafEnv}-${_cafRegion}-${_cafInstance}'
+var _cafNameStem = cafNameStem(subscription().id, environmentName, location, _namingOptions)
 var _cafCompactStem = replace(_cafNameStem, '-', '')
+var _foundryParentNames = foundryParentNames(subscription().id, environmentName, location, _namingOptions)
 
 var _legacyResourceNames = {
-  aiFoundryAccountName: '${const.abbrs.ai.aiFoundry}${resourceToken}'
-  aiFoundryProjectName: '${const.abbrs.ai.aiFoundryProject}${resourceToken}'
   aiFoundryStorageAccountName: replace('${const.abbrs.storage.storageAccount}${const.abbrs.ai.aiFoundry}${resourceToken}', '-', '')
   aiFoundrySearchServiceName: '${const.abbrs.ai.aiSearch}${const.abbrs.ai.aiFoundry}${resourceToken}'
   aiFoundryCosmosDbName: '${const.abbrs.databases.cosmosDBDatabase}${const.abbrs.ai.aiFoundry}${resourceToken}'
@@ -1026,8 +985,6 @@ var _legacyResourceNames = {
 }
 
 var _cafResourceNames = {
-  aiFoundryAccountName: cafTrim('aif-${_cafNameStem}', 64)
-  aiFoundryProjectName: cafTrim('aifp-${_cafNameStem}', 64)
   aiFoundryStorageAccountName: cafTrim('staif${_cafCompactStem}', 24)
   aiFoundrySearchServiceName: cafTrim('srch-aif-${_cafNameStem}', 60)
   aiFoundryCosmosDbName: cafTrim('cosmos-aif-${_cafNameStem}', 44)
@@ -1048,8 +1005,8 @@ var _cafResourceNames = {
 }
 
 var resourceNames = {
-  aiFoundryAccountName: !empty(aiFoundryAccountName) && !(resourceNamingMode == 'caf' && aiFoundryAccountName == _legacyResourceNames.aiFoundryAccountName) ? aiFoundryAccountName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryAccountName : _legacyResourceNames.aiFoundryAccountName)
-  aiFoundryProjectName: !empty(aiFoundryProjectName) && !(resourceNamingMode == 'caf' && aiFoundryProjectName == _legacyResourceNames.aiFoundryProjectName) ? aiFoundryProjectName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryProjectName : _legacyResourceNames.aiFoundryProjectName)
+  aiFoundryAccountName: _foundryParentNames.aiFoundryAccountName
+  aiFoundryProjectName: _foundryParentNames.aiFoundryProjectName
   aiFoundryStorageAccountName: !empty(aiFoundryStorageAccountName) && !(resourceNamingMode == 'caf' && aiFoundryStorageAccountName == _legacyResourceNames.aiFoundryStorageAccountName) ? aiFoundryStorageAccountName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryStorageAccountName : _legacyResourceNames.aiFoundryStorageAccountName)
   aiFoundrySearchServiceName: !empty(aiFoundrySearchServiceName) && !(resourceNamingMode == 'caf' && aiFoundrySearchServiceName == _legacyResourceNames.aiFoundrySearchServiceName) ? aiFoundrySearchServiceName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundrySearchServiceName : _legacyResourceNames.aiFoundrySearchServiceName)
   aiFoundryCosmosDbName: !empty(aiFoundryCosmosDbName) && !(resourceNamingMode == 'caf' && aiFoundryCosmosDbName == _legacyResourceNames.aiFoundryCosmosDbName) ? aiFoundryCosmosDbName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryCosmosDbName : _legacyResourceNames.aiFoundryCosmosDbName)
@@ -1362,6 +1319,12 @@ var _deployPrivateDnsZones = _networkIsolation && !policyManagedPrivateDns
 var _searchServiceLocation = empty(searchServiceLocation) ? location : searchServiceLocation
 var _speechServiceLocation = empty(speechServiceLocation) ? location : speechServiceLocation
 var _deployAiFoundryAgentService = deployAiFoundry && deployAAfAgentSvc
+var _capabilityHostNames = validateCapabilityHostNames(
+  aiFoundryAccountCapabilityHostName ?? '',
+  aiFoundryProjectCapabilityHostName ?? '',
+  deployAiFoundry && deployAfProject && deployAAfAgentSvc,
+  _networkIsolation && deployAiFoundrySubnet
+)
 var _useExistingAiFoundrySearch = !empty(aiSearchResourceId)
 var _useExistingAiFoundryStorage = !empty(aiFoundryStorageAccountResourceId)
 var _useExistingAiFoundryCosmos = !empty(aiFoundryCosmosDBAccountResourceId)
@@ -2705,7 +2668,7 @@ module aiFoundryStorageAccount 'modules/ai-foundry/storage-account.bicep' = if (
 
 
 // 16.1 AI Foundry Configuration
-module aiFoundry 'modules/ai-foundry/main.bicep' = if (deployAiFoundry) {
+module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid ? deployAiFoundry : false) {
   scope: resourceGroup(_foundryResourceGroupName)
   name: 'aiFoundryDeployment'
   params: {
@@ -2735,6 +2698,7 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (deployAiFoundry) {
       accountName: resourceNames.aiFoundryAccountName
       allowProjectManagement: deployAfProject
       createCapabilityHosts: _deployAiFoundryAgentService
+      accountCapabilityHostName: _capabilityHostNames.account
       disableLocalAuth: aiFoundryDisableLocalAuth
       location: location
 
@@ -2743,6 +2707,7 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (deployAiFoundry) {
       project: deployAfProject
         ? {
             name: resourceNames.aiFoundryProjectName
+            capabilityHostName: _capabilityHostNames.project
             displayName: empty(aiFoundryProjectDisplayName) ? resourceNames.aiFoundryProjectName : aiFoundryProjectDisplayName!
             description: empty(aiFoundryProjectDescription) ? 'This is the default project for AI Foundry.' : aiFoundryProjectDescription!
           }
