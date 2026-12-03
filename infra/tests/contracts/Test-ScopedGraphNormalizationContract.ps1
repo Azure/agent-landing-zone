@@ -62,6 +62,10 @@ try {
     }
 
     $mutations = @(
+        @{ Name = 'capability host length widened'; Change = { param($t) $t.parameters.aiFoundryAccountCapabilityHostName.maxLength = 256 } },
+        @{ Name = 'capability host guard bypassed'; Change = { param($t) $t.variables._capabilityHostNames = @{ account = ''; project = ''; valid = $true } } },
+        @{ Name = 'capability host override ignored'; Change = { param($t) $t.resources.aiFoundry.properties.parameters.aiFoundryConfiguration.value.accountCapabilityHostName = 'ignored' } },
+        @{ Name = 'Foundry generated parent changes'; Change = { param($t) $t.variables._foundryParentNames = @{ aiFoundryAccountName = 'other'; aiFoundryProjectName = 'other' } } },
         @{ Name = 'jumpbox uses provenance pin'; Change = { param($t) $t.variables._jumpboxRelease = "[variables('_manifest').infra.source.tag]" } },
         @{ Name = 'jumpbox installer follows main'; Change = { param($t) $t.variables._fileUris[0] = 'https://raw.githubusercontent.com/Azure/agent-landing-zone/main/scripts/infra/install.ps1' } },
         @{ Name = 'jumpbox checkout uses different release'; Change = { param($t) $t.resources.cse.properties.parameters.commandToExecute.value = $t.resources.cse.properties.parameters.commandToExecute.value.Replace("variables('_jumpboxRelease')", "'v0.0.0'") } },

@@ -1,5 +1,36 @@
 # Product inputs retain the Bicep camelCase contract. Defaults here are the
 # effective Agent Landing Zone defaults, not the reusable Bicep module defaults.
+variable "aiFoundryAccountCapabilityHostName" {
+  type        = string
+  default     = null
+  description = "Initial-creation-only explicit account host name. Null/empty preserves generation. Unsupported with agent-subnet injection."
+  validation {
+    condition     = var.aiFoundryAccountCapabilityHostName == null ? true : var.aiFoundryAccountCapabilityHostName == "" || can(regex("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,254}$", var.aiFoundryAccountCapabilityHostName))
+    error_message = "aiFoundryAccountCapabilityHostName must be 1-255 ASCII letters, digits, hyphens or underscores, starting with a letter or digit."
+  }
+  validation {
+    condition     = var.aiFoundryAccountCapabilityHostName == null || var.aiFoundryAccountCapabilityHostName == "" ? true : var.deployAiFoundry && var.deployAfProject && var.deployAAfAgentSvc
+    error_message = "aiFoundryAccountCapabilityHostName requires enabled Foundry, project and Agent Service capabilities."
+  }
+  validation {
+    condition     = var.aiFoundryAccountCapabilityHostName == null || var.aiFoundryAccountCapabilityHostName == "" ? true : !(var.networkIsolation && var.deployAiFoundrySubnet)
+    error_message = "aiFoundryAccountCapabilityHostName cannot be set with agent-subnet injection. The account host is service-managed. Remove the override."
+  }
+}
+variable "aiFoundryProjectCapabilityHostName" {
+  type        = string
+  default     = null
+  description = "Initial-creation-only project host name. Null/empty preserves generation. Supported with agent-subnet injection."
+  validation {
+    condition     = var.aiFoundryProjectCapabilityHostName == null ? true : var.aiFoundryProjectCapabilityHostName == "" || can(regex("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,254}$", var.aiFoundryProjectCapabilityHostName))
+    error_message = "aiFoundryProjectCapabilityHostName must be 1-255 ASCII letters, digits, hyphens or underscores, starting with a letter or digit."
+  }
+  validation {
+    condition     = var.aiFoundryProjectCapabilityHostName == null || var.aiFoundryProjectCapabilityHostName == "" ? true : var.deployAiFoundry && var.deployAfProject && var.deployAAfAgentSvc
+    error_message = "aiFoundryProjectCapabilityHostName requires enabled Foundry, project and Agent Service capabilities."
+  }
+}
+
 variable "subscriptionId" {
   type        = string
   description = "Selected Azure subscription; must agree with the provider and azd context."

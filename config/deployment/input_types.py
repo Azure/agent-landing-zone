@@ -75,6 +75,7 @@ _GROUPS: dict[InputKind, str] = {
         aiFoundryStorageSku aiFoundryCosmosDBAccountResourceId keyVaultResourceId resourceToken
         resourceNamingMode cafWorkloadName cafEnvironmentName cafRegionName cafInstance
         aiFoundryAccountName aiFoundryProjectName aiFoundryStorageAccountName aiFoundrySearchServiceName
+        aiFoundryAccountCapabilityHostName aiFoundryProjectCapabilityHostName
         aiFoundryCosmosDbName bingSearchName appConfigName appInsightsName containerEnvName
         containerRegistryName dbAccountName dbDatabaseName keyVaultName logAnalyticsWorkspaceName
         searchServiceName speechServiceName storageAccountName vnetName acrDnsSuffix vmName vmUserName

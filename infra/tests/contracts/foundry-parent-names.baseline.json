@@ -1,0 +1,200 @@
+[
+  {
+    "parameters": {},
+    "names": {
+      "aiFoundryAccountName": "aif-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryProjectName": "aifp-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryStorageAccountName": "staiftbdjaanamingfixture",
+      "aiFoundrySearchServiceName": "srch-aif-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryCosmosDbName": "cosmos-aif-tbdjaa-naming-fixture-sdc-001",
+      "bingSearchName": "bing-tbdjaa-naming-fixture-sdc-001",
+      "appConfigName": "appcs-tbdjaa-naming-fixture-sdc-001",
+      "appInsightsName": "appi-tbdjaa-naming-fixture-sdc-001",
+      "containerEnvName": "cae-tbdjaa-naming-fixture-sdc-00",
+      "containerRegistryName": "crtbdjaanamingfixturesdc001",
+      "dbAccountName": "cosmos-tbdjaa-naming-fixture-sdc-001",
+      "dbDatabaseName": "cosmosdb-tbdjaa-naming-fixture-sdc-001",
+      "keyVaultName": "kv-tbdjaa-naming-fixture",
+      "logAnalyticsWorkspaceName": "log-tbdjaa-naming-fixture-sdc-001",
+      "searchServiceName": "srch-tbdjaa-naming-fixture-sdc-001",
+      "speechServiceName": "spch-tbdjaa-naming-fixture-sdc-001",
+      "storageAccountName": "sttbdjaanamingfixturesdc",
+      "vnetName": "vnet-tbdjaa-naming-fixture-sdc-001",
+      "postgreSqlServerName": "psql-tbdjaa-naming-fixture-sdc-001"
+    },
+    "name": "caf-default-token"
+  },
+  {
+    "parameters": {
+      "resourceNamingMode": "legacy"
+    },
+    "names": {
+      "aiFoundryAccountName": "aif-tbdjaayxie5f4",
+      "aiFoundryProjectName": "aifp-tbdjaayxie5f4",
+      "aiFoundryStorageAccountName": "staiftbdjaayxie5f4",
+      "aiFoundrySearchServiceName": "srch-aif-tbdjaayxie5f4",
+      "aiFoundryCosmosDbName": "cosmos-aif-tbdjaayxie5f4",
+      "bingSearchName": "bing-tbdjaayxie5f4",
+      "appConfigName": "appcs-tbdjaayxie5f4",
+      "appInsightsName": "appi-tbdjaayxie5f4",
+      "containerEnvName": "cae-tbdjaayxie5f4",
+      "containerRegistryName": "crtbdjaayxie5f4",
+      "dbAccountName": "cosmos-tbdjaayxie5f4",
+      "dbDatabaseName": "cosmos-dbtbdjaayxie5f4",
+      "keyVaultName": "kv-tbdjaayxie5f4",
+      "logAnalyticsWorkspaceName": "log-tbdjaayxie5f4",
+      "searchServiceName": "srch-tbdjaayxie5f4",
+      "speechServiceName": "spch-tbdjaayxie5f4",
+      "storageAccountName": "sttbdjaayxie5f4",
+      "vnetName": "vnet-tbdjaayxie5f4",
+      "postgreSqlServerName": "psql-tbdjaayxie5f4"
+    },
+    "name": "legacy-default-token"
+  },
+  {
+    "parameters": {
+      "aiFoundryAccountName": "my-account",
+      "aiFoundryProjectName": "my-project"
+    },
+    "names": {
+      "aiFoundryAccountName": "my-account",
+      "aiFoundryProjectName": "my-project",
+      "aiFoundryStorageAccountName": "staiftbdjaanamingfixture",
+      "aiFoundrySearchServiceName": "srch-aif-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryCosmosDbName": "cosmos-aif-tbdjaa-naming-fixture-sdc-001",
+      "bingSearchName": "bing-tbdjaa-naming-fixture-sdc-001",
+      "appConfigName": "appcs-tbdjaa-naming-fixture-sdc-001",
+      "appInsightsName": "appi-tbdjaa-naming-fixture-sdc-001",
+      "containerEnvName": "cae-tbdjaa-naming-fixture-sdc-00",
+      "containerRegistryName": "crtbdjaanamingfixturesdc001",
+      "dbAccountName": "cosmos-tbdjaa-naming-fixture-sdc-001",
+      "dbDatabaseName": "cosmosdb-tbdjaa-naming-fixture-sdc-001",
+      "keyVaultName": "kv-tbdjaa-naming-fixture",
+      "logAnalyticsWorkspaceName": "log-tbdjaa-naming-fixture-sdc-001",
+      "searchServiceName": "srch-tbdjaa-naming-fixture-sdc-001",
+      "speechServiceName": "spch-tbdjaa-naming-fixture-sdc-001",
+      "storageAccountName": "sttbdjaanamingfixturesdc",
+      "vnetName": "vnet-tbdjaa-naming-fixture-sdc-001",
+      "postgreSqlServerName": "psql-tbdjaa-naming-fixture-sdc-001"
+    },
+    "name": "explicit-parents"
+  },
+  {
+    "parameters": {
+      "aiFoundryAccountName": "aif-fixture123",
+      "aiFoundryProjectName": "aifp-fixture123",
+      "resourceToken": "fixture123"
+    },
+    "names": {
+      "aiFoundryAccountName": "aif-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryProjectName": "aifp-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryStorageAccountName": "staiftbdjaanamingfixture",
+      "aiFoundrySearchServiceName": "srch-aif-tbdjaa-naming-fixture-sdc-001",
+      "aiFoundryCosmosDbName": "cosmos-aif-tbdjaa-naming-fixture-sdc-001",
+      "bingSearchName": "bing-tbdjaa-naming-fixture-sdc-001",
+      "appConfigName": "appcs-tbdjaa-naming-fixture-sdc-001",
+      "appInsightsName": "appi-tbdjaa-naming-fixture-sdc-001",
+      "containerEnvName": "cae-tbdjaa-naming-fixture-sdc-00",
+      "containerRegistryName": "crtbdjaanamingfixturesdc001",
+      "dbAccountName": "cosmos-tbdjaa-naming-fixture-sdc-001",
+      "dbDatabaseName": "cosmosdb-tbdjaa-naming-fixture-sdc-001",
+      "keyVaultName": "kv-tbdjaa-naming-fixture",
+      "logAnalyticsWorkspaceName": "log-tbdjaa-naming-fixture-sdc-001",
+      "searchServiceName": "srch-tbdjaa-naming-fixture-sdc-001",
+      "speechServiceName": "spch-tbdjaa-naming-fixture-sdc-001",
+      "storageAccountName": "sttbdjaanamingfixturesdc",
+      "vnetName": "vnet-tbdjaa-naming-fixture-sdc-001",
+      "postgreSqlServerName": "psql-tbdjaa-naming-fixture-sdc-001"
+    },
+    "name": "caf-legacy-defaults"
+  },
+  {
+    "parameters": {
+      "cafRegionName": "West Europe",
+      "cafEnvironmentName": "PROD",
+      "cafInstance": "002",
+      "cafWorkloadName": "MyWorkload",
+      "resourceToken": "fixture123"
+    },
+    "names": {
+      "aiFoundryAccountName": "aif-myworkload-prod-weu-002",
+      "aiFoundryProjectName": "aifp-myworkload-prod-weu-002",
+      "aiFoundryStorageAccountName": "staifmyworkloadprodweu00",
+      "aiFoundrySearchServiceName": "srch-aif-myworkload-prod-weu-002",
+      "aiFoundryCosmosDbName": "cosmos-aif-myworkload-prod-weu-002",
+      "bingSearchName": "bing-myworkload-prod-weu-002",
+      "appConfigName": "appcs-myworkload-prod-weu-002",
+      "appInsightsName": "appi-myworkload-prod-weu-002",
+      "containerEnvName": "cae-myworkload-prod-weu-002",
+      "containerRegistryName": "crmyworkloadprodweu002",
+      "dbAccountName": "cosmos-myworkload-prod-weu-002",
+      "dbDatabaseName": "cosmosdb-myworkload-prod-weu-002",
+      "keyVaultName": "kv-myworkload-prod-weu-0",
+      "logAnalyticsWorkspaceName": "log-myworkload-prod-weu-002",
+      "searchServiceName": "srch-myworkload-prod-weu-002",
+      "speechServiceName": "spch-myworkload-prod-weu-002",
+      "storageAccountName": "stmyworkloadprodweu002",
+      "vnetName": "vnet-myworkload-prod-weu-002",
+      "postgreSqlServerName": "psql-myworkload-prod-weu-002"
+    },
+    "name": "caf-custom-tokens"
+  },
+  {
+    "parameters": {
+      "cafRegionName": "West Europe",
+      "cafEnvironmentName": "staging",
+      "cafInstance": "009",
+      "cafWorkloadName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "names": {
+      "aiFoundryAccountName": "aif-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-s",
+      "aiFoundryProjectName": "aifp-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "aiFoundryStorageAccountName": "staifaaaaaaaaaaaaaaaaaaa",
+      "aiFoundrySearchServiceName": "srch-aif-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "aiFoundryCosmosDbName": "cosmos-aif-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bingSearchName": "bing-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "appConfigName": "appcs-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "appInsightsName": "appi-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "containerEnvName": "cae-aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "containerRegistryName": "craaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dbAccountName": "cosmos-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "dbDatabaseName": "cosmosdb-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "keyVaultName": "kv-aaaaaaaaaaaaaaaaaaaaa",
+      "logAnalyticsWorkspaceName": "log-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "searchServiceName": "srch-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "speechServiceName": "spch-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "storageAccountName": "staaaaaaaaaaaaaaaaaaaaaa",
+      "vnetName": "vnet-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "postgreSqlServerName": "psql-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "name": "caf-long-stem"
+  },
+  {
+    "parameters": {
+      "resourceToken": "",
+      "resourceNamingMode": "legacy"
+    },
+    "names": {
+      "aiFoundryAccountName": "aif-",
+      "aiFoundryProjectName": "aifp-",
+      "aiFoundryStorageAccountName": "staif",
+      "aiFoundrySearchServiceName": "srch-aif-",
+      "aiFoundryCosmosDbName": "cosmos-aif-",
+      "bingSearchName": "bing-",
+      "appConfigName": "appcs-",
+      "appInsightsName": "appi-",
+      "containerEnvName": "cae-",
+      "containerRegistryName": "cr",
+      "dbAccountName": "cosmos-",
+      "dbDatabaseName": "cosmos-db",
+      "keyVaultName": "kv-",
+      "logAnalyticsWorkspaceName": "log-",
+      "searchServiceName": "srch-",
+      "speechServiceName": "spch-",
+      "storageAccountName": "st",
+      "vnetName": "vnet-",
+      "postgreSqlServerName": "psql-"
+    },
+    "name": "empty-token-legacy"
+  }
+]

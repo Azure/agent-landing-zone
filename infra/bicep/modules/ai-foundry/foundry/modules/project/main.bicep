@@ -24,6 +24,12 @@ param createAccountCapabilityHost bool
 @description('Required. Whether to create the capability host for the Foundry project. Requires associated resource connections to be provided.')
 param createProjectCapabilityHost bool
 
+@maxLength(255)
+param accountCapabilityHostName string = ''
+
+@maxLength(255)
+param projectCapabilityHostName string = ''
+
 @description('Optional. Azure Cosmos DB connection for the project.')
 param cosmosDbConnection azureConnectionType?
 
@@ -157,7 +163,7 @@ resource aiSearchConnectionResource 'Microsoft.CognitiveServices/accounts/projec
 }
 
 resource accountCapabilityHost 'Microsoft.CognitiveServices/accounts/capabilityHosts@2025-07-01-preview' = if (createAccountCapabilityHostInternal) {
-  name: 'chagent${replace(accountName, '-', '')}' // NOTE: the removal of dashes here may not be necessary
+  name: empty(accountCapabilityHostName) ? 'chagent${replace(accountName, '-', '')}' : accountCapabilityHostName // NOTE: the removal of dashes here may not be necessary
   parent: foundryAccount
   dependsOn: [
     project
@@ -172,7 +178,7 @@ resource accountCapabilityHost 'Microsoft.CognitiveServices/accounts/capabilityH
 }
 
 resource capabilityHost 'Microsoft.CognitiveServices/accounts/projects/capabilityHosts@2025-07-01-preview' = if (createProjectCapabilityHostInternal) {
-  name: 'chagent${replace(name, '-', '')}' // NOTE: the removal of dashes here may not be necessary
+  name: empty(projectCapabilityHostName) ? 'chagent${replace(name, '-', '')}' : projectCapabilityHostName // NOTE: the removal of dashes here may not be necessary
   parent: project
   // Using explicit dependsOn because of dynamic cap host creation
   dependsOn: [

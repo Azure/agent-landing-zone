@@ -109,8 +109,12 @@ external state store or replacement host.
    CAF algorithms or treat an unverified environment alias as a parent binding.
 6. Preserve native Terraform safety, not just azd safety. Inventory
    preconditions must reject a different existing name before a replacement
-   destroys the host. Prove safe replacement ordering, including values
-   deferred until apply, and check any create-before-destroy propagation.
+   destroys the host. Use the accepted ADR-0043 resource-free plan-time
+   barrier to reject unknown inventory before an applicable plan exists.
+   Check every enabled managed host's effective name, including generated
+   defaults, so clearing an override cannot bypass protection.
+   The maintainer explicitly approved the resulting native no-override
+   inventory reads. Do not propagate create-before-destroy to parents.
    Do not use silent `ignore_changes` or break teardown with `prevent_destroy`.
 7. Retain native Bicep incremental ownership and singleton rejection as the
    final race boundary. Direct callers must run the documented creation-intent
@@ -120,6 +124,13 @@ external state store or replacement host.
    documentation with the eventual shipped behavior.
 
 ## Compatibility, Recovery and Delivery
+
+The approved implementation resolution is recorded in ADR-0043. It replaces
+the provisional propagated-lifecycle policy with a pure plan-time barrier,
+without new managed resources or a separate state store. Native Terraform
+checks generated names too. The shared Python no-override fast path and native
+Bicep incremental behavior remain unchanged. After a rejected Terraform
+change, restore the last successful host and parent inputs before teardown.
 
 - Omitted overrides preserve exact existing names and IDs. No parent, private
   endpoint, identity, output schema or component-version change is intended.

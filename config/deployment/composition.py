@@ -18,6 +18,7 @@ from config.deployment.resource_groups import resource_group_for
 from config.deployment import mcp_config
 from config.deployment.firewall import resolve_firewall_inputs
 from config.deployment.postgresql import resolve_inputs as resolve_postgresql_inputs
+from config.deployment.capability_hosts import resolve_inputs as resolve_capability_host_inputs
 from config.deployment.native import (
     OBSOLETE_SELECTION_KEYS, OrchestrationHost, nl2sql_selected, resolve_application,
 )
@@ -409,6 +410,7 @@ def compose_parameters(
     ).items()})
     parameters.update({name: {"value": value} for name, value in resolve_firewall_inputs(values, environment).items()})
     parameters.update({name: {"value": value} for name, value in resolve_postgresql_inputs(values, environment).items()})
+    parameters.update({name: {"value": value} for name, value in resolve_capability_host_inputs(values, environment).items()})
     return result
 
 

@@ -177,6 +177,8 @@
 
     "aiFoundryAccountName":                  { "value": null },
     "aiFoundryProjectName":                  { "value": null },
+    "aiFoundryAccountCapabilityHostName":     { "value": "${AI_FOUNDRY_ACCOUNT_CAPABILITY_HOST_NAME=}" },
+    "aiFoundryProjectCapabilityHostName":     { "value": "${AI_FOUNDRY_PROJECT_CAPABILITY_HOST_NAME=}" },
     "aiFoundryProjectDisplayName":           { "value": null },
     "aiFoundryProjectDescription":           { "value": null },    
     "aiFoundryStorageAccountName":           { "value": null },

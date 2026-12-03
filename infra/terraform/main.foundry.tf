@@ -426,9 +426,15 @@ resource "azapi_resource" "account_capability_host" {
   parent_id  = local.foundry_context.account_id
   locks      = local.foundry_account_locks
   retry      = local.foundry_conflict_retry
-  name       = "chagent${replace(local.resource_names.aiFoundryAccountName, "-", "")}"
+  name       = local.account_capability_host_name
   body       = { properties = { capabilityHostKind = "Agents", tags = var.deploymentTags } }
-  depends_on = [azapi_resource.project_search_connection]
+  depends_on = [azapi_resource.project_search_connection, module.capability_host_creation_intent]
+  lifecycle {
+    precondition {
+      condition     = local.capability_host_intent.account
+      error_message = "aiFoundryAccountCapabilityHostName cannot rename an existing host or use unverified/in-progress inventory. Restore the last successful name and parent inputs. Do not delete the host."
+    }
+  }
 }
 
 resource "azapi_resource" "project_capability_host" {
@@ -437,7 +443,7 @@ resource "azapi_resource" "project_capability_host" {
   parent_id = local.foundry_context.project_id
   locks     = local.foundry_account_locks
   retry     = local.foundry_conflict_retry
-  name      = "chagent${replace(local.resource_names.aiFoundryProjectName, "-", "")}"
+  name      = local.project_capability_host_name
   body = {
     properties = {
       threadStorageConnections = [azapi_resource.project_cosmos_connection[0].name]
@@ -451,7 +457,13 @@ resource "azapi_resource" "project_capability_host" {
   # not this project child. Do not copy those Bicep fields or bypass validation.
   # https://github.com/Azure/azure-resource-manager-schemas/blob/main/schemas/2025-07-01-preview/Microsoft.CognitiveServices.json
   schema_validation_enabled = true
-  depends_on                = [azapi_resource.account_capability_host]
+  depends_on                = [azapi_resource.account_capability_host, module.capability_host_creation_intent]
+  lifecycle {
+    precondition {
+      condition     = local.capability_host_intent.project
+      error_message = "aiFoundryProjectCapabilityHostName cannot rename an existing host or use unverified/in-progress inventory. Restore the last successful name and parent inputs. Do not delete the host."
+    }
+  }
 }
 
 locals {

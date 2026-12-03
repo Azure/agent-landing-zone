@@ -116,6 +116,7 @@ function Get-ArchitectureSubnetProjection {
     return $fixture.projection
 }
 
+. (Join-Path $PSScriptRoot 'CapabilityHostNamesNormalization.ps1')
 . (Join-Path $PSScriptRoot 'ArmLiteralSafetyNormalization.ps1')
 . (Join-Path $PSScriptRoot 'FirewallBasicNormalization.ps1')
 . (Join-Path $PSScriptRoot 'PostgreSqlNormalization.ps1')

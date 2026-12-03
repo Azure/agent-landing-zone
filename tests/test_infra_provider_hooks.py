@@ -19,6 +19,51 @@ END = "# END infrastructure provider validation"
 @pytest.mark.parametrize("shell", ["pwsh", "bash"])
 @pytest.mark.parametrize("provider", ["bicep", "terraform"])
 @pytest.mark.parametrize("failure", [False, True])
+def test_capability_host_guard_cannot_be_skipped(tmp_path, shell, provider, failure):
+    extension = "ps1" if shell == "pwsh" else "sh"
+    source = (ROOT / "scripts" / f"preProvision.{extension}").read_text(encoding="utf-8-sig")
+    start = "# BEGIN Foundry capability-host creation intent"
+    end = "# END Foundry capability-host creation intent"
+    assert source.index(start) < source.index("AGENTLZ_REGIONAL_PREFLIGHT_SKIP")
+    block = source.split(start, 1)[1].split(end, 1)[0]
+    script = tmp_path / ("guard." + extension)
+    if shell == "pwsh":
+        prefix = (
+            "$ErrorActionPreference='Stop'\n$parameterDestination='selected inputs.json'\n"
+            f"$infrastructureProvider='{provider}'\n"
+            "function Invoke-PythonModule { param($ModuleName,$Arguments)\n"
+            "if ($ModuleName -ne 'config.deployment.capability_hosts' -or "
+            "$Arguments[0] -ne '--input' -or $Arguments[1] -ne 'selected inputs.json' -or "
+            "$Arguments[2] -ne '--provider' -or $Arguments[3] -ne $infrastructureProvider) { exit 9 }\n"
+            "Write-Output 'CHECK'\n$global:LASTEXITCODE=[int]$env:GUARD_EXIT\n}\n"
+        )
+        suffix = "\nWrite-Output 'PROVISION'\n"
+        command = [shutil.which(shell), "-NoProfile", "-File", str(script)]
+    else:
+        prefix = (
+            'PROJECT_ROOT="$PWD"\nPARAMETER_DESTINATION="selected inputs.json"\n'
+            f'INFRA_PROVIDER="{provider}"\nPYTHON_CMD=guard_python\n'
+            'guard_python() {\n'
+            '[ "$*" = "-m config.deployment.capability_hosts --input selected inputs.json --provider $INFRA_PROVIDER" ] || return 9\n'
+            'echo CHECK\nreturn "$GUARD_EXIT"\n}\n'
+        )
+        suffix = "\necho PROVISION\n"
+        command = [shutil.which(shell), str(script)]
+    assert command[0]
+    script.write_text(prefix + block + suffix, encoding="utf-8", newline="\n")
+    result = subprocess.run(
+        command, cwd=tmp_path, capture_output=True, text=True, timeout=30,
+        env={**os.environ, "GUARD_EXIT": "24" if failure else "0",
+             "PREFLIGHT_SKIP": "true", "AGENTLZ_REGIONAL_PREFLIGHT_SKIP": "true"},
+    )
+    assert "CHECK" in result.stdout, result.stdout + result.stderr
+    assert ("PROVISION" in result.stdout) is not failure
+    assert (result.returncode == 0) is not failure
+
+
+@pytest.mark.parametrize("shell", ["pwsh", "bash"])
+@pytest.mark.parametrize("provider", ["bicep", "terraform"])
+@pytest.mark.parametrize("failure", [False, True])
 def test_predeploy_presentation_reconciliation_uses_shared_publisher_and_stops(
     tmp_path, shell, provider, failure
 ):
@@ -436,6 +481,12 @@ elif module == "config.deployment.egress":
         assert (root / "infra" / "foundation" / "foundation.tfvars.json").is_file()
     if failure == "egress":
         sys.exit(19)
+elif module == "config.deployment.capability_hosts":
+    record("capability-hosts")
+    assert Path(argument("--input")) == diagnostic and diagnostic.is_file()
+    assert argument("--provider") == provider
+    if failure == "capability-hosts":
+        sys.exit(24)
 else:
     raise AssertionError("Unexpected module: " + module)
 '''
@@ -444,11 +495,11 @@ else:
 @pytest.mark.parametrize("shell", ["pwsh", "bash"])
 @pytest.mark.parametrize(("provider", "provider_path", "provider_module", "failure"), [
     ("terraform", "infra/foundation", "foundation", failure)
-    for failure in ("none", "firewall", "inputs", "reload", "postgresql", "egress")
+    for failure in ("none", "firewall", "inputs", "reload", "postgresql", "capability-hosts", "egress")
 ] + [
     ("bicep", path, module, failure)
     for path, module in (("infra/bicep", "main"), ("custom foundation", "platform"))
-    for failure in ("none", "firewall", "inputs", "postgresql", "egress")
+    for failure in ("none", "firewall", "inputs", "postgresql", "capability-hosts", "egress")
 ])
 def test_complete_hook_prepares_selected_inputs_and_short_circuits(
     tmp_path, shell, provider, provider_path, provider_module, failure,
@@ -548,6 +599,8 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
         if failure != "reload":
             expected.append("postgresql")
             if failure != "postgresql":
+                expected.append("capability-hosts")
+            if failure not in ("postgresql", "capability-hosts"):
                 expected.append("egress")
             if failure == "none":
                 expected += ["regional-preflight", "foundation-preflight"]

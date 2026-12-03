@@ -232,6 +232,8 @@ module foundryProject 'modules/project/main.bicep' = {
     //       When injecting the agent subnet into the Foundry Account, the capability host seems to be automatically created.
     createAccountCapabilityHost: (createCapabilityHosts && empty(aiFoundryConfiguration.?networking.?agentServiceSubnetResourceId))
     createProjectCapabilityHost: createCapabilityHosts
+    accountCapabilityHostName: aiFoundryConfiguration.?accountCapabilityHostName ?? ''
+    projectCapabilityHostName: aiFoundryConfiguration.?project.?capabilityHostName ?? ''
     storageAccountConnection: includeAssociatedResources
       ? {
           resourceName: storageAccount!.outputs.name
@@ -430,6 +432,9 @@ type foundryConfigurationType = {
   @description('Optional. Whether to create Capability Hosts for the AI Agent Service. If true, the AI Foundry Account and default Project will be created with the capability host for the associated resources. Can only be true if \'includeAssociatedResources\' is true. Defaults to false.')
   createCapabilityHosts: bool?
 
+  @description('Optional initial-creation-only name for the explicit account capability host.')
+  accountCapabilityHostName: string?
+
   @description('Optional. Allow only Azure AD authentication. Should be enabled for security reasons. Defaults to true.')
   disableLocalAuth: bool?
 
@@ -467,6 +472,9 @@ type foundryNetworkConfigurationType = {
 type foundryProjectConfigurationType = {
   @description('Optional. The name of the AI Foundry project.')
   name: string?
+
+  @description('Optional initial-creation-only name for the project capability host.')
+  capabilityHostName: string?
 
   @description('Optional. The friendly/display name of the AI Foundry project.')
   displayName: string?
