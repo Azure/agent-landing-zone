@@ -145,6 +145,9 @@ def _parent(entries: list[dict], identity: str, collection: str) -> dict | None:
     matches = []
     for entry in entries:
         resource_id, name = entry.get("id"), entry.get("name")
+        if isinstance(name, str) and collection.endswith("/projects"):
+            # ARM project lists can qualify the name with its owning account.
+            name = name.removeprefix(collection.rsplit("/", 2)[-2] + "/")
         if (
             not isinstance(resource_id, str) or not isinstance(name, str) or not name or "/" in name
             or resource_id.casefold() != f"{collection}/{name}".casefold()

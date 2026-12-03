@@ -101,7 +101,8 @@ ENVIRONMENT = {
 @pytest.mark.parametrize("stage", ["new-group", "new-account", "new-project", "same-host", "different-host"])
 @pytest.mark.parametrize("provider", ["bicep", "terraform"])
 @pytest.mark.parametrize("tenant_context", ["explicit", "cli"])
-def test_preflight_distinguishes_verified_absence_from_existing_hosts(stage, provider, tenant_context):
+@pytest.mark.parametrize("project_name", ["project-fixture", "account-fixture/project-fixture"])
+def test_preflight_distinguishes_verified_absence_from_existing_hosts(stage, provider, tenant_context, project_name):
     observed = []
     group_id = ACCOUNT.split("/providers/")[0]
     account_collection = ACCOUNT.rsplit("/", 1)[0]
@@ -126,7 +127,7 @@ def test_preflight_distinguishes_verified_absence_from_existing_hosts(stage, pro
             }]}
         if url.split("?", 1)[0].endswith(ACCOUNT + "/projects"):
             return {"value": [] if stage == "new-project" else [{
-                "id": PROJECT, "name": "project-fixture", "properties": {"provisioningState": "Succeeded"},
+                "id": PROJECT, "name": project_name, "properties": {"provisioningState": "Succeeded"},
             }]}
         assert url.split("?", 1)[0].endswith(PROJECT + "/capabilityHosts")
         return {"value": [host("Other" if stage == "different-host" else "Requested")]}
@@ -143,6 +144,21 @@ def test_preflight_distinguishes_verified_absence_from_existing_hosts(stage, pro
         else:
             hosts.preflight({PROJECT_INPUT: "Requested", "location": "swedencentral"}, environment, provider, runner=run)
     assert not any(action in command for command in observed for action in ("put", "delete", "create", "update"))
+
+
+@pytest.mark.parametrize("name", [
+    "other-account/project-fixture",
+    "account-fixture/other-project",
+    "account-fixture/projects/project-fixture",
+    "/project-fixture",
+    "account-fixture/",
+    "",
+])
+def test_parent_inventory_rejects_mismatched_or_malformed_qualified_project_names(name):
+    with pytest.raises(ValueError, match="parent inventory is unverified"):
+        hosts._parent([{
+            "id": PROJECT, "name": name, "properties": {"provisioningState": "Succeeded"},
+        }], PROJECT, ACCOUNT + "/projects")
 
 
 def test_inaccessible_inventory_never_becomes_absence():
