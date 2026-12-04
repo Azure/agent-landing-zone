@@ -12,6 +12,8 @@
 #   user    - what an operator runs in their own VPN/VNet-connected terminal
 #   harness - what only this automated hub needs (peering back to the spoke,
 #             linking the spoke private DNS zones to the hub, cleanup)
+# Read-only failure evidence collected before teardown is recorded as
+# "diagnostic" and never decides the result.
 #
 # Required environment: RELEASE_TAG RUN_ID AZURE_SUBSCRIPTION_ID AZURE_TENANT_ID
 # AZURE_LOCATION EXECUTOR_CLIENT_ID HUB_VNET_ID STORAGE_ACCOUNT
@@ -319,10 +321,60 @@ teardown() {
   fi
 }
 
+collect_service_health() {
+  local url next since
+  since="$(date -u -d '30 days ago' +%m/%d/%Y)"
+  url="https://management.azure.com/subscriptions/$AZURE_SUBSCRIPTION_ID/providers/Microsoft.ResourceHealth/events?api-version=2025-05-01&queryStartTime=$since"
+  printf '{"value":[]}' > "$WORK/service-health-events.json.tmp"
+  while [ -n "$url" ]; do
+    # Use the executor's existing subscription identity, not broader OIDC RBAC.
+    if ! timeout 120 az rest --method get --url "$url" --only-show-errors > "$WORK/health-page.tmp"; then
+      log "WARNING: Azure Service Health could not be queried. No outage is inferred."
+      return 1
+    fi
+    next="$(jq -r '.nextLink // empty' "$WORK/health-page.tmp")"
+    if [ -n "$next" ] && [[ "$next" != https://management.azure.com/* ]]; then
+      log "WARNING: Unexpected Service Health pagination host"
+      return 1
+    fi
+    # Keep only classification fields, never descriptions or impacted identities.
+    jq '{value: [.value[] | {name, properties: (.properties |
+      {eventType, status, impactStartTime, impactMitigationTime, lastUpdateTime,
+       impact: [.impact[]? | {impactedService, impactedRegions:
+         [.impactedRegions[]? | {impactedRegion}]}]})}]}' "$WORK/health-page.tmp" > "$WORK/health-filtered.tmp" || return 1
+    jq -s '{value: (.[0].value + .[1].value)}' "$WORK/service-health-events.json.tmp" \
+      "$WORK/health-filtered.tmp" > "$WORK/health-merged.tmp" || return 1
+    mv "$WORK/health-merged.tmp" "$WORK/service-health-events.json.tmp"
+    url="$next"
+  done
+  mv "$WORK/service-health-events.json.tmp" "$OUT/service-health-events.json"
+  rm -f "$WORK/health-page.tmp" "$WORK/health-filtered.tmp"
+}
+
+# Read-only state that explains a failure and disappears with the spoke. Only
+# names, statuses and digests: never settings, environment values or log bodies.
+acr_recent_runs() {
+  local endpoint
+  endpoint="$(cd "$REPO_DIR" && azd env get-value AZURE_CONTAINER_REGISTRY_ENDPOINT 2>/dev/null)" || return 0
+  [ -n "$endpoint" ] || return 0
+  az acr task list-runs --registry "${endpoint%%.*}" --top 5 --only-show-errors \
+    --query '[].{run:runId, status:status, finished:finishTime, images:outputImages[].{repository:repository, tag:tag, digest:digest}}' -o json
+}
+
+collect_failure_diagnostics() {
+  [ "$PROVISIONED" = true ] && [ -n "${REPO_DIR:-}" ] || return 0
+  log "Failure diagnostics (read-only, before teardown)"
+  run diagnostic "diagnostic-acr-runs" acr_recent_runs || true
+}
+
 finish() {
   local rc=$?
   trap - EXIT
   [ -n "$RESULT" ] || RESULT="failed"
+  if [ "$RESULT" != "passed" ]; then
+    collect_service_health || log "WARNING: Service Health evidence is unavailable for this failure."
+    collect_failure_diagnostics
+  fi
   # The result reflects deploy and smoke test only. Teardown is best effort and
   # reported separately, because Azure often keeps a resource locked for a while.
   teardown
@@ -464,7 +516,24 @@ set_env AZURE_SKIP_NETWORK_ISOLATION_WARNING false
 run user "azd-hooks-postprovision" azd hooks run postprovision --no-prompt || fail
 
 log "Deploy the applications (preDeploy runs the private network gate and agent smoke test)"
-run user "azd-deploy" azd deploy --no-prompt || fail
+DEPLOY_LOG_START="$(wc -c < "$RAW_LOG")"
+run user "azd-deploy" azd deploy --no-prompt
+DEPLOY_RC=$?
+# Only known transient signatures are retried, once. Both attempts stay in
+# status.json and the transcript, so a recovered failure remains visible.
+# The ACR message comes from releases before the outputImages grace period.
+deploy_failed_transiently() {
+  awk '{ gsub("\033\\[[0-9;?]*[A-Za-z]|\r", "") }
+    /InternalServerError|ManagedEnvironmentOperationFailed|ServiceUnavailable|GatewayTimeout|TooManyRequests|succeeded without the expected image/ \
+      && !/^[[:space:]]*[-+~]?[[:space:]]*"[A-Za-z]+",?[[:space:]]*$/ { found = 1 }
+    END { exit !found }' < <(tail -c +"$(($1 + 1))" "$RAW_LOG")
+}
+if [ "$DEPLOY_RC" -ne 0 ] && deploy_failed_transiently "$DEPLOY_LOG_START"; then
+  log "Rerun deployment once after a known transient failure"
+  run user "azd-deploy-retry-1" azd deploy --no-prompt
+  DEPLOY_RC=$?
+fi
+[ "$DEPLOY_RC" -eq 0 ] || fail
 
 log "Post-deployment checks"
 run harness "deployment-inventory" bash -c '

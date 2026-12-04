@@ -64,6 +64,18 @@ def test_terraform_accepts_explicit_azure_deployment_context():
     assert required <= actual, f"Missing deployment context: {sorted(required - actual)}"
 
 
+def test_capability_host_bindings_are_independent_in_both_parameter_files():
+    import json
+
+    for path in (REPO_ROOT / "main.parameters.json", REPO_ROOT / "infra" / "bicep" / "main.parameters.json"):
+        parameters = json.loads(path.read_text(encoding="utf-8"))["parameters"]
+        for scope in ("Account", "Project"):
+            key = f"aiFoundry{scope}CapabilityHostName"
+            assert parameters[key]["value"] == "${AI_FOUNDRY_" + scope.upper() + "_CAPABILITY_HOST_NAME=}"
+        assert parameters["aiFoundryAccountName"]["value"] is None
+        assert parameters["aiFoundryProjectName"]["value"] is None
+
+
 def test_metadata_application_id_is_a_typed_shared_input_not_a_store_label():
     import json
 

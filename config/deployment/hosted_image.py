@@ -45,6 +45,8 @@ DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 ACR_BUILD_TIMEOUT_SECONDS = 8 * 60 * 60
 ACR_BUILD_POLL_SECONDS = 5
+# The run record can report Succeeded before its outputImages are populated.
+ACR_OUTPUT_IMAGES_GRACE_SECONDS = 120
 
 
 def resolve_azure_cli_executable() -> str:
@@ -132,6 +134,7 @@ def run_acr_build_and_wait(
     azure_cli: str = "az",
     poll_interval: float = ACR_BUILD_POLL_SECONDS,
     timeout: float = ACR_BUILD_TIMEOUT_SECONDS,
+    output_grace: float = ACR_OUTPUT_IMAGES_GRACE_SECONDS,
 ) -> str:
     """Queue an ACR build and resolve its digest through management-plane state."""
     environment = os.environ.copy()
@@ -153,6 +156,7 @@ def run_acr_build_and_wait(
 
     deadline = time.monotonic() + timeout
     terminal_failures = {"Canceled", "Cancelled", "Error", "Failed", "Timeout"}
+    succeeded_at: float | None = None
     while True:
         result = subprocess.run(
             [
@@ -181,7 +185,8 @@ def run_acr_build_and_wait(
 
         status = str(run.get("status") or "").strip()
         if status == "Succeeded":
-            for image in run.get("outputImages") or []:
+            images = run.get("outputImages") or []
+            for image in images:
                 if (
                     image.get("repository") == image_name
                     and image.get("tag") == image_tag
@@ -190,9 +195,18 @@ def run_acr_build_and_wait(
                         str(image.get("digest") or ""),
                         name="ACR build output digest",
                     )
+            now = time.monotonic()
+            succeeded_at = now if succeeded_at is None else succeeded_at
+            if now - succeeded_at < output_grace:
+                time.sleep(poll_interval)
+                continue
+            observed = ", ".join(
+                f"{image.get('repository')}:{image.get('tag')}" for image in images
+            ) or "none"
             raise RuntimeError(
                 f"ACR build run {run_id!r} succeeded without the expected "
-                f"image {image_name}:{image_tag}."
+                f"image {image_name}:{image_tag} in its run record after "
+                f"{output_grace:g} seconds (output images: {observed})."
             )
         if status in terminal_failures:
             detail = run.get("error") or run.get("statusMessage") or status

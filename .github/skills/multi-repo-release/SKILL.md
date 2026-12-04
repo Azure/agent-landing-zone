@@ -16,18 +16,16 @@ are authoritative.
    `develop` using `release/x.y.z`.
 2. Update `manifest.json` `tag` to `vX.Y.Z` and verify it matches the release
    branch version, changelog heading, Git tag, and GitHub Release title.
-3. Read every runtime component tag from `manifest.json` `components[]` and the
-   infrastructure provenance from `infra.source` (`repo`, `tag`, `commit`);
-   never copy a previous version table.
+3. Read every runtime component tag from `manifest.json` `components[]`;
+   never copy a previous version table. Do not add an
+   `infra / AI Landing Zone` row: `infra/` is versioned by the release tag.
    Align the bundled `app-definition.json` source commits and the exact
    component-pin review in
    `infra/tests/contracts/fixtures/incorporated-foundation-normalization.json`
    in the same change. Run the release gate against the real loaded application
    definition, not just the manifest values.
-4. `infra/` is repository-owned source (no submodule). Keep `manifest.json`
-   `infra.source` equal to the AI Landing Zone release the in-repository
-   `infra/` was incorporated from, and validate the exact `infra/` tree being
-   released.
+4. `infra/` is repository-owned source (no submodule) with no separate source
+   pin (ADR-0042). Validate the exact `infra/` tree being released.
 5. Verify the exact candidate passes required CI and applicable unit,
    integration, quality, security, contract, and compatibility checks.
    Record the evidence without private environment or resource group names.

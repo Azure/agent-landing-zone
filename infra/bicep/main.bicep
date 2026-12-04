@@ -53,6 +53,7 @@ targetScope = 'resourceGroup'
 // ----------------------------------------------------------------------
 import * as const from 'constants/constants.bicep'
 import * as storageTypes from 'constants/storage-types.bicep'
+import { cafTrim, cafNameStem, foundryParentNames, validateCapabilityHostNames } from 'constants/naming.bicep'
 
 // ----------------------------------------------------------------------
 // General Parameters
@@ -887,6 +888,14 @@ param aiFoundryAccountName string = '${const.abbrs.ai.aiFoundry}${resourceToken}
 @description('Name of the AI Foundry project resource.')
 param aiFoundryProjectName string = '${const.abbrs.ai.aiFoundryProject}${resourceToken}'
 
+@description('Optional initial-creation-only name for the explicit account capability host. Unsupported with agent-subnet injection. Null or empty preserves the generated name.')
+@maxLength(255)
+param aiFoundryAccountCapabilityHostName string?
+
+@description('Optional initial-creation-only name for the project capability host. Null or empty preserves the generated name.')
+@maxLength(255)
+param aiFoundryProjectCapabilityHostName string?
+
 @description('Optional display name for the AI Foundry project. When omitted, the default display name is used.')
 param aiFoundryProjectDisplayName string?
 
@@ -941,71 +950,21 @@ param storageAccountName string = '${const.abbrs.storage.storageAccount}${resour
 @description('Name of the Virtual Network to isolate resources and enable private endpoints.')
 param vnetName string = '${const.abbrs.networking.virtualNetwork}${resourceToken}'
 
-// Trims a candidate name to a maximum length and drops a trailing hyphen so the
-// result is never an invalid Azure resource name (e.g. `kv-...-` after truncation).
-func cafTrim(candidate string, maxLength int) string =>
-  endsWith(take(candidate, maxLength), '-') ? take(candidate, maxLength - 1) : take(candidate, maxLength)
-
-// CAF region tokens are abbreviated to short codes so generated names stay within
-// Azure resource name limits (storage 24, Key Vault 24, Container Apps env 32, etc.).
-// Unknown regions fall back to a 5-character slug of the raw region string.
-var _cafRegionAbbrs = {
-  eastus: 'eus'
-  eastus2: 'eus2'
-  centralus: 'cus'
-  northcentralus: 'ncus'
-  southcentralus: 'scus'
-  westcentralus: 'wcus'
-  westus: 'wus'
-  westus2: 'wus2'
-  westus3: 'wus3'
-  canadacentral: 'cnc'
-  canadaeast: 'cne'
-  brazilsouth: 'brs'
-  brazilsoutheast: 'brse'
-  mexicocentral: 'mxc'
-  northeurope: 'neu'
-  westeurope: 'weu'
-  uksouth: 'uks'
-  ukwest: 'ukw'
-  francecentral: 'frc'
-  francesouth: 'frs'
-  germanywestcentral: 'gwc'
-  switzerlandnorth: 'chn'
-  switzerlandwest: 'chw'
-  norwayeast: 'noe'
-  swedencentral: 'sdc'
-  polandcentral: 'plc'
-  italynorth: 'itn'
-  spaincentral: 'spc'
-  uaenorth: 'uan'
-  qatarcentral: 'qac'
-  israelcentral: 'ilc'
-  southafricanorth: 'san'
-  australiaeast: 'aue'
-  australiasoutheast: 'ause'
-  southeastasia: 'sea'
-  eastasia: 'ea'
-  centralindia: 'inc'
-  southindia: 'ins'
-  westindia: 'inw'
-  japaneast: 'jpe'
-  japanwest: 'jpw'
-  koreacentral: 'krc'
-  koreasouth: 'krs'
+var _namingOptions = {
+  resourceToken: resourceToken
+  resourceNamingMode: resourceNamingMode
+  cafWorkloadName: cafWorkloadName
+  cafEnvironmentName: cafEnvironmentName
+  cafRegionName: cafRegionName
+  cafInstance: cafInstance
+  aiFoundryAccountName: aiFoundryAccountName
+  aiFoundryProjectName: aiFoundryProjectName
 }
-var _cafRegionInput = empty(cafRegionName) ? location : cafRegionName
-var _cafRegionRaw = toLower(replace(_cafRegionInput, ' ', ''))
-var _cafRegion = contains(_cafRegionAbbrs, _cafRegionRaw) ? _cafRegionAbbrs[_cafRegionRaw] : take(_cafRegionRaw, 5)
-var _cafWorkload = toLower(empty(cafWorkloadName) ? substring(uniqueString(subscription().id, environmentName, location), 0, 6) : cafWorkloadName)
-var _cafEnv = toLower(empty(cafEnvironmentName) ? environmentName : cafEnvironmentName)
-var _cafInstance = toLower(empty(cafInstance) ? '001' : cafInstance)
-var _cafNameStem = '${_cafWorkload}-${_cafEnv}-${_cafRegion}-${_cafInstance}'
+var _cafNameStem = cafNameStem(subscription().id, environmentName, location, _namingOptions)
 var _cafCompactStem = replace(_cafNameStem, '-', '')
+var _foundryParentNames = foundryParentNames(subscription().id, environmentName, location, _namingOptions)
 
 var _legacyResourceNames = {
-  aiFoundryAccountName: '${const.abbrs.ai.aiFoundry}${resourceToken}'
-  aiFoundryProjectName: '${const.abbrs.ai.aiFoundryProject}${resourceToken}'
   aiFoundryStorageAccountName: replace('${const.abbrs.storage.storageAccount}${const.abbrs.ai.aiFoundry}${resourceToken}', '-', '')
   aiFoundrySearchServiceName: '${const.abbrs.ai.aiSearch}${const.abbrs.ai.aiFoundry}${resourceToken}'
   aiFoundryCosmosDbName: '${const.abbrs.databases.cosmosDBDatabase}${const.abbrs.ai.aiFoundry}${resourceToken}'
@@ -1026,8 +985,6 @@ var _legacyResourceNames = {
 }
 
 var _cafResourceNames = {
-  aiFoundryAccountName: cafTrim('aif-${_cafNameStem}', 64)
-  aiFoundryProjectName: cafTrim('aifp-${_cafNameStem}', 64)
   aiFoundryStorageAccountName: cafTrim('staif${_cafCompactStem}', 24)
   aiFoundrySearchServiceName: cafTrim('srch-aif-${_cafNameStem}', 60)
   aiFoundryCosmosDbName: cafTrim('cosmos-aif-${_cafNameStem}', 44)
@@ -1048,8 +1005,8 @@ var _cafResourceNames = {
 }
 
 var resourceNames = {
-  aiFoundryAccountName: !empty(aiFoundryAccountName) && !(resourceNamingMode == 'caf' && aiFoundryAccountName == _legacyResourceNames.aiFoundryAccountName) ? aiFoundryAccountName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryAccountName : _legacyResourceNames.aiFoundryAccountName)
-  aiFoundryProjectName: !empty(aiFoundryProjectName) && !(resourceNamingMode == 'caf' && aiFoundryProjectName == _legacyResourceNames.aiFoundryProjectName) ? aiFoundryProjectName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryProjectName : _legacyResourceNames.aiFoundryProjectName)
+  aiFoundryAccountName: _foundryParentNames.aiFoundryAccountName
+  aiFoundryProjectName: _foundryParentNames.aiFoundryProjectName
   aiFoundryStorageAccountName: !empty(aiFoundryStorageAccountName) && !(resourceNamingMode == 'caf' && aiFoundryStorageAccountName == _legacyResourceNames.aiFoundryStorageAccountName) ? aiFoundryStorageAccountName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryStorageAccountName : _legacyResourceNames.aiFoundryStorageAccountName)
   aiFoundrySearchServiceName: !empty(aiFoundrySearchServiceName) && !(resourceNamingMode == 'caf' && aiFoundrySearchServiceName == _legacyResourceNames.aiFoundrySearchServiceName) ? aiFoundrySearchServiceName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundrySearchServiceName : _legacyResourceNames.aiFoundrySearchServiceName)
   aiFoundryCosmosDbName: !empty(aiFoundryCosmosDbName) && !(resourceNamingMode == 'caf' && aiFoundryCosmosDbName == _legacyResourceNames.aiFoundryCosmosDbName) ? aiFoundryCosmosDbName : (resourceNamingMode == 'caf' ? _cafResourceNames.aiFoundryCosmosDbName : _legacyResourceNames.aiFoundryCosmosDbName)
@@ -1172,9 +1129,10 @@ module componentFlagValidation 'modules/validation/component-flags.bicep' = {
 // ----------------------------------------------------------------------
 
 // The repository-root manifest.json is the single release manifest: `components`
-// feed the jumpbox clone list and `infra.source.tag` pins install.ps1 (ADR-0015).
+// feed the jumpbox clone list and `tag` pins install.ps1 and its checkout.
+// It has no separate infra source pin (ADR-0042).
 var _manifest = loadJsonContent('../../manifest.json')
-var _infraSourceTag = _manifest.infra.source.tag
+var _jumpboxRelease = _manifest.tag
 var _azdTags = { 'azd-env-name': environmentName }
 var _modeTags = { deploymentMode: deploymentMode, 'ai-lz-version': 'v2.0.0' }
 var _tags = union(_azdTags, _modeTags, deploymentTags)
@@ -1184,13 +1142,8 @@ var _applicationResourceGroupName = empty(applicationResourceGroupName) ? resour
 var _networkResourceGroupName = empty(networkResourceGroupName) ? resourceGroup().name : networkResourceGroupName
 
 // Derive the list of additional Git repositories to clone onto the jumpbox
-// directly from `manifest.json#components`. Consumers that use this landing
-// zone as a Bicep module / git submodule overlay their own `manifest.json`
-// (the documented submodule pattern) and so control the components there as
-// the single source of truth, without needing per-deployment Bicep params.
-// The derived CSV strings are forwarded to install.ps1 via the CSE
-// commandToExecute as `-ExtraRepoUrls/-ExtraRepoTags/-ExtraRepoNames`. See
-// issue #22.
+// directly from `manifest.json#components`. Forward the reviewed local list
+// to install.ps1 so local component overrides remain available on the VM.
 var _manifestComponents = _manifest.?components ?? []
 var _extraRepoUrls  = [for c in _manifestComponents: c.repo]
 var _extraRepoTags  = [for c in _manifestComponents: c.?tag ?? c.?branch ?? 'main']
@@ -1366,6 +1319,12 @@ var _deployPrivateDnsZones = _networkIsolation && !policyManagedPrivateDns
 var _searchServiceLocation = empty(searchServiceLocation) ? location : searchServiceLocation
 var _speechServiceLocation = empty(speechServiceLocation) ? location : speechServiceLocation
 var _deployAiFoundryAgentService = deployAiFoundry && deployAAfAgentSvc
+var _capabilityHostNames = validateCapabilityHostNames(
+  aiFoundryAccountCapabilityHostName ?? '',
+  aiFoundryProjectCapabilityHostName ?? '',
+  deployAiFoundry && deployAfProject && deployAAfAgentSvc,
+  _networkIsolation && deployAiFoundrySubnet
+)
 var _useExistingAiFoundrySearch = !empty(aiSearchResourceId)
 var _useExistingAiFoundryStorage = !empty(aiFoundryStorageAccountResourceId)
 var _useExistingAiFoundryCosmos = !empty(aiFoundryCosmosDBAccountResourceId)
@@ -2293,7 +2252,7 @@ module assignCosmosDBCosmosDbBuiltInDataContributorTestVm 'modules/security/cosm
 }
 
 var _fileUris = [
-  'https://raw.githubusercontent.com/Azure/bicep-ptn-aiml-landing-zone/refs/tags/${_infraSourceTag}/install.ps1'
+  'https://raw.githubusercontent.com/Azure/agent-landing-zone/refs/tags/${_jumpboxRelease}/scripts/infra/install.ps1'
 ]
 
 // Windows CustomScriptExtension has a FIXED 90-minute platform provisioning
@@ -2304,11 +2263,9 @@ var _fileUris = [
 // therefore self-limiting: it caps every network operation and tracks an
 // overall wall-clock budget (~75 min) so it always reports a terminal status
 // before the 90-minute cap, skipping OPTIONAL steps (Python, win-acme,
-// component/extra repos) under low budget while keeping CORE steps fatal. See
-// issue #82. NOTE: this script is fetched from the tag pinned in
-// `manifest.json#infra.source.tag` (and passed as `-release`), so a fix to
-// install.ps1 only takes effect once a new tag containing it is published AND
-// `infra.source.tag` is bumped to that tag.
+// component/extra repos) under low budget while keeping CORE steps fatal.
+// The script and checkout use the same umbrella release (`manifest.json#tag`,
+// passed as `-release`). Installer changes ship with the next umbrella release.
 module cse 'modules/networking/jumpbox-extension.bicep' = if (_deployJumpbox && deploySoftware) {
   scope: resourceGroup(_networkResourceGroupName)
   name: 'jumpboxExtensionDeployment'
@@ -2317,7 +2274,7 @@ module cse 'modules/networking/jumpbox-extension.bicep' = if (_deployJumpbox && 
     location: location
     forceUpdateTag: deployment().name
     fileUris: _fileUris
-    commandToExecute: 'powershell.exe -ExecutionPolicy Unrestricted -File install.ps1 -release ${_infraSourceTag} -UseUAI ${_useUAI} -ResourceToken ${resourceToken} -AzureTenantId ${subscription().tenantId} -AzureLocation ${location} -AzureSubscriptionId ${subscription().subscriptionId} -AzureResourceGroupName ${resourceGroup().name} -AzdEnvName ${environmentName} -ExtraRepoUrls "${join(_extraRepoUrls, ',')}" -ExtraRepoTags "${join(_extraRepoTags, ',')}" -ExtraRepoNames "${join(_extraRepoNames, ',')}"'
+    commandToExecute: 'powershell.exe -ExecutionPolicy Unrestricted -File install.ps1 -release ${_jumpboxRelease} -UseUAI ${_useUAI} -ResourceToken ${resourceToken} -AzureTenantId ${subscription().tenantId} -AzureLocation ${location} -AzureSubscriptionId ${subscription().subscriptionId} -AzureResourceGroupName ${resourceGroup().name} -AzdEnvName ${environmentName} -ExtraRepoUrls "${join(_extraRepoUrls, ',')}" -ExtraRepoTags "${join(_extraRepoTags, ',')}" -ExtraRepoNames "${join(_extraRepoNames, ',')}"'
   }
   dependsOn: [
     testVm
@@ -2711,7 +2668,7 @@ module aiFoundryStorageAccount 'modules/ai-foundry/storage-account.bicep' = if (
 
 
 // 16.1 AI Foundry Configuration
-module aiFoundry 'modules/ai-foundry/main.bicep' = if (deployAiFoundry) {
+module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid ? deployAiFoundry : false) {
   scope: resourceGroup(_foundryResourceGroupName)
   name: 'aiFoundryDeployment'
   params: {
@@ -2741,6 +2698,7 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (deployAiFoundry) {
       accountName: resourceNames.aiFoundryAccountName
       allowProjectManagement: deployAfProject
       createCapabilityHosts: _deployAiFoundryAgentService
+      accountCapabilityHostName: _capabilityHostNames.account
       disableLocalAuth: aiFoundryDisableLocalAuth
       location: location
 
@@ -2749,6 +2707,7 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (deployAiFoundry) {
       project: deployAfProject
         ? {
             name: resourceNames.aiFoundryProjectName
+            capabilityHostName: _capabilityHostNames.project
             displayName: empty(aiFoundryProjectDisplayName) ? resourceNames.aiFoundryProjectName : aiFoundryProjectDisplayName!
             description: empty(aiFoundryProjectDescription) ? 'This is the default project for AI Foundry.' : aiFoundryProjectDescription!
           }
@@ -3422,9 +3381,13 @@ module cosmosDBAccount 'modules/cosmos-db/database-account.bicep' = if (deployCo
     virtualNetworkSubnetIds: _networkIsolation ? union([_peSubnetId, _caEnvSubnetId], [_applicationPeSubnetId]) : []
     tags: _tags
   }
+  // The account registers its virtual network rules with the VNet; NRP rejects
+  // that while any of the subnets is still being written (SubnetsNotProvisioned).
   dependsOn: [
     #disable-next-line BCP321
     (_networkIsolation) ? virtualNetwork : null
+    #disable-next-line BCP321
+    (_networkIsolation && useExistingVNet) ? virtualNetworkSubnets : null
   ]
 }
 
