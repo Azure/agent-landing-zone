@@ -1,10 +1,25 @@
 # Changelog
 
-## [Unreleased]
+## [v7.5.28] - 2026-12-04
 
 ### Changed
 
-- Release promotion now moves the `latest` branch to the validated tag's commit so deployment instructions can use `--branch latest` without pinning a version.
+- Release promotion now moves the `latest` branch to the validated tag's commit so deployment instructions can use `--branch latest` without pinning a version (#1035). After the `promote` job confirms the release is Latest, it force-updates `refs/heads/latest` to the tag's commit, creates the branch only when it does not exist, reads it back and fails on a SHA mismatch. Revalidation and runs without promotion do not move the branch. The release skill and the release validation README describe the step.
+- Maintenance: bumps PyYAML from 6.0.3 to 6.0.4 in the configuration scripts (#964) and removes an unused import from `tests/test_infra_checkout.py` (#1034). PyYAML 6.0.4 requires Python 3.10 or later, which `jsonschema` 4.26.0 already required, so the supported Python versions do not change.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.6 |
+| agent-app-ui | v3.7.6 |
+| agent-app-orchestrator | v7.2.5 |
+| agent-app-ingestion | v3.1.10 |
+
+### Migration
+
+- None. Drop-in update from `v7.5.27` for both Bicep and Terraform. Nothing under `infra/` changed, so Bicep and Terraform parity does not apply. App Configuration keys and component pins are unchanged.
+- Maintainers no longer move the `latest` branch by hand after a promotion, because the scheduled release validation runs the workflow from `main`, which now includes the step.
 
 ## [v7.5.27] - 2026-12-04
 
