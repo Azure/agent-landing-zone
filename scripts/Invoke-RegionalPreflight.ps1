@@ -361,7 +361,7 @@ function Test-QuotaRemaining {
 function Get-VmSizeAlternatives {
     # Read-only hint for an unusable VM_SIZE: no single default SKU is
     # available in every region/subscription, so suggest same-vCPU x64 sizes the
-    # jumpbox image and disk configuration support (SCSI, Premium SSD).
+    # jumpbox image and disk configuration support (SCSI).
     param(
         [Parameter(Mandatory = $true)][string]$Location,
         [Parameter(Mandatory = $true)][string]$VmSize,
@@ -385,11 +385,11 @@ function Get-VmSizeAlternatives {
         if ($capabilities['vCPUs'] -ne "$VCpus") { continue }
         if ($capabilities.ContainsKey('CpuArchitectureType') -and $capabilities['CpuArchitectureType'] -ne 'x64') { continue }
         if ($capabilities.ContainsKey('DiskControllerTypes') -and $capabilities['DiskControllerTypes'] -notmatch 'SCSI') { continue }
-        if ($capabilities['PremiumIO'] -ne 'True') { continue }
         $memory = [double]($capabilities['MemoryGB'] ?? 0)
         if ($memory -lt $MinMemoryGB) { continue }
-        # General-purpose D first (burstable B can throttle the jumpbox bootstrap).
-        [pscustomobject]@{ Name = $candidate.name; Rank = $(if ($candidate.name -match '^Standard_D') { 0 } else { 1 }); MemoryGB = $memory }
+        # Prefer D, then E, and list burstable B sizes last.
+        $rank = if ($candidate.name -match '^Standard_D') { 0 } elseif ($candidate.name -match '^Standard_E') { 1 } else { 2 }
+        [pscustomobject]@{ Name = $candidate.name; Rank = $rank; MemoryGB = $memory }
     }
     return @($candidates | Sort-Object Rank, MemoryGB, Name -Unique | Select-Object -First $Maximum -ExpandProperty Name)
 }

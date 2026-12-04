@@ -63,12 +63,13 @@ CATALOG = [
     sku("Standard_D2s_v3", restricted=True),
     sku("Standard_D2s_v5"),
     sku("Standard_D2as_v5"),
+    sku("Standard_E2s_v5", memory="16"),
     sku("Standard_B2s_v2"),
     sku("Standard_B2ats_v2", memory="1"),          # too little memory for the jumpbox
     sku("Standard_D2lds_v5", memory="4"),          # too little memory
     sku("Standard_D2ps_v5", arch="Arm64"),         # image is x64
     sku("Standard_D2s_v6", controllers="NVMe"),    # Bicep does not configure NVMe
-    sku("Standard_D2_v5", premium="False"),        # Premium SSD required
+    sku("Standard_D2_v5", premium="False"),        # Standard disk is supported
     sku("Standard_D4s_v5", vcpus="4", memory="16"),  # different vCPU count
     sku("Standard_D2ds_v5", restricted=True),      # restricted
 ]
@@ -101,11 +102,11 @@ class RegionalVmSizeHintTests(unittest.TestCase):
         self.assertEqual(1, result["failures"])
         self.assertIn("Standard_D2s_v3 has restrictions in swedencentral.", result["output"])
         self.assertIn(
-            "Available 2-vCPU alternatives: Standard_D2as_v5, Standard_D2s_v5, Standard_B2s_v2.",
+            "Available 2-vCPU alternatives: Standard_D2_v5, Standard_D2as_v5, Standard_D2s_v5, Standard_E2s_v5, Standard_B2s_v2.",
             result["output"],
         )
-        self.assertIn("Run: azd env set VM_SIZE Standard_D2as_v5", result["output"])
-        for excluded in ("B2ats_v2", "D2lds_v5", "D2ps_v5", "D2s_v6", "D2_v5", "D4s_v5", "D2ds_v5"):
+        self.assertIn("Run: azd env set VM_SIZE Standard_D2_v5", result["output"])
+        for excluded in ("B2ats_v2", "D2lds_v5", "D2ps_v5", "D2s_v6", "D4s_v5", "D2ds_v5"):
             self.assertNotIn(excluded, result["output"])
 
     def test_unknown_size_fails_with_default_two_vcpu_alternatives(self) -> None:
