@@ -1,18 +1,59 @@
 # Changelog
 
-## [Unreleased]
+## [v7.5.27] - 2026-12-04
+
+### Added
+
+- Optional, creation-only custom names for the Foundry account and project capability hosts in both Bicep and Terraform (#969, #1024, #1026, #1029). Set `AI_FOUNDRY_ACCOUNT_CAPABILITY_HOST_NAME` and `AI_FOUNDRY_PROJECT_CAPABILITY_HOST_NAME` (`aiFoundryAccountCapabilityHostName` and `aiFoundryProjectCapabilityHostName`) with `azd env set`. Empty values keep the generated names, so existing deployments do not change. Repeating the existing name is accepted, and a different name never deletes or replaces an existing host. The PowerShell and Bash preprovision guards read the existing hosts and fail closed when they cannot decide. They accept the qualified `account/project` project name that the Foundry API returns only when the owning account and the exact project resource ID match. The account name is not supported with agent-subnet injection because the service owns that host. Terraform adds a resource-free plan-time barrier so an unknown inventory cannot produce an applicable plan (ADR-0043).
+- Automated triage of new issues for the Agent Landing Zone Roadmap (#983, #1000, #1008, #1009, #1011, #1014, #1018, #1027). A GitHub Agentic Workflow with the Copilot engine sets the issue type (Bug, Feature or Task), lists the affected repositories and possible duplicates, checks for missing information and verifiable acceptance criteria, and suggests the `direct` or `spec-driven` path in one comment that ends with a maintainer note. It adds `triaged` and `review-triage`, and the latter stays until a maintainer confirms the result. When information is missing it asks numbered questions, adds `needs-info` and reassesses when the author replies or edits the issue, for at most two rounds. A maintainer can also triage or reassess one issue by number, and a reassessment updates the existing triage comment instead of adding another. The `spec-driven` label follows explicit Spec Kit criteria. It is never added automatically for a Task and never requested again after a maintainer removes it.
+- A rule in `AGENTS.md` that routes `spec-driven` issues through the Spec Kit skills and a spec-only pull request before implementation (#1007). The feature request template has an Acceptance criteria section and both issue templates list `agent-app-mcp` (#1009).
+- The official Spec Kit bug extension with its `speckit-bug-assess`, `speckit-bug-fix` and `speckit-bug-test` Copilot skills. The weekly Spec Kit update workflow keeps them current and no longer opens a pull request when the managed files are unchanged (#1013).
 
 ### Changed
 
-- Owns the jumpbox installer in this repository and pins its download and checkout to the umbrella release for both Bicep and Terraform, removing the retired foundation repository's runtime dependency (#970).
-- Removes the retired `infra.source` provenance pin from `manifest.json`. Future release component tables omit the `infra / AI Landing Zone` row because `infra/` is versioned by the release tag. ADR-0042 keeps the historical source.
-- Centralizes issue triage guidance, applies the `spec-driven` label from the recommended path, and supports manual triage of one issue.
-- Extends release issue tracking recovery from 14 to 90 days, with a manual lookback setting.
-- Installs the Spec Kit bug extension and keeps it current through the weekly update workflow.
-- Release validation failures now report a diagnosis instead of only a link: failed step, cause, sanitized error lines, cause signature, last good run, pre-teardown ACR diagnostics, uncertainties and a next step by category. Only regressions open an issue. A repeated cause adds a short comment, a new cause updates the issue body, and a passing revalidation with both providers closes the issue, including the legacy `Scheduled release validation failed` issue.
+- The jumpbox bootstrap for both Bicep and Terraform downloads the hardened installer `scripts/infra/install.ps1` from this repository at the release tag and passes the same release to the VM checkout. The checkout clones `Azure/agent-landing-zone` into the existing `C:\github\ai-lz` location without duplicate component clones, and the retired foundation repository is no longer a runtime dependency (#970, #1022).
+- Release validation classifies a failure before it opens an issue (#1010). Azure availability errors are separated from product errors, and only a confirmed regression opens `Release validation regression in <tag>`. An ambiguous failure of a candidate dispatches a Latest baseline with promotion disabled, and a passing run of both providers closes the regression issues for that tag.
+- Release validation failures report a diagnosis instead of only a link: failed step, cause, sanitized error lines, cause signature, last good run, pre-teardown ACR diagnostics, uncertainties and a next step by category. A repeated cause adds a short comment, a new cause updates the issue body, and a passing revalidation with both providers closes the issue, including the legacy `Scheduled release validation failed` issue.
 - Release validation retries `azd deploy` once only for known transient signatures and keeps the failed attempt visible in the evidence.
-- Hosted image builds wait a bounded time for ACR to list the output image after a run succeeds, and the error now shows the images that were listed.
-- Native application lifecycle failures now log the command, its exit code and redacted output instead of a generic message.
+- Hosted image builds wait a bounded time for ACR to list the output image after a run succeeds, and the error shows the images that were listed.
+- Native application lifecycle failures log the command, its exit code and redacted output instead of a generic message.
+- Preprovision logs the Azure CLI command, exit code and trimmed output when it cannot read the existing Container App images, and it still fails closed (#995).
+- Regional preflight suggests up to five compatible and available VM sizes with the `azd env set VM_SIZE <size>` command when the jumpbox `VM_SIZE` is restricted in the region. The default `Standard_D2s_v3` is unchanged (#997).
+- Contributor guidance for Spec Kit points to the central engineering workflow instead of repeating it in `CONTRIBUTING.md` (#1011).
+- Maintenance without runtime effect: syncs the v7.5.22 and v7.5.23 release metadata from `main` into `develop` (#989) and bumps the `Azure/setup-azd`, `github/gh-aw-actions/setup` and `peter-evans/create-pull-request` actions (#1028).
+
+### Fixed
+
+- Durable Task Scheduler with the Consumption SKU no longer sends `capacity`, which Azure rejected with `InvalidSKUConfig: Consumption SKU should not have a capacity`. The Dedicated SKU keeps its capacity. Bicep and Terraform both changed (#1002).
+- The Bicep Cosmos DB account now depends on the virtual network subnets when network isolation uses an existing VNet. This avoids the intermittent `SubnetsNotProvisioned` error that left the account in a Failed state. Only the deployment order changes. Terraform needs no change because the account `virtualNetworkRules` already reference the subnet modules (#1003).
+- Bicep no longer sends a null `vectorEmbeddingPolicy` for Cosmos DB SQL containers without a vector policy. Terraform already omits it, and the MCP vector policy is unchanged (#1004).
+- The bundled ingestion identity has `Key Vault Secrets User` on the `AUDIT-HMAC-KEY` secret only, which fixes the ingestion startup failure with a 403 on `getSecret`. The shared post-provision step serves both providers and both orchestration hosts (#1005).
+- Preflight requires the `Microsoft.DurableTask` resource provider when the Durable Task Scheduler is deployed (`ORCHESTRATION_HOST=container_apps`). It stops early with `RP_NOT_REGISTERED` and the `az provider register` command (#996).
+- The command label in native lifecycle failure logs is parsed independently of the host operating system, so a Windows path such as `C:\az\az.cmd` reports `az containerapp update` on Linux as well. This fixed a failed `deployment-contracts` job on Ubuntu (#1025).
+
+### Removed
+
+- The retired `infra.source` provenance pin in `manifest.json`. Release component tables no longer have an `infra / AI Landing Zone` row because `infra/` is versioned by the release tag. ADR-0042 keeps the historical source, and the release gate rejects any `infra` key (#1022).
+- The redundant custom Copilot agents under `.github/agents`. The agentic asset validator now runs without that folder (#999).
+- The hourly issue release tracking workflow and its helper (#1008, #1011, #1012). They existed only on `develop`, so they never ran, because scheduled workflows run only from `main`. The Roadmap sync automation now recalculates In Review, Ready for release and Closed every hour from the pull requests to `develop` that link each issue.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.6 |
+| agent-app-ui | v3.7.6 |
+| agent-app-orchestrator | v7.2.5 |
+| agent-app-ingestion | v3.1.10 |
+
+### Migration
+
+- Drop-in update from `v7.5.23` for both Bicep and Terraform. Component pins are unchanged, and the new inputs are optional with defaults that keep the previous behavior. For rollback, restore `v7.5.23` and its component pins. For an environment that uses custom capability host names, review the plan before rolling back, because `v7.5.23` requests the generated names and Terraform can replace a host when its name changes (ADR-0043).
+- Terraform now also reads the Foundry capability host inventory during plan for every enabled managed host, even when no custom name is set. A failed read fails the plan, and the change adds no grant, public output or network destination. After a rejected name change, restore the last successful inputs before a deliberate teardown.
+- When `ORCHESTRATION_HOST=container_apps`, register the Durable Task resource provider before provisioning with `az provider register --namespace Microsoft.DurableTask`.
+- Bicep with network isolation and an existing VNet: if an earlier deployment left the Cosmos DB account in a Failed state with `SubnetsNotProvisioned`, delete it with `az cosmosdb delete -g <resource-group> -n <account> --yes` and run `azd provision` again.
+- The jumpbox bootstrap extension settings change, so expect the extension to be updated on existing jumpboxes at the next provision. The installer and checkout use the same `raw.githubusercontent.com` and `github.com` hosts as before, so no firewall change is needed. Tools that read `manifest.json` must use the root `tag` because `infra.source` no longer exists.
+- Maintainers: confirm each automated triage, remove `review-triage`, set the Milestone and move accepted work to Todo. The triage workflow manages the `triaged`, `needs-info`, `review-triage` and `spec-driven` labels.
 
 ## [v7.5.23] - 2026-11-27
 
