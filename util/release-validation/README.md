@@ -52,7 +52,10 @@ change the file only through a reviewed pull request.
    requested and both passed. It uploads `validation-<tag>-<provider>-<run id>.md`
    as release assets, adds one marked evidence line per provider under
    `## Validation` in the release notes (`evidence.py amend-notes`) and runs
-   `gh release edit <tag> --prerelease=false --latest`.
+   `gh release edit <tag> --prerelease=false --latest`. After promotion, the
+   job moves the `latest` branch to the tag's commit and verifies the SHA.
+   Deployment docs use `azd init --template Azure/agent-landing-zone --branch latest`
+   instead of pinning a version.
 
 ## Daily validation
 
