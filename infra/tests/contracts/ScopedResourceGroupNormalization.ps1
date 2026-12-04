@@ -124,6 +124,7 @@ function Get-ArchitectureSubnetProjection {
 . (Join-Path $PSScriptRoot 'SubnetConditionalReferencesNormalization.ps1')
 . (Join-Path $PSScriptRoot 'ModelDeploymentsOptionalNormalization.ps1')
 . (Join-Path $PSScriptRoot 'PrivateMonitoringTraceRbacNormalization.ps1')
+. (Join-Path $PSScriptRoot 'CosmosContainerPolicyNormalization.ps1')
 
 function Get-EmbeddingDefaultProjection {
     $fixture = Get-Content (Join-Path $PSScriptRoot 'fixtures\embedding-default-normalization.json') -Raw |
@@ -191,7 +192,7 @@ function Get-JumpboxBootstrapProjection {
 
 function ConvertTo-ApplicationRootResourceGroupGraph {
     param([Parameter(Mandatory)] $Template)
-    $copy = ConvertTo-PrePostgreSqlGraph (ConvertTo-PreDeploymentMetadataGraph (ConvertTo-PreSubnetConditionalReferencesGraph (ConvertTo-PreModelDeploymentsOptionalGraph (ConvertTo-PrePrivateMonitoringTraceRbacGraph (ConvertTo-PreArmLiteralSafetyGraph $Template)))))
+    $copy = ConvertTo-PrePostgreSqlGraph (ConvertTo-PreDeploymentMetadataGraph (ConvertTo-PreSubnetConditionalReferencesGraph (ConvertTo-PreModelDeploymentsOptionalGraph (ConvertTo-PrePrivateMonitoringTraceRbacGraph (ConvertTo-PreArmLiteralSafetyGraph (ConvertTo-PreCosmosContainerPolicyGraph $Template))))))
     $copy = Invoke-ScopedProjection $copy (Get-JumpboxBootstrapProjection)
     # Validate the exact managed Toolbox connection, binding and scoped grants
     # before the existing adapters. Historical fingerprints remain unchanged.
