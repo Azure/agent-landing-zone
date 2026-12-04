@@ -46,7 +46,8 @@ are authoritative.
     scenario in `util/release-validation/scenario.env` with Bicep and Terraform,
     one after the other. When both pass it attaches the evidence, adds one
     evidence line per provider under `## Validation` and promotes the release to
-    Latest. "Validated" means the Latest GitHub release.
+    Latest. The `promote` job then moves the `latest` branch used by deployment
+    docs to the promoted tag's commit. "Validated" means the Latest GitHub release.
 13. If either provider fails, keep the release as a pre-release, analyze the
     evidence artifact, fix on a feature branch from `develop` and cut the next
     patch release the same way. Never promote a release by hand without passing
