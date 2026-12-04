@@ -452,3 +452,36 @@ def test_real_native_hook_block_calls_shared_lifecycle_and_fails_closed(tmp_path
     assert (result.returncode != 0) is failure
     assert "config.deployment.native_deploy" in result.stdout
     assert ("config.deployment.appconfig" in result.stdout) is not failure
+
+
+def test_failed_lifecycle_command_reports_verb_and_redacted_output(caplog) -> None:
+    secret_value = "Endpoint=https://x;AccountKey=abc123SECRET"
+    output = (
+        "ERROR: deployment failed\n"
+        f"value {secret_value}\n"
+        "token eyJhbGciOiJIUzI1NiJ9.payload.sig\n"
+        "subscription 11111111-2222-3333-4444-555555555555\n"
+    )
+    run = lambda *a, **k: subprocess.CompletedProcess(a[0], 3, stdout="", stderr=output)
+
+    with caplog.at_level("ERROR"), pytest.raises(RuntimeError, match=r"'azd env set' failed with exit code 3"):
+        native_deploy._run(["azd", "env", "set", "SETTING", secret_value, "--no-prompt"], cwd=Path("."), run=run)
+
+    assert "deployment failed" in caplog.text
+    for leaked in ("abc123SECRET", "SETTING", "eyJhbGciOiJIUzI1NiJ9.payload", "11111111-2222"):
+        assert leaked not in caplog.text
+
+
+@pytest.mark.parametrize("executable", [
+    "az",
+    "az.cmd",
+    r"C:\az\az.cmd",
+    r"C:\Program Files\Azure CLI\AZ.EXE",
+    r"\\server\tools\az.cmd",
+    "C:/az/az.cmd",
+    "/usr/bin/az",
+    "/opt/Azure CLI/az",
+])
+def test_command_label_stops_at_values(executable) -> None:
+    assert native_deploy.command_label([executable, "containerapp", "update", "--name", "x"]) == "az containerapp update"
+    assert native_deploy.command_label(["azd", "deploy", "publication", "--environment", "e"]) == "azd deploy publication"

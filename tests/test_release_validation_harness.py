@@ -10,9 +10,8 @@ from pathlib import Path
 import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "util" / "release-validation" / "run-validation.sh"
-_FUNCTION = re.search(
-    r"^provision_failed_transiently\(\) \{\n.*?^\}\n", _SCRIPT.read_text(encoding="utf-8"), re.M | re.S
-).group(0)
+def _function(name: str) -> str:
+    return re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", _SCRIPT.read_text(encoding="utf-8"), re.M | re.S).group(0)
 
 PLAN = (
     '          + error_message_regex  = [\n'
@@ -23,10 +22,10 @@ PLAN = (
 )
 
 
-def transient(tmp_path: Path, log: str, offset: int = 0) -> bool:
+def transient(tmp_path: Path, log: str, offset: int = 0, name: str = "provision_failed_transiently") -> bool:
     raw = tmp_path / "transcript.raw.log"
     raw.write_bytes(log.encode("utf-8"))
-    script = f"set -euo pipefail\n{_FUNCTION}provision_failed_transiently {offset}\n"
+    script = f"set -euo pipefail\n{_function(name)}{name} {offset}\n"
     env = {**os.environ, "RAW_LOG": str(raw)}
     return subprocess.run(["bash", "-c", script], env=env, check=False).returncode == 0
 
@@ -56,3 +55,13 @@ def test_azure_internal_server_error_is_transient(tmp_path, error):
 def test_only_the_current_provision_attempt_is_read(tmp_path):
     earlier = '  "code": "InternalServerError",\n'
     assert not transient(tmp_path, earlier + PLAN, offset=len(earlier.encode()))
+
+
+@pytest.mark.parametrize("log, expected", [
+    ("RuntimeError: ACR build run 'dt2' succeeded without the expected image agent-app-orchestrator:hosted-x.\n", True),
+    ("ERROR: (ServiceUnavailable) The service is temporarily unavailable.\n", True),
+    ("Native application lifecycle command 'azd deploy publication' failed with exit code 1.\n", False),
+    (PLAN + "ERROR: smoke test failed\n", False),
+])
+def test_only_known_transient_deploy_failures_are_retried(tmp_path, log, expected):
+    assert transient(tmp_path, log, name="deploy_failed_transiently") is expected

@@ -19,6 +19,7 @@ mock_provider "azurerm" {
 mock_provider "azapi" {
   mock_data "azapi_resource" {
     defaults = {
+      exists   = false
       location = "eastus"
       output = {
         properties = {
@@ -27,6 +28,9 @@ mock_provider "azapi" {
         }
       }
     }
+  }
+  mock_data "azapi_resource_list" {
+    defaults = { output = { value = [] } }
   }
   mock_resource "azapi_resource" {
     defaults = {
@@ -130,6 +134,10 @@ run "serverless_data_and_keyless_defaults" {
       azapi_resource.foundry_account[0].identity[0].type == "SystemAssigned" &&
       azapi_resource.foundry_account[0].body.properties.disableLocalAuth &&
       azapi_resource.foundry_project[0].identity[0].type == "SystemAssigned" &&
+      length(data.azapi_resource.capability_account_parent) == 1 &&
+      length(data.azapi_resource.capability_project_parent) == 1 &&
+      length(data.azapi_resource_list.account_capability_host_inventory) == 0 &&
+      length(data.azapi_resource_list.project_capability_host_inventory) == 0 &&
       length(azapi_resource.project_capability_host) == 1
     )
     error_message = "Foundry project MI and Agent Service capability prerequisites must not be replaced by hosted runtime resources."
@@ -160,6 +168,135 @@ run "serverless_data_and_keyless_defaults" {
   }
 }
 
+run "custom_project_host_preserves_account_default" {
+  command = plan
+  override_resource {
+    target          = azapi_resource.foundry_project[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/projects/aifp-tfserv-tfservices-eus-001"
+      output = {
+        properties = {
+          internalId = "00112233445566778899aabbccddeeff"
+        }
+      }
+    }
+  }
+  variables {
+    aiFoundryProjectCapabilityHostName = "Project_Host-Exact"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = false }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = false }
+  }
+  assert {
+    condition = (
+      azapi_resource.project_capability_host[0].name == "Project_Host-Exact" &&
+      azapi_resource.account_capability_host[0].name == "chagent${replace(local.resource_names.aiFoundryAccountName, "-", "")}" &&
+      azapi_resource.project_capability_host[0].parent_id == local.foundry_context.project_id
+    )
+    error_message = "A project-host override must not change its account host or parent."
+  }
+}
+
+run "independent_account_and_project_host_names" {
+  command = plan
+  override_resource {
+    target          = azapi_resource.foundry_account[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001"
+    }
+  }
+  variables {
+    aiFoundryAccountCapabilityHostName = "A"
+    aiFoundryProjectCapabilityHostName = "Project_Host-Exact"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = false }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = false }
+  }
+  assert {
+    condition = (
+      azapi_resource.account_capability_host[0].name == "A" &&
+      azapi_resource.project_capability_host[0].name == "Project_Host-Exact" &&
+      azapi_resource.account_capability_host[0].parent_id == local.foundry_context.account_id
+    )
+    error_message = "Both host overrides must be used exactly and independently."
+  }
+}
+
+run "invalid_host_name_rejected_natively" {
+  command = plan
+  variables {
+    aiFoundryProjectCapabilityHostName = "with/slash"
+  }
+  expect_failures = [var.aiFoundryProjectCapabilityHostName]
+}
+
+run "null_and_empty_host_names_keep_defaults" {
+  command = plan
+  variables {
+    aiFoundryAccountCapabilityHostName = null
+    aiFoundryProjectCapabilityHostName = ""
+  }
+  assert {
+    condition = (
+      length(data.azapi_resource.capability_account_parent) == 1 &&
+      azapi_resource.account_capability_host[0].name == "chagent${replace(local.resource_names.aiFoundryAccountName, "-", "")}" &&
+      azapi_resource.project_capability_host[0].name == "chagent${replace(local.resource_names.aiFoundryProjectName, "-", "")}"
+    )
+    error_message = "Null and empty names must retain generated defaults with native creation-only inventory protection."
+  }
+}
+
+run "long_account_override_without_agent_injection" {
+  command = plan
+  variables {
+    networkIsolation                   = true
+    deployAiFoundrySubnet              = false
+    aiFoundryAccountCapabilityHostName = join("", [for i in range(255) : "a"])
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = false }
+  }
+  assert {
+    condition = (
+      azapi_resource.account_capability_host[0].name == var.aiFoundryAccountCapabilityHostName &&
+      length(azapi_resource.account_capability_host[0].name) == 255 &&
+      azapi_resource.project_capability_host[0].name == "chagent${replace(local.resource_names.aiFoundryProjectName, "-", "")}"
+    )
+    error_message = "Isolation without injection must allow an exact 255-character account-only override."
+  }
+}
+
+run "injected_account_host_override_rejected_natively" {
+  command = plan
+  variables {
+    networkIsolation                   = true
+    aiFoundryAccountCapabilityHostName = "Account"
+  }
+  expect_failures = [var.aiFoundryAccountCapabilityHostName]
+}
+
+run "disabled_host_override_rejected_natively" {
+  command = plan
+  variables {
+    deployAAfAgentSvc                  = false
+    aiFoundryProjectCapabilityHostName = "Project"
+  }
+  expect_failures = [var.aiFoundryProjectCapabilityHostName]
+}
+
 run "injected_agent_subnet_uses_service_created_account_capability_host" {
   command = plan
   variables {
@@ -173,6 +310,233 @@ run "injected_agent_subnet_uses_service_created_account_capability_host" {
       length(azapi_resource.project_capability_host) == 1
     )
     error_message = "With an injected agent subnet the service creates the account capability host. Like Bicep, Terraform must create only the project capability host."
+  }
+}
+
+run "same_name_project_host_reprovision_is_allowed" {
+  command = plan
+  variables {
+    aiFoundryProjectCapabilityHostName = "Existing_Host"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.project_capability_host_inventory[0]
+    values = {
+      output = {
+        value = [{
+          id         = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/projects/aifp-tfserv-tfservices-eus-001/capabilityHosts/Existing_Host"
+          name       = "Existing_Host"
+          properties = { provisioningState = "Succeeded" }
+        }]
+      }
+    }
+  }
+  assert {
+    condition     = local.project_capability_host_inventory_valid
+    error_message = "A complete, same-name project inventory must allow reprovision."
+  }
+}
+
+run "different_project_host_name_is_rejected" {
+  command = plan
+  variables {
+    aiFoundryProjectCapabilityHostName = "Different_Name"
+  }
+
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.project_capability_host_inventory[0]
+    values = {
+      output = {
+        value = [{
+          id         = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/projects/aifp-tfserv-tfservices-eus-001/capabilityHosts/Existing_Host"
+          name       = "Existing_Host"
+          properties = { provisioningState = "Succeeded" }
+        }]
+      }
+    }
+  }
+  expect_failures = [azapi_resource.project_capability_host]
+}
+
+run "clearing_custom_project_name_cannot_replace_the_host" {
+  command = plan
+  variables {
+    aiFoundryProjectCapabilityHostName = null
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.project_capability_host_inventory[0]
+    values = {
+      output = {
+        value = [{
+          id         = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/projects/aifp-tfserv-tfservices-eus-001/capabilityHosts/Established_Custom"
+          name       = "Established_Custom"
+          properties = { provisioningState = "Succeeded" }
+        }]
+      }
+    }
+  }
+  expect_failures = [azapi_resource.project_capability_host]
+}
+
+run "clearing_custom_account_name_cannot_replace_the_host" {
+  command = plan
+  variables {
+    aiFoundryAccountCapabilityHostName = ""
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.account_capability_host_inventory[0]
+    values = {
+      output = {
+        value = [{
+          id         = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/capabilityHosts/Established_Custom"
+          name       = "Established_Custom"
+          properties = { provisioningState = "Succeeded" }
+        }]
+      }
+    }
+  }
+  expect_failures = [azapi_resource.account_capability_host]
+}
+
+run "existing_generated_names_are_accepted_without_overrides" {
+  command = plan
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.account_capability_host_inventory[0]
+    values = {
+      output = {
+        value = [{
+          id         = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/capabilityHosts/chagentaiftfservtfserviceseus001"
+          name       = "chagentaiftfservtfserviceseus001"
+          properties = { provisioningState = "Succeeded" }
+        }]
+      }
+    }
+  }
+  override_data {
+    target = data.azapi_resource_list.project_capability_host_inventory[0]
+    values = {
+      output = {
+        value = [{
+          id         = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-tf-services/providers/Microsoft.CognitiveServices/accounts/aif-tfserv-tfservices-eus-001/projects/aifp-tfserv-tfservices-eus-001/capabilityHosts/chagentaifptfservtfserviceseus001"
+          name       = "chagentaifptfservtfserviceseus001"
+          properties = { provisioningState = "Succeeded" }
+        }]
+      }
+    }
+  }
+  assert {
+    condition     = local.capability_host_intent.account && local.capability_host_intent.project
+    error_message = "Existing generated account and project names must pass native inventory verification without overrides."
+  }
+}
+
+run "incomplete_account_inventory_is_rejected" {
+  command = plan
+  variables {
+    aiFoundryAccountCapabilityHostName = "Account_Host"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.account_capability_host_inventory[0]
+    values = { output = { nextLink = "https://management.azure.com/unread-page", value = [] } }
+  }
+  expect_failures = [azapi_resource.account_capability_host]
+}
+
+run "malformed_project_inventory_is_rejected" {
+  command = plan
+  variables {
+    aiFoundryProjectCapabilityHostName = "Project_Host"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Succeeded" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.project_capability_host_inventory[0]
+    values = { output = { value = null } }
+  }
+  expect_failures = [azapi_resource.project_capability_host]
+}
+
+run "in_progress_account_parent_is_rejected" {
+  command = plan
+  variables {
+    aiFoundryAccountCapabilityHostName = "Account_Host"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = true, output = { properties = { provisioningState = "Updating" } } }
+  }
+  override_data {
+    target = data.azapi_resource_list.account_capability_host_inventory[0]
+    values = { output = { value = [] } }
+  }
+  expect_failures = [azapi_resource.account_capability_host]
+}
+
+run "injected_project_override_preserves_service_ownership" {
+  command = plan
+  variables {
+    networkIsolation                   = true
+    aiFoundryProjectCapabilityHostName = "Injected_Project"
+  }
+  override_data {
+    target = data.azapi_resource.capability_account_parent[0]
+    values = { exists = false }
+  }
+  override_data {
+    target = data.azapi_resource.capability_project_parent[0]
+    values = { exists = false }
+  }
+  assert {
+    condition = (
+      length(azapi_resource.account_capability_host) == 0 &&
+      azapi_resource.project_capability_host[0].name == "Injected_Project"
+    )
+    error_message = "Project overrides with injection must not introduce explicit account hosts."
   }
 }
 
@@ -985,5 +1349,41 @@ run "trace_evaluation_and_protected_abac_cross_subscription_byo_parity" {
       local.foundation_rbac_assignments["cross:project_protected_trace_law_reader"].condition == local.foundation_rbac_assignments["cross:project_protected_trace_app_insights_reader"].condition
     )
     error_message = "Opt-in trace evaluation and protected AppGenAIContent ABAC grants must honor foreign BYO observability subscriptions and exact v2.0 table predicates."
+  }
+}
+
+# Regression: Microsoft.DurableTask rejects capacity on Consumption
+# ("InvalidSKUConfig - Consumption SKU should not have a capacity").
+run "durable_task_consumption_omits_capacity" {
+  command = plan
+
+  variables {
+    deployDurableTaskScheduler = true
+  }
+
+  assert {
+    condition = (
+      azapi_resource.durable_scheduler[0].body.properties.sku.name == "Consumption" &&
+      !contains(keys(azapi_resource.durable_scheduler[0].body.properties.sku), "capacity")
+    )
+    error_message = "Consumption Durable Task Scheduler must not send sku.capacity."
+  }
+}
+
+run "durable_task_dedicated_keeps_capacity" {
+  command = plan
+
+  variables {
+    deployDurableTaskScheduler   = true
+    durableTaskSchedulerSku      = "Dedicated"
+    durableTaskSchedulerCapacity = 2
+  }
+
+  assert {
+    condition = (
+      azapi_resource.durable_scheduler[0].body.properties.sku.name == "Dedicated" &&
+      azapi_resource.durable_scheduler[0].body.properties.sku.capacity == 2
+    )
+    error_message = "Dedicated Durable Task Scheduler must send the configured sku.capacity."
   }
 }

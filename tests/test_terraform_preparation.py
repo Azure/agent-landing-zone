@@ -189,7 +189,11 @@ def test_backend_is_validated_before_automatic_identity_lookup():
 
 
 def test_cli_stdin_persists_only_normalized_safe_values_before_writing_artifacts(tmp_path, monkeypatch, capsys):
-    environment = {**ENVIRONMENT, **BACKEND, "ARM_CLIENT_SECRET": "snapshot-secret-sentinel"}
+    environment = {
+        **ENVIRONMENT, **BACKEND, "ARM_CLIENT_SECRET": "snapshot-secret-sentinel",
+        "AI_FOUNDRY_ACCOUNT_CAPABILITY_HOST_NAME": "Account_Host",
+        "AI_FOUNDRY_PROJECT_CAPABILITY_HOST_NAME": "Project-Host",
+    }
     environment.pop("TF_STATE_SUBSCRIPTION_ID", None)
     environment.pop("AZURE_PRINCIPAL_ID", None)
     output = tmp_path / "main.tfvars.json"
@@ -220,6 +224,13 @@ def test_cli_stdin_persists_only_normalized_safe_values_before_writing_artifacts
     result = json.loads(output.read_text())
     assert result["principalId"] == PRINCIPAL
     assert result["principalType"] == "ServicePrincipal"
+    diagnostic_values = json.loads(diagnostic.read_text())["parameters"]
+    for key, expected in (
+        ("aiFoundryAccountCapabilityHostName", "Account_Host"),
+        ("aiFoundryProjectCapabilityHostName", "Project-Host"),
+    ):
+        assert result[key] == expected
+        assert diagnostic_values[key]["value"] == expected
     stdout = capsys.readouterr().out
     assert json.loads(stdout)["normalizedEnvironment"]["TF_STATE_SUBSCRIPTION_ID"] == SUBSCRIPTION
     assert "snapshot-secret-sentinel" not in stdout + output.read_text() + diagnostic.read_text()

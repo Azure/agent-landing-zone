@@ -7,7 +7,10 @@
 
 **Partial supersession:** [ADR-0028](ADR-0028-integrated-terraform-composition.md)
 supersedes the external Terraform location and synchronization requirement.
-The Bicep incorporation and provenance decision remains in effect.
+The Bicep incorporation decision remains in effect.
+[ADR-0042](ADR-0042-repository-owned-jumpbox-bootstrap.md) supersedes the
+`manifest.json` `infra.source` provenance record and preserves its historical
+values.
 
 ## Context
 

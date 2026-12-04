@@ -207,9 +207,12 @@ def test_common_resolution_preserves_bicep_composition(host, mode):
     original = values()
     # This boundary receives data, not deployment expressions. The adapters
     # resolve explicit settings placeholders exactly once before the merge.
-    original["additionalAppConfigurationSettings"] = substitute_values(
-        original["additionalAppConfigurationSettings"], environment,
-    )
+    for key in (
+        "additionalAppConfigurationSettings",
+        "aiFoundryAccountCapabilityHostName",
+        "aiFoundryProjectCapabilityHostName",
+    ):
+        original[key] = substitute_values(original[key], environment)
     before = copy.deepcopy(original)
     resolved = resolve_parameters(original, environment)
     expected = compose_parameters(source(), environment)["parameters"]
@@ -341,7 +344,7 @@ def test_native_types_context_collections_and_no_arm_envelope():
 def test_all_declared_inputs_are_accepted_with_native_types():
     # Test the current executable interface, not a copied baseline inventory.
     declarations = re.findall(r"^param (\w+) ([\w.\[\]?]+)", (ROOT / "infra/bicep/main.bicep").read_text(), re.M)
-    assert len(declarations) == 245
+    assert len(declarations) == 247
     original = values()
     for name, kind in declarations:
         if name in original:

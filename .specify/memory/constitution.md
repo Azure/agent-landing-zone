@@ -1,21 +1,21 @@
 <!--
 Sync Impact Report
-- Version change: 2.0.0 -> 2.1.0 (MINOR: adds bidirectional infrastructure
-  parity as a governing principle)
-- Rationale: maintainer-requested co-maintenance of the integrated Bicep and
-  Terraform implementations; docs/adr/ADR-0028.
+- Version change: 2.1.0 -> 2.2.0 (MINOR: retires the `manifest.json`
+  `infra.source` provenance requirement; no principle is removed)
+- Rationale: maintainer request on PR #1022; docs/adr/ADR-0042. `infra/` ships
+  from this repository and is versioned by the umbrella release tag.
 - Modified principles:
-  - I. Preserve Repository and Provisioning Boundaries: distinguish Bicep
-    upstream provenance from the product-owned Terraform composition
-- Added principle: VI. Maintain Bidirectional Infrastructure Parity
-- Modified sections: Sources of Truth and Documentation; Decision and
-  Delivery Gates
+  - I. Preserve Repository and Provisioning Boundaries: drop the active
+    upstream provenance pin
+- Added principle: none
+- Modified sections: Sources of Truth and Documentation
 - Removed sections: none
 - Compatibility/recovery impact: no resource, runtime contract or state
-  conversion; provider-specific recovery remains within the selected provider
+  change; historical provenance is preserved in ADR-0042
 - Dependent templates/commands: unchanged; they read this constitution at runtime
-- Related guidance updated in the coordinated change: AGENTS.md; infra/AGENTS.md;
-  Copilot instructions; lifecycle/release instructions; engineering references
+- Related guidance updated in the coordinated change: AGENTS.md; Copilot
+  instructions; lifecycle/release instructions; multi-repo-release skill;
+  engineering references
 - Follow-up TODOs: none
 -->
 # Agent Landing Zone Constitution
@@ -31,15 +31,13 @@ here. Configuration modules MUST remain focused on their service area, and
 lifecycle scripts MUST coordinate rather than absorb unrelated configuration
 behavior. Changes MUST reuse existing patterns before introducing new abstractions.
 
-The in-repository `infra/` directory is repository-owned foundation source.
-`manifest.json` `infra.source` records the incorporated Bicep source; it MUST
-NOT be used as provenance for the product-owned `infra/terraform` composition
-(ADR-0028). Infrastructure changes MUST be reviewed and keep that provenance
-accurate; `infra/` MUST provision the foundation only, and
+The in-repository `infra/` directory is repository-owned foundation source,
+versioned by the umbrella release tag with no separate source pin (ADR-0042).
+Infrastructure changes MUST be reviewed; `infra/` MUST provision the foundation only, and
 application deployment MUST stay outside it (ADR-0016). Search and Foundry IQ
 provisioning MUST remain template-driven: changes extend templates and typed
 inputs rather than hardcoding resource payloads in Python. These boundaries
-prevent changes from diverging from the recorded upstream source.
+keep the foundation reviewable and separate from application delivery.
 
 ### II. Keep Cross-Repository Contracts Explicit and Compatible
 
@@ -134,11 +132,9 @@ Azure equivalence; missing live evidence and residual risk MUST remain explicit.
 ## Sources of Truth and Documentation
 
 `manifest.json` MUST remain the authority for runtime component versions and the
-validated release combination. `manifest.json` `infra.source` (`repo`, `tag`,
-`commit`) MUST record the upstream AI Landing Zone release incorporated into
-the Bicep foundation and MUST be updated when that source is re-synchronized.
-The local Terraform composition MUST keep its provider lock and module pins
-in `infra/terraform`, not overload `infra.source`. Deployment topology and
+validated release combination. Its `tag` also versions the repository-owned
+`infra/`, which has no separate source pin. The local Terraform composition
+MUST keep its provider lock and module pins in `infra/terraform`. Deployment topology and
 defaults MUST come from `main.parameters.json`, the shared typed resolver and
 both executable infrastructure implementations, not copied version tables or
 agent assumptions.
@@ -193,4 +189,4 @@ Every implementation plan and review MUST evaluate compliance against the curren
 constitution. Version 1.0.0 is the initial adoption of the existing repository
 principles, not a new product or release-policy decision.
 
-**Version**: 2.1.0 | **Ratified**: 2026-09-06 | **Last Amended**: 2026-10-27
+**Version**: 2.2.0 | **Ratified**: 2026-09-06 | **Last Amended**: 2026-12-01
