@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Release promotion now moves the `latest` branch to the validated tag's commit so deployment instructions can use `--branch latest` without pinning a version.
+
 ## [v7.5.27] - 2026-12-04
 
 ### Added
