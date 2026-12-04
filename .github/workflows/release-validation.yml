@@ -303,7 +303,7 @@ jobs:
       needs.validate.result == 'success'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # release assets, notes and Latest flag
+      contents: write # release assets, notes, Latest flag and latest branch
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -351,6 +351,24 @@ jobs:
           latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
           [ "$latest" = "$RELEASE_TAG" ] || { echo "::error::Latest is $latest, expected $RELEASE_TAG"; exit 1; }
           echo "### $RELEASE_TAG validated with Bicep and Terraform and promoted to Latest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Move the latest branch to the promoted release
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          ref="$repo/git/ref/heads/latest"
+          sha="$(gh api "$repo/commits/$RELEASE_TAG" --jq .sha)"
+          if headers="$(gh api --include --silent "$ref")"; then
+            gh api -X PATCH "$repo/git/refs/heads/latest" -f sha="$sha" -F force=true --silent
+          elif [[ "$headers" =~ ^HTTP/[^[:space:]]+[[:space:]]404[[:space:]] ]]; then
+            gh api -X POST "$repo/git/refs" -f ref=refs/heads/latest -f sha="$sha" --silent
+          else
+            echo "::error::Could not read refs/heads/latest"
+            exit 1
+          fi
+          actual="$(gh api "$ref" --jq .object.sha)"
+          [ "$actual" = "$sha" ] || { echo "::error::latest points to $actual, expected $sha"; exit 1; }
+          printf 'Branch latest now points to %s (%.7s).\n' "$RELEASE_TAG" "$sha" >> "$GITHUB_STEP_SUMMARY"
 
   record-revalidation:
     name: Record revalidation of ${{ needs.prepare.outputs.tag }} in release notes
