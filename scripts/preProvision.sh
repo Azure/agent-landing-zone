@@ -307,6 +307,14 @@ if [ "$INFRA_PROVIDER" = "terraform" ]; then import_azd_environment; fi
 }
 # END PostgreSQL creation intent
 
+# BEGIN Foundry capability-host creation intent
+(cd "$PROJECT_ROOT" && "$PYTHON_CMD" -m config.deployment.capability_hosts \
+    --input "$PARAMETER_DESTINATION" --provider "$INFRA_PROVIDER") || {
+    echo "Capability-host creation-intent preflight failed. Provisioning has not started." >&2
+    exit 1
+}
+# END Foundry capability-host creation intent
+
 # BEGIN component runtime egress
 (cd "$PROJECT_ROOT" && "$PYTHON_CMD" -m config.deployment.egress --plan --save) || {
     echo "Component egress planning failed; provisioning has not started." >&2
@@ -349,8 +357,7 @@ if [ -f "$REGIONAL_PREFLIGHT_SCRIPT" ] && [ "$PREFLIGHT_SKIP" != "true" ] && [ "
 fi
 
 ###############################################################################
-# AI Landing Zone v2.0.4+ preflight validation
-# https://github.com/Azure/bicep-ptn-aiml-landing-zone/blob/v2.0.4/scripts/Invoke-PreflightChecks.ps1
+# Repository-owned infrastructure preflight validation
 # Covers parameter/topology/BYO/IP checks plus regional readiness (subscription
 # drift, provider/location, AI Search & Cosmos capacity warnings, jumpbox VM SKU,
 # model quota).

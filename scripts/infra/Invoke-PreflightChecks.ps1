@@ -1510,6 +1510,7 @@ function Get-RequiredResourceProviders {
         'Microsoft.Bing'                 = 'Bing grounding'
         'Microsoft.PowerPlatform'        = 'Power Platform subnet delegation'
         'Microsoft.Web'                  = 'AI Gateway outbound integration subnet delegation'
+        'Microsoft.DurableTask'          = 'Durable Task Scheduler (container_apps orchestration host)'
     }
 
     # Always-required providers used implicitly at deploy time (LA workspace
@@ -1593,6 +1594,7 @@ function Get-RequiredResourceProviders {
         'Microsoft.DocumentDB'           = ($deployCosmos -or $deployAiFoundry)
         'Microsoft.Bing'                 = $deployBing
         'Microsoft.DBforPostgreSQL'       = (Resolve-DeployFlag -P $P -Key 'deployPostgreSql' -Default $false)
+        'Microsoft.DurableTask'          = (Resolve-DeployFlag -P $P -Key 'deployDurableTaskScheduler' -Default $false)
     }
 
     $subnetProviders = @(Get-SubnetSelection -P $P | Where-Object { $_.Managed -and $_.Delegation } |
@@ -2089,7 +2091,7 @@ function Test-CosmosAnalyticalStorageRegionSupport {
 
     Add-Finding -Severity WARN -Code 'COSMOS_ANALYTICAL_REGION' `
         -Message "enableCosmosAnalyticalStorage=true and cosmosLocation='$cosmosLocation' is on the known-restrictive list. Azure has been observed to reject Cosmos DB account creation in this region/subscription combination with: 'Enabling analytical storage on account creation is not supported in this subscription/region. Please disable analytical storage on the account creation request and try again.' This flag cannot be toggled after the account is created, so a failed provision requires deleting the account before retrying." `
-        -Hint "If you do not actively consume Synapse Link or Fabric Mirroring, set enableCosmosAnalyticalStorage=false (or unset ENABLE_COSMOS_ANALYTICAL_STORAGE) and re-run preflight. If you have confirmed your subscription is allow-listed for analytical storage in '$cosmosLocation',         you can ignore this WARN. See https://github.com/Azure/bicep-ptn-aiml-landing-zone/issues/93."
+        -Hint "If you do not actively consume Synapse Link or Fabric Mirroring, set enableCosmosAnalyticalStorage=false (or unset ENABLE_COSMOS_ANALYTICAL_STORAGE) and re-run preflight. If you have confirmed your subscription is allow-listed for analytical storage in '$cosmosLocation', you can ignore this WARN. See enableCosmosAnalyticalStorage in infra/bicep/main.bicep."
         }
 
 function Test-RegionalReadiness {

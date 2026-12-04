@@ -40,20 +40,17 @@ This repository is the platform and configuration core of a multi-repository
 solution:
 
 - `manifest.json` is the authoritative Agent Landing Zone release manifest and pins the
-  runtime component repositories and versions.
-- `manifest.json` `infra.source` (`repo`, `tag`, `commit`) records the AI
-  Landing Zone release that `infra/` was incorporated from.
+  runtime component repositories and versions. Its `tag` also versions the
+  repository-owned `infra/`, which has no separate source pin (ADR-0042).
 - `main.parameters.json` defines the Agent Landing Zone deployment topology and
   parameters.
 - Runtime application code lives in the component repositories referenced by
   `manifest.json`; do not duplicate it here.
 - `infra/` is repository-owned source (ADR-0015). Change it through reviewed
-  changes, keep `infra.source` accurate when re-synchronizing from upstream,
-  and keep it foundation-only; application deployment stays outside it
+  changes and keep it foundation-only; application deployment stays outside it
   (ADR-0016).
 - `infra/bicep/main.bicep` and `infra/terraform/` are co-maintained implementations
-  of the same platform capabilities (ADR-0028). `infra.source` records Bicep
-  provenance, not the local Terraform composition or its dependency pins.
+  of the same platform capabilities (ADR-0028).
 
 Read current component names and versions from `manifest.json`. Never copy
 version tables into agent instructions because they become stale.
@@ -146,6 +143,9 @@ VI of the [constitution](.specify/memory/constitution.md) is authoritative.
 - Validate both PowerShell and shell hook behavior when either changes.
 - A task is complete only when acceptance criteria, affected tests,
   documentation, and verifiable evidence are in place.
+- In the pull request description, map each acceptance criterion to the test
+  that covers it or to the manual check and its evidence. Say which criteria
+  are not met yet.
 - If validation cannot run, state what is missing and the residual risk.
 
 ## Architecture and decisions

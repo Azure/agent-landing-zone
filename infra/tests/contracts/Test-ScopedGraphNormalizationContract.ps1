@@ -62,6 +62,13 @@ try {
     }
 
     $mutations = @(
+        @{ Name = 'capability host length widened'; Change = { param($t) $t.parameters.aiFoundryAccountCapabilityHostName.maxLength = 256 } },
+        @{ Name = 'capability host guard bypassed'; Change = { param($t) $t.variables._capabilityHostNames = @{ account = ''; project = ''; valid = $true } } },
+        @{ Name = 'capability host override ignored'; Change = { param($t) $t.resources.aiFoundry.properties.parameters.aiFoundryConfiguration.value.accountCapabilityHostName = 'ignored' } },
+        @{ Name = 'Foundry generated parent changes'; Change = { param($t) $t.variables._foundryParentNames = @{ aiFoundryAccountName = 'other'; aiFoundryProjectName = 'other' } } },
+        @{ Name = 'jumpbox uses provenance pin'; Change = { param($t) $t.variables._jumpboxRelease = "[variables('_manifest').infra.source.tag]" } },
+        @{ Name = 'jumpbox installer follows main'; Change = { param($t) $t.variables._fileUris[0] = 'https://raw.githubusercontent.com/Azure/agent-landing-zone/main/scripts/infra/install.ps1' } },
+        @{ Name = 'jumpbox checkout uses different release'; Change = { param($t) $t.resources.cse.properties.parameters.commandToExecute.value = $t.resources.cse.properties.parameters.commandToExecute.value.Replace("variables('_jumpboxRelease')", "'v0.0.0'") } },
         @{ Name = 'metadata extra secret field'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.connectionString = 'prohibited' } },
         @{ Name = 'metadata disabled slot lost'; Change = { param($t) $null = $t.outputs.DEPLOYMENT_METADATA.value.resources.Remove('appConfig') } },
         @{ Name = 'metadata wrong provider'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.context.provider = 'terraform' } },
@@ -82,8 +89,8 @@ try {
         @{ Name = 'metadata old policy echo restored'; Change = { param($t) $t.outputs.OBSERVABILITY_MIXED_WORKSPACES_ALLOWED = @{ type = 'bool'; value = $true } } },
         @{ Name = 'MCP vector capability default enabled'; Change = { param($t) $t.parameters.enableCosmosVectorSearch.defaultValue = $true } },
         @{ Name = 'MCP existing capabilities discarded'; Change = { param($t) $t.resources.cosmosDBAccount.properties.parameters.capabilities.value = @('EnableServerless', 'EnableNoSQLVectorSearch') } },
-        @{ Name = 'MCP vector policy dropped'; Change = { param($t) $null = $t.resources.cosmosSqlDatabase.properties.template.resources.sqlContainers.properties.resource.Remove('vectorEmbeddingPolicy') } },
-        @{ Name = 'MCP vectors stored on an undeclared path'; Change = { param($t) $t.resources.cosmosSqlDatabase.properties.template.resources.sqlContainers.properties.resource.vectorEmbeddingPolicy = '/different' } },
+        @{ Name = 'MCP vector policy dropped'; Change = { param($t) $c = $t.resources.cosmosSqlDatabase.properties.template.resources.sqlContainers.properties; $c.resource = $c.resource.Replace("createObject('vectorEmbeddingPolicy', parameters('containers')[copyIndex()].vectorEmbeddingPolicy)", 'createObject()') } },
+        @{ Name = 'MCP vectors stored on an undeclared path'; Change = { param($t) $c = $t.resources.cosmosSqlDatabase.properties.template.resources.sqlContainers.properties; $c.resource = $c.resource.Replace("'vectorEmbeddingPolicy', parameters('containers')[copyIndex()].vectorEmbeddingPolicy", "'vectorEmbeddingPolicy', '/different'") } },
         @{ Name = 'native scheduler enabled by default'; Change = { param($t) $t.parameters.deployDurableTaskScheduler.defaultValue = $true } },
         @{ Name = 'native scheduler moved to Foundry'; Change = { param($t) $t.resources.durableTask.resourceGroup = "[variables('_foundryResourceGroupName')]" } },
         @{ Name = 'native scheduler isolation gate lost'; Change = { param($t) $t.resources.durableTask.properties.parameters.networkIsolation.value = $false } },
