@@ -1,7 +1,7 @@
 # general
 
 azure-identity==1.27.0
-azure-appconfiguration==1.10.0
+azure-appconfiguration==1.10.1
 
 # app container apps
 

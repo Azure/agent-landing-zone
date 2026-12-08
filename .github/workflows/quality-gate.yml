@@ -70,7 +70,7 @@ jobs:
         with:
           repository: Azure/agent-app-ui
           # Published reader matched to manifest.json and app-definition.json.
-          ref: b15b4875c6dc156794ae4813c657f7e8b4efd84b
+          ref: 10377daf777e8e74abb1cd8694c55d9bee628524
           path: .ci/inline-visual-ui
           sparse-checkout: src
           persist-credentials: false

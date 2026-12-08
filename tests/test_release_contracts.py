@@ -26,12 +26,12 @@ class IntegrationPinTests(unittest.TestCase):
             "agent-app-mcp", "agent-app-orchestrator", "agent-app-ingestion", "agent-app-ui",
         }, set(components))
         for name, ref_key, ref, commit in (
-            ("agent-app-mcp", "tag", "v2.0.6",
-             "d7bbc62aad10e15a0aa62d344a2ff7a7ccb295c4"),
-            ("agent-app-orchestrator", "tag", "v7.2.5",
-             "e9ac2ffd328301fe1aebe0a036a4e8c828ce6f51"),
-            ("agent-app-ingestion", "tag", "v3.1.10", "cb9fccabe9fa1ec2dfb0c40baa487864f45fd859"),
-            ("agent-app-ui", "tag", "v3.7.6", "b15b4875c6dc156794ae4813c657f7e8b4efd84b"),
+            ("agent-app-mcp", "tag", "v2.0.7",
+             "2219436035d1eedb02c730dc7fdb1b1eaeed613e"),
+            ("agent-app-orchestrator", "tag", "v7.3.0",
+             "fee2993e67af1dd390c5f19e062e77362f39d7c4"),
+            ("agent-app-ingestion", "tag", "v3.1.12", "0625c895d571ee4cdd8aece12cb016da60c4cacb"),
+            ("agent-app-ui", "tag", "v3.7.7", "10377daf777e8e74abb1cd8694c55d9bee628524"),
         ):
             self.assertNotIn("tag" if ref_key == "branch" else "branch", components[name])
             self.assertEqual((ref, commit), (components[name][ref_key], components[name]["commit"]))
