@@ -10,7 +10,8 @@
   `always`); the central documentation describes supported values and behavior.
 - Update the platform App Configuration client to 1.10.1, improving Entra ID
   audience inference for additional endpoint formats. Refresh setup-azd to
-  2.4.1 and the shared GitHub Actions setup to 1.4.2.
+  2.4.1, the shared GitHub Actions setup to 1.4.2, and the issue-triage workflow
+  dependency lock.
 
 ### Fixed
 
