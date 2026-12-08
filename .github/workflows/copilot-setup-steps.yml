@@ -26,7 +26,7 @@ jobs:
           submodules: recursive
 
       - name: Install Azure Developer CLI
-        uses: Azure/setup-azd@7f9897a2e5b3a0a39b953c4718657f46d0ebc3b6
+        uses: Azure/setup-azd@0e31d93e73a8b4365faab4bcec2fc615936bf33c
         with:
           version: 1.28.1
 
