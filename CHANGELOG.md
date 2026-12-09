@@ -1,12 +1,24 @@
 # Changelog
 
-## [Unreleased]
+## [v7.5.30] - 2026-12-09
 
 ### Changed
 
+- **Regional validation fallback.** When the exact managed environment capacity
+  error occurs, validate both providers together in the next approved region.
+  Promotion requires both to pass in the same region.
 - **Copilot issue references.** Include verified issue references in agent-created
   pull request descriptions when issues are associated with the work, without
   requiring issues or adding blocking checks for contributors.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
 
 ## [v7.5.29] - 2026-12-08
 
