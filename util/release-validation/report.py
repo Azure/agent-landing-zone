@@ -213,7 +213,7 @@ def main() -> int:
                         or not re.fullmatch(url_pattern, compare_run)):
         raise ValueError("Invalid comparison inputs")
     results = [
-        classify_provider(Path("artifacts") / f"release-validation-{tag}-{provider}-{os.environ['GITHUB_RUN_ID']}",
+        classify_provider(Path("artifacts") / f"release-validation-{tag}-{provider}-{os.environ['GITHUB_RUN_ID']}-{os.environ['AZ_LOCATION']}",
                           provider, tag)
         for provider in providers
     ]

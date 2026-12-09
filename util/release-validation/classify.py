@@ -30,7 +30,7 @@ from evidence import PRIVATE_ENV
 LOGGER = logging.getLogger(__name__)
 
 AZURE_CODES = re.compile(
-    r"SkuNotAvailable|\w*QuotaExceeded|InsufficientQuota|exceed\w* (the )?(\w+ )?quota"
+    r"ManagedEnvironmentCapacityHeavyUsageError|SkuNotAvailable|\w*QuotaExceeded|InsufficientQuota|exceed\w* (the )?(\w+ )?quota"
     r"|\w*AllocationFailed|OverconstrainedAllocationRequest|CapacityNotAvailable"
     r"|insufficient capacity|out of capacity|ServiceUnavailable|InternalServerError"
     r"|ManagedEnvironmentOperationFailed|TooManyRequests|RequestTimeout|GatewayTimeout"

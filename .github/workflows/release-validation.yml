@@ -158,154 +158,111 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   validate:
-    name: Validate ${{ needs.prepare.outputs.tag }} (${{ matrix.provider }})
+    name: Validate initial region
     needs: prepare
-    runs-on: ubuntu-latest
-    environment: release-validation
-    timeout-minutes: 360
-    strategy:
-      # One provider at a time: both spokes would create the same privatelink
-      # DNS zone names in the hub, and Terraform runs with -lock=false.
-      max-parallel: 1
-      fail-fast: false
-      matrix:
-        provider: ${{ fromJSON(needs.prepare.outputs.providers) }}
     permissions:
       contents: read
-      id-token: write # Azure OIDC
-    env:
-      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-      PROVIDER: ${{ matrix.provider }}
-      AZ_LOCATION: ${{ inputs.location || 'swedencentral' }}
-      HOSTED_SCOPE: ${{ inputs.hosted_agent_resource_scope || 'https://ai.azure.com/.default' }}
-      KEEP_ENVIRONMENT: ${{ inputs.keep_environment && 'true' || 'false' }}
-      RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.provider }}
-      HUB_RG: ${{ vars.RELVAL_HUB_RESOURCE_GROUP }}
-      HUB_VM: ${{ vars.RELVAL_HUB_VM_NAME }}
-      STORAGE_ACCOUNT: ${{ vars.RELVAL_STORAGE_ACCOUNT }}
-      GH_TOKEN: ${{ github.token }}
+      id-token: write
+    uses: ./.github/workflows/release-validation-region.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      providers: ${{ needs.prepare.outputs.providers }}
+      location: ${{ inputs.location || 'swedencentral' }}
+      region_key: '1'
+      hosted_scope: ${{ inputs.hosted_agent_resource_scope || 'https://ai.azure.com/.default' }}
+      keep_environment: ${{ inputs.keep_environment && 'true' || 'false' }}
+      allow_fallback: ${{ (inputs.location == '' || inputs.location == 'swedencentral') && inputs.compare_for == '' && 'true' || 'false' }}
+
+  validate-west:
+    name: Validate westus3 after capacity failure
+    needs: [prepare, validate]
+    if: >-
+      needs.validate.result == 'success' && needs.validate.outputs.next == 'westus3'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/release-validation-region.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      providers: ${{ needs.prepare.outputs.providers }}
+      location: westus3
+      region_key: '2'
+      hosted_scope: ${{ inputs.hosted_agent_resource_scope || 'https://ai.azure.com/.default' }}
+      keep_environment: ${{ inputs.keep_environment && 'true' || 'false' }}
+      allow_fallback: ${{ 'true' }}
+
+  validate-east:
+    name: Validate eastus after capacity failure
+    needs: [prepare, validate-west]
+    if: needs.validate-west.result == 'success' && needs.validate-west.outputs.next == 'eastus'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/release-validation-region.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+      providers: ${{ needs.prepare.outputs.providers }}
+      location: eastus
+      region_key: '3'
+      hosted_scope: ${{ inputs.hosted_agent_resource_scope || 'https://ai.azure.com/.default' }}
+      keep_environment: ${{ inputs.keep_environment && 'true' || 'false' }}
+      allow_fallback: ${{ 'true' }}
+
+  gate:
+    name: Check paired regional evidence
+    needs: [prepare, validate, validate-west, validate-east]
+    if: always() && !cancelled() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      region: ${{ steps.result.outputs.region }}
+      result: ${{ steps.result.outputs.result }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: util/release-validation
-          persist-credentials: false
-
-      - name: Check inputs
+      - name: Select final region
+        id: result
         env:
-          VARS_JSON: ${{ toJSON(vars) }}
+          INITIAL_REGION: ${{ inputs.location || 'swedencentral' }}
+          INITIAL_JOB: ${{ needs.validate.result }}
+          INITIAL_RESULT: ${{ needs.validate.outputs.result }}
+          WEST_JOB: ${{ needs.validate-west.result }}
+          WEST_RESULT: ${{ needs.validate-west.outputs.result }}
+          EAST_JOB: ${{ needs.validate-east.result }}
+          EAST_RESULT: ${{ needs.validate-east.outputs.result }}
+          PROVIDERS: ${{ needs.prepare.outputs.providers }}
+          COMPARE_FOR: ${{ inputs.compare_for }}
         run: |
           set -euo pipefail
-          [[ "$RUN_KEY" =~ ^[0-9A-Za-z-]{1,40}$ ]] || { echo "::error::Invalid run key $RUN_KEY"; exit 1; }
-          [[ "$AZ_LOCATION" =~ ^[a-z0-9]+$ ]] || { echo "::error::location must be an Azure region name"; exit 1; }
-          [[ "$HOSTED_SCOPE" =~ ^[A-Za-z0-9:/._-]+/\.default$ ]] || { echo "::error::scope must end with /.default"; exit 1; }
-          for name in RELVAL_AZURE_CLIENT_ID RELVAL_AZURE_TENANT_ID RELVAL_AZURE_SUBSCRIPTION_ID \
-            RELVAL_HUB_RESOURCE_GROUP RELVAL_HUB_VM_NAME RELVAL_HUB_VNET_ID RELVAL_EXECUTOR_CLIENT_ID RELVAL_STORAGE_ACCOUNT; do
-            [ -n "$(jq -r --arg n "$name" '.[$n] // empty' <<< "$VARS_JSON")" ] || { echo "::error::Missing environment variable $name. Run util/release-validation/bootstrap-hub.sh."; exit 1; }
-          done
-          echo "::add-mask::${{ vars.RELVAL_AZURE_SUBSCRIPTION_ID }}"
-          echo "::add-mask::${{ vars.RELVAL_AZURE_TENANT_ID }}"
-
-      - name: Azure login (OIDC)
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.RELVAL_AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.RELVAL_AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.RELVAL_AZURE_SUBSCRIPTION_ID }}
-
-      - name: Start executor VM
-        run: |
-          set -euo pipefail
-          # The previous provider's VM may still be finishing its own deallocation.
-          for attempt in 1 2 3 4 5 6; do
-            az vm start -g "$HUB_RG" -n "$HUB_VM" --only-show-errors && break
-            [ "$attempt" -lt 6 ] || exit 1
-            sleep 60
-          done
-          az vm run-command invoke -g "$HUB_RG" -n "$HUB_VM" --command-id RunShellScript \
-            --scripts @util/release-validation/install-tools.sh --query 'value[0].message' -o tsv --only-show-errors
-
-      - name: Launch validation on the executor
-        env:
-          SUBSCRIPTION_ID: ${{ vars.RELVAL_AZURE_SUBSCRIPTION_ID }}
-          TENANT_ID: ${{ vars.RELVAL_AZURE_TENANT_ID }}
-          EXECUTOR_CLIENT_ID: ${{ vars.RELVAL_EXECUTOR_CLIENT_ID }}
-          HUB_VNET_ID: ${{ vars.RELVAL_HUB_VNET_ID }}
-        run: |
-          set -euo pipefail
-          bash util/release-validation/launch.sh > launcher.sh
-          az vm run-command invoke -g "$HUB_RG" -n "$HUB_VM" --command-id RunShellScript \
-            --scripts @launcher.sh --query 'value[0].message' -o tsv --only-show-errors | tee launch.out
-          grep -q "launched relval-$RUN_KEY" launch.out
-
-      - name: Follow validation
-        timeout-minutes: 340
-        run: bash util/release-validation/vm-evidence.sh follow evidence
-
-      - name: Collect evidence
-        if: always()
-        run: |
-          set -uo pipefail
-          bash util/release-validation/vm-evidence.sh collect evidence || echo "::warning::Evidence could not be collected from the executor."
-          python3 util/release-validation/evidence.py report \
-            --evidence-dir evidence --release "$RELEASE_TAG" \
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --redact "${{ vars.RELVAL_AZURE_SUBSCRIPTION_ID }}" --redact "${{ vars.RELVAL_AZURE_TENANT_ID }}" \
-            --redact "${{ vars.RELVAL_EXECUTOR_CLIENT_ID }}" \
-            --summary "$GITHUB_STEP_SUMMARY"
-
-      - name: Collect Azure Service Health for a failed validation
-        if: always()
-        run: |
-          set -euo pipefail
-          if [ "$(jq -r '.result // empty' evidence/status.json 2>/dev/null || true)" = "passed" ]; then
-            exit 0
+          region="$INITIAL_REGION"
+          result="$INITIAL_RESULT"
+          job="$INITIAL_JOB"
+          if [ "$WEST_JOB" != skipped ]; then
+            region=westus3; result="$WEST_RESULT"; job="$WEST_JOB"
           fi
-          if [ ! -s evidence/service-health-events.json ]; then
-            echo "::warning::Service Health evidence unavailable from the executor. No outage is inferred."
-            exit 0
+          if [ "$EAST_JOB" != skipped ]; then
+            region=eastus; result="$EAST_RESULT"; job="$EAST_JOB"
           fi
-          python3 util/release-validation/classify.py service-health \
-            --events evidence/service-health-events.json --evidence-dir evidence --location "$AZ_LOCATION"
-
-      - name: Upload evidence artifact
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-validation-${{ needs.prepare.outputs.tag }}-${{ matrix.provider }}-${{ github.run_id }}
-          path: evidence/
-          if-no-files-found: warn
-          retention-days: 90
-
-      - name: Stop executor VM
-        if: always()
-        run: |
-          state="$(jq -r '.state // empty' evidence/status.json 2>/dev/null)"
-          if [ "$state" = "completed" ] || [ ! -s evidence/status.json ]; then
-            # Synchronous, so the next provider's start does not race it.
-            az vm deallocate -g "$HUB_RG" -n "$HUB_VM" --only-show-errors
-          else
-            echo "::warning::Validation still running on the executor; it tears down and deallocates itself."
+          if [ "$job" != success ] || [ -z "$result" ]; then result=failed; fi
+          echo "region=$region" >> "$GITHUB_OUTPUT"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          echo "Final region: $region, result: $result" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$region" = eastus ] && [ "$result" = capacity ]; then
+            echo "::error::Regional capacity exhausted: swedencentral, westus3 and eastus reported ManagedEnvironmentCapacityHeavyUsageError."
           fi
-
-      - name: Check result
-        run: |
-          result="$(jq -r '.result // empty' evidence/status.json 2>/dev/null)"
-          provider="$(jq -r '.provider // empty' evidence/status.json 2>/dev/null)"
-          echo "Validation result ($provider): ${result:-unknown}"
-          [ "$result" = "passed" ] && [ "$provider" = "$PROVIDER" ]
+          [ "$result" = passed ] || exit 1
 
   promote:
     name: Promote ${{ needs.prepare.outputs.tag }} to Latest
-    needs: [prepare, validate]
+    needs: [prepare, gate]
     if: >-
       needs.prepare.outputs.promote == 'true' &&
       needs.prepare.outputs.providers == '["bicep","terraform"]' &&
-      needs.validate.result == 'success'
+      needs.gate.result == 'success' &&
+      needs.gate.outputs.result == 'passed'
     runs-on: ubuntu-latest
     permissions:
       contents: write # release assets, notes, Latest flag and latest branch
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      REGION: ${{ needs.gate.outputs.region }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -317,7 +274,7 @@ jobs:
       - name: Download evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-validation-${{ needs.prepare.outputs.tag }}-*-${{ github.run_id }}
+          pattern: release-validation-${{ needs.prepare.outputs.tag }}-*-${{ github.run_id }}-${{ needs.gate.outputs.region }}
           path: artifacts
 
       - name: Attach evidence and amend release notes
@@ -326,9 +283,10 @@ jobs:
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > notes.md
           before="$(grep -c '^## ' notes.md || true)"
           for provider in bicep terraform; do
-            dir="artifacts/release-validation-$RELEASE_TAG-$provider-$GITHUB_RUN_ID"
+            dir="artifacts/release-validation-$RELEASE_TAG-$provider-$GITHUB_RUN_ID-$REGION"
             [ "$(jq -r '.result' "$dir/status.json")" = "passed" ] || { echo "::error::$provider did not pass"; exit 1; }
             [ "$(jq -r '.provider' "$dir/status.json")" = "$provider" ] || { echo "::error::$dir is not $provider evidence"; exit 1; }
+            [ "$(jq -r '.location' "$dir/status.json")" = "$REGION" ] || { echo "::error::$dir has a different region"; exit 1; }
             asset="validation-$RELEASE_TAG-$provider-$GITHUB_RUN_ID.md"
             cp "$dir/report.md" "$asset"
             gh release upload "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
@@ -372,15 +330,17 @@ jobs:
 
   record-revalidation:
     name: Record revalidation of ${{ needs.prepare.outputs.tag }} in release notes
-    needs: [prepare, validate]
+    needs: [prepare, gate]
     if: >-
       needs.prepare.outputs.revalidation == 'true' &&
-      needs.validate.result == 'success'
+      needs.gate.result == 'success' &&
+      needs.gate.outputs.result == 'passed'
     runs-on: ubuntu-latest
     permissions:
       contents: write # release notes
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      REGION: ${{ needs.gate.outputs.region }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -392,7 +352,7 @@ jobs:
       - name: Download evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-validation-${{ needs.prepare.outputs.tag }}-*-${{ github.run_id }}
+          pattern: release-validation-${{ needs.prepare.outputs.tag }}-*-${{ github.run_id }}-${{ needs.gate.outputs.region }}
           path: artifacts
 
       - name: Append revalidation history
@@ -402,7 +362,7 @@ jobs:
           before="$(grep -c '^## ' notes.md || true)"
           args=()
           for provider in bicep terraform; do
-            args+=(--status "artifacts/release-validation-$RELEASE_TAG-$provider-$GITHUB_RUN_ID/status.json")
+            args+=(--status "artifacts/release-validation-$RELEASE_TAG-$provider-$GITHUB_RUN_ID-$REGION/status.json")
           done
           python3 util/release-validation/evidence.py amend-history --notes notes.md --run-url "$RUN_URL" "${args[@]}"
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
@@ -415,7 +375,7 @@ jobs:
 
   report-failure:
     name: Classify failures and report confirmed regressions
-    needs: [prepare, validate]
+    needs: [prepare, gate]
     if: always() && !cancelled() && needs.prepare.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -428,9 +388,9 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       LATEST_TAG: ${{ needs.prepare.outputs.latest }}
       PROVIDERS: ${{ needs.prepare.outputs.providers }}
-      AZ_LOCATION: ${{ inputs.location || 'swedencentral' }}
+      AZ_LOCATION: ${{ needs.gate.outputs.region || inputs.location || 'swedencentral' }}
       HOSTED_SCOPE: ${{ inputs.hosted_agent_resource_scope || 'https://ai.azure.com/.default' }}
-      VALIDATE_RESULT: ${{ needs.validate.result }}
+      VALIDATE_RESULT: ${{ needs.gate.result }}
       COMPARE_FOR: ${{ inputs.compare_for }}
       COMPARE_RUN: ${{ inputs.compare_run }}
     steps:
@@ -442,7 +402,7 @@ jobs:
       - name: Download evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-validation-${{ needs.prepare.outputs.tag }}-*-${{ github.run_id }}
+          pattern: release-validation-${{ needs.prepare.outputs.tag }}-*-${{ github.run_id }}-${{ needs.gate.outputs.region || inputs.location || 'swedencentral' }}
           path: artifacts
 
       - name: Classify and report
