@@ -1,5 +1,55 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Copilot issue references.** Include verified issue references in agent-created
+  pull request descriptions when issues are associated with the work, without
+  requiring issues or adding blocking checks for contributors.
+
+## [v7.5.29] - 2026-12-08
+
+### Changed
+
+- Pin the validated UI `v3.7.7`, Orchestrator `v7.3.0`, Ingestion `v3.1.12`
+  and MCP `v2.0.7` releases. Classic Search now supports `SEARCH_QUERY_TYPE`
+  (default `vector_semantic_hybrid`) and `SEARCH_RETRIEVAL_MODE` (default
+  `always`); the central documentation describes supported values and behavior.
+- Update the platform App Configuration client to 1.10.1, improving Entra ID
+  audience inference for additional endpoint formats. Refresh setup-azd to
+  2.4.1, the shared GitHub Actions setup to 1.4.2, and the issue-triage workflow
+  dependency lock.
+
+### Fixed
+
+- Native chat now reaches the Container Apps Durable worker, shows English text
+  and numbered Search citations, and links only supported authorized document
+  paths. Reasoning-model turns no longer send an unsupported temperature.
+- Classic Search sends a serializable tool with a valid query type and is
+  required when it is the only tool. Cited answers can be persisted by the
+  Durable worker, and Container Apps startup avoids hosted-only dependencies.
+- Ingestion resolves Key Vault references only when a setting is read and
+  omits sensitive configuration identifiers and exception details from
+  resolution warnings.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- No Bicep or Terraform resource changes. The component pins and application
+  definition now select the validated component releases. The Search settings
+  are optional and documented in the central AI Landing Zones documentation.
+  Roll back through the normal release process to `v7.5.28` and its component
+  pins if required.
+
 ## [v7.5.28] - 2026-12-04
 
 ### Changed
