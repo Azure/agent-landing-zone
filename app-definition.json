@@ -8,7 +8,7 @@
       "name": "mcp",
       "kind": "containerapp",
       "path": "mcp",
-      "source": { "commit": "d7bbc62aad10e15a0aa62d344a2ff7a7ccb295c4" },
+      "source": { "commit": "2219436035d1eedb02c730dc7fdb1b1eaeed613e" },
       "profiles": [],
       "egress": [
         {
@@ -24,7 +24,7 @@
       "name": "ui",
       "kind": "containerapp",
       "path": "ui",
-      "source": { "commit": "b15b4875c6dc156794ae4813c657f7e8b4efd84b" },
+      "source": { "commit": "10377daf777e8e74abb1cd8694c55d9bee628524" },
       "profiles": ["blob-delegator", "retrieval-reader"],
       "egress": [],
       "ingress": "external"
@@ -33,7 +33,7 @@
       "name": "orchestrator",
       "kind": "containerapp",
       "path": "orchestrator",
-      "source": { "commit": "e9ac2ffd328301fe1aebe0a036a4e8c828ce6f51" },
+      "source": { "commit": "fee2993e67af1dd390c5f19e062e77362f39d7c4" },
       "profiles": ["model-user", "retrieval-reader"],
       "egress": [
         {
@@ -49,7 +49,7 @@
       "name": "ingestion",
       "kind": "containerapp",
       "path": "ingestion",
-      "source": { "commit": "cb9fccabe9fa1ec2dfb0c40baa487864f45fd859" },
+      "source": { "commit": "0625c895d571ee4cdd8aece12cb016da60c4cacb" },
       "profiles": ["model-user", "conversation-store", "ingestion-writer"],
       "egress": [
         {
