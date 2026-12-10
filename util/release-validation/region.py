@@ -20,16 +20,35 @@ CAPACITY_CODE = re.compile(
 )
 CODE_FIELD = re.compile(r'(?i)\bcode["\']?\s*[:=]\s*["\']?([A-Za-z][A-Za-z0-9_]*)')
 AZURE_WRAPPERS = {CAPACITY, "DeploymentFailed", "ResourceDeploymentFailure"}
-REGIONS = ("swedencentral", "westus3", "eastus")
+FOUNDRY_WRAPPERS = {"OperationError", "ResourceProviderExtensionError", "BadRequest"}
+FOUNDRY_CAPACITY_FAILURE = re.compile(
+    r"ExtendedErrorInfo::\s*Kind:\s*AmlRp,\s*Code:\s*BadRequest,\s*Message:\s*"
+    r"Capability host creation failed with agent messages:\s*"
+    r".{0,5000}?\\?\"Messages\\?\"\s*:\s*\[\s*\\?\""
+    r"Creating a new managed environment is unavailable at this time due to high demand in the current region\.",
+    re.IGNORECASE | re.DOTALL,
+)
+REGIONS = ("westus3", "swedencentral", "eastus")
 
 
-def next_region(result: str, current: str, providers: list[str], allow_fallback: bool) -> str:
+def parse_region_order(value: str | None) -> tuple[str, ...]:
+    """Validate a configured permutation of every supported fallback region."""
+    regions = tuple(part.strip().lower() for part in (value or "").split(",") if part.strip())
+    if len(regions) != len(REGIONS) or set(regions) != set(REGIONS):
+        raise ValueError("Region order must list westus3, swedencentral and eastus exactly once.")
+    return regions
+
+
+def next_region(
+    result: str, current: str, providers: list[str], allow_fallback: bool,
+    order: tuple[str, ...] = REGIONS,
+) -> str:
     if result != "capacity" or not allow_fallback or providers != ["bicep", "terraform"]:
         return ""
-    if current not in REGIONS:
+    if current not in order:
         return ""
-    index = REGIONS.index(current)
-    return REGIONS[index + 1] if index + 1 < len(REGIONS) else "exhausted"
+    index = order.index(current)
+    return order[index + 1] if index + 1 < len(order) else "exhausted"
 
 
 def region_result(root: Path, tag: str, providers: list[str], region: str, run_id: str) -> str:
@@ -62,9 +81,11 @@ def region_result(root: Path, tag: str, providers: list[str], region: str, run_i
         )
         output = ANSI.sub("", output)
         codes = set(CODE_FIELD.findall(output))
+        foundry_capacity = FOUNDRY_CAPACITY_FAILURE.search(output) is not None
+        allowed_codes = AZURE_WRAPPERS | (FOUNDRY_WRAPPERS if foundry_capacity else set())
         if (result["category"] != "environment"
                 or result.get("azure_codes") != [CAPACITY]
-                or not CAPACITY_CODE.search(output) or codes - AZURE_WRAPPERS):
+                or not CAPACITY_CODE.search(output) or codes - allowed_codes):
             return "failed"
         outcomes.append("capacity")
     return "capacity" if "capacity" in outcomes else "passed"
@@ -73,19 +94,28 @@ def region_result(root: Path, tag: str, providers: list[str], region: str, run_i
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--artifacts", type=Path, required=True)
-    parser.add_argument("--tag", required=True)
-    parser.add_argument("--providers", required=True, help="JSON array of providers")
-    parser.add_argument("--region", required=True)
-    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--tag")
+    parser.add_argument("--providers", help="JSON array of providers")
+    parser.add_argument("--region")
+    parser.add_argument("--run-id")
+    parser.add_argument("--region-order", default=",".join(REGIONS))
+    parser.add_argument("--parse-order", metavar="ORDER", help="Validate and emit a configured region order as JSON")
     parser.add_argument("--next-for", choices=("passed", "capacity", "failed"))
     parser.add_argument("--allow-fallback", choices=("true", "false"), default="false")
     args = parser.parse_args()
+    if args.parse_order is not None:
+        print(json.dumps(parse_region_order(args.parse_order)))
+        return 0
+    missing = [name for name in ("artifacts", "tag", "providers", "region", "run_id") if getattr(args, name) is None]
+    if missing:
+        parser.error("the following arguments are required: " + ", ".join(f"--{name.replace('_', '-')}" for name in missing))
+    order = parse_region_order(args.region_order)
     providers = json.loads(args.providers)
     if not providers or any(provider not in ("bicep", "terraform") for provider in providers):
         raise ValueError("Invalid providers")
     if args.next_for:
-        print(next_region(args.next_for, args.region, providers, args.allow_fallback == "true"))
+        print(next_region(args.next_for, args.region, providers, args.allow_fallback == "true", order))
         return 0
     result = region_result(args.artifacts, args.tag, providers, args.region, args.run_id)
     LOGGER.info("Region %s: %s", args.region, result)

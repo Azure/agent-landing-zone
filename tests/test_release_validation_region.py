@@ -18,6 +18,7 @@ TAG = "v1.2.3"
 RUN = "123"
 PROVIDERS = ["bicep", "terraform"]
 CAPACITY = "ManagedEnvironmentCapacityHeavyUsageError"
+FOUNDRY_CAPACITY_FIXTURE = ROOT / "tests" / "fixtures" / "release-validation-foundry-capacity.txt"
 
 
 def write_evidence(root, provider, location="swedencentral", output=None, status_changes=None):
@@ -56,6 +57,13 @@ def test_exact_azure_capacity_code_triggers_fallback(tmp_path, output):
     assert result(tmp_path) == "capacity"
 
 
+def test_foundry_wrapped_capacity_from_release_run_triggers_fallback(tmp_path):
+    output = FOUNDRY_CAPACITY_FIXTURE.read_text(encoding="utf-8")
+    write_evidence(tmp_path, "terraform", output=output)
+    write_evidence(tmp_path, "bicep")
+    assert result(tmp_path) == "capacity"
+
+
 @pytest.mark.parametrize("output", [
     "ERROR: SkuNotAvailable",
     "ERROR: QuotaExceeded",
@@ -66,6 +74,13 @@ def test_exact_azure_capacity_code_triggers_fallback(tmp_path, output):
     f'{{"code": "{CAPACITY}"}}\nERROR: SkuNotAvailable',
     f'{{"code": "{CAPACITY}"}}\n{{"code": "SomeOtherProductError"}}',
     f"ERROR: text merely mentions {CAPACITY} without an error code",
+    (
+        f'{{"code": "{CAPACITY}"}}\n'
+        '{"code":"OperationError","details":[{"code":"ResourceProviderExtensionError",'
+        '"message":"ExtendedErrorInfo:: Kind: AmlRp, Code: BadRequest, Message: '
+        f'Foundry operation failed; Messages: ["Creating a new managed environment is unavailable at this time '
+        'due to high demand in the current region."]"}]}'
+    ),
 ])
 def test_other_failures_and_non_code_mentions_do_not_trigger_fallback(tmp_path, output):
     write_evidence(tmp_path, "bicep", output=output)
@@ -136,14 +151,30 @@ def test_each_region_requires_a_fresh_pair(tmp_path):
 
 
 def test_fallback_order_and_exhaustion():
-    current = "swedencentral"
+    current = region.REGIONS[0]
     visited = [current]
     while True:
         current = region.next_region("capacity", current, PROVIDERS, True)
         if current == "exhausted":
             break
         visited.append(current)
-    assert visited == ["swedencentral", "westus3", "eastus"]
+    assert visited == ["westus3", "swedencentral", "eastus"]
+
+
+def test_configured_region_order_is_validated_and_used():
+    order = region.parse_region_order(" eastus, westus3, swedencentral ")
+    assert order == ("eastus", "westus3", "swedencentral")
+    assert region.next_region("capacity", "eastus", PROVIDERS, True, order) == "westus3"
+    assert region.next_region("capacity", "swedencentral", PROVIDERS, True, order) == "exhausted"
+
+
+@pytest.mark.parametrize("value", [
+    "westus3,swedencentral", "westus3,westus3,eastus",
+    "westus3,swedencentral,antarctica",
+])
+def test_invalid_region_orders_are_rejected(value):
+    with pytest.raises(ValueError, match="exactly once"):
+        region.parse_region_order(value)
 
 
 @pytest.mark.parametrize("outcome", ["passed", "failed"])

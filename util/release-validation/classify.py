@@ -189,7 +189,11 @@ def _codes(pattern: re.Pattern, text: str) -> list[str]:
 def classify_provider(evidence: Path, provider: str | None = None, release: str | None = None) -> dict:
     status_path = evidence / "status.json"
     status = json.loads(status_path.read_text(encoding="utf-8")) if status_path.is_file() else {}
-    result = {"provider": provider or status.get("provider") or evidence.name, "step": status.get("step")}
+    result = {
+        "provider": provider or status.get("provider") or evidence.name,
+        "step": status.get("step"),
+        "location": status.get("location"),
+    }
     if status and ((provider and status.get("provider") != provider) or (release and status.get("release") != release)):
         return {**result, "category": "ambiguous", "reasons": ["Evidence does not match the requested release/provider."]}
     result["recovered"] = recovered_steps(status)
@@ -244,6 +248,28 @@ def overall(results: list[dict]) -> str:
     return "passed"
 
 
+def summary_lines(results: list[dict], run_url: str) -> list[str]:
+    """Concise first-screen outcome, without raw command output or secret-bearing values."""
+    lines = ["## Validation outcome", ""]
+    for result in results:
+        provider = str(result.get("provider") or "unknown").capitalize()
+        location = result.get("location")
+        where = f" in `{location}`" if location else ""
+        if result["category"] == "passed":
+            lines.append(f"- **{provider} passed**{where}.")
+            continue
+        step = result.get("step")
+        failed_at = f" at `{step}`" if step else ""
+        exit_code = result.get("exit")
+        exit_text = f" (exit {exit_code})" if exit_code is not None else ""
+        reason = " ".join(result.get("reasons") or ["No sanitized failure details were available."])
+        lines.append(f"- **{provider} failed**{where}{failed_at}{exit_text}: {reason}")
+    if run_url:
+        lines.extend(["", f"Details and artifacts: [workflow run]({run_url})."])
+    lines.append("")
+    return lines
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -255,6 +281,8 @@ def main() -> int:
     classify = sub.add_parser("classify")
     classify.add_argument("--evidence-dir", type=Path, action="append", required=True)
     classify.add_argument("--output", type=Path, required=True)
+    classify.add_argument("--summary", type=Path)
+    classify.add_argument("--run-url", default="")
     args = parser.parse_args()
 
     if args.command == "service-health":
@@ -273,6 +301,9 @@ def main() -> int:
     LOGGER.info("Classification: %s", report["category"])
     for result in results:
         LOGGER.info("- %s: %s. %s", result["provider"], result["category"], " ".join(result["reasons"]))
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as handle:
+            handle.write("\n".join(summary_lines(results, args.run_url)) + "\n")
     return 0
 
 

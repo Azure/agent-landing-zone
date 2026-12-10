@@ -28,36 +28,45 @@ change the file only through a reviewed pull request.
 1. The workflow runs daily (see below) or manually (`workflow_dispatch`) with:
    - `release_tag`: the tag to validate. Empty means the Latest release.
    - `providers`: `both` (default), `bicep` or `terraform`.
-   - `location`, `hosted_agent_resource_scope` and `keep_environment`.
+   - Optional `location`, `hosted_agent_resource_scope` and `keep_environment`.
    - `promote` (default `true`): promote the release when both providers pass.
-2. The regional workflow runs once per provider, one after the other
+2. `RELEASE_VALIDATION_REGION_ORDER` is an optional GitHub Actions repository
+   variable. It must list each supported region exactly once as a comma-separated
+   value. When unset, the order is `westus3,swedencentral,eastus`. An invalid
+   order fails before Azure resources are created. Setting the manual `location`
+   input overrides this order and disables fallback for that run.
+3. The regional workflow runs once per provider, one after the other
    (`max-parallel: 1`). Two spokes would create the same privatelink DNS zone
    names in the hub, and Terraform runs with `-lock=false` under `azd`.
-   With both providers and the default `swedencentral` location, it retries
-   both providers in `westus3` and then `eastus` only when the failed
-   provider evidence reports the exact Azure error code
-   `ManagedEnvironmentCapacityHeavyUsageError`. Other failures stop regional
-   fallback. It stops at the first region where both providers pass, or
-   reports exhausted regional capacity after all three. Single-provider runs,
-   baseline comparisons and custom locations do not use regional fallback.
-3. Each job signs in with OIDC (no stored secret), starts the executor VM in the
+   With both providers, it retries in the configured order only when the failed
+   evidence proves `ManagedEnvironmentCapacityHeavyUsageError`. This includes
+   the known Foundry capability-host wrapper only when its nested error contains
+   the exact Container Apps high-demand message. Other Azure wrapper codes and
+   unrelated `BadRequest` errors do not enable fallback. It stops at the first
+   region where both providers pass, or reports exhausted regional capacity.
+   Single-provider runs, baseline comparisons and a manual `location` override
+   do not use regional fallback.
+4. Each job signs in with OIDC (no stored secret), starts the executor VM in the
    validation hub and launches `run-validation.sh` on it with `launch.sh`
    through Azure Run Command. The VM has no public IP.
-4. The VM clones the tag, creates a fresh spoke, peers it with the hub, selects
+5. The VM clones the tag, creates a fresh spoke, peers it with the hub, selects
    the provider in `azure.yaml` (Terraform also gets a remote state backend),
    applies `scenario.env`, runs the documented operator commands
    (`azd provision`, `azd deploy`, smoke test), records the sanitized
    transcript, commands and step results, and always tears the spoke down
    unless `keep_environment` is set. The result depends on the deployment and
    smoke test only. Teardown is best effort and reported separately.
-5. `vm-evidence.sh follow` pages the live transcript tail and
+6. `vm-evidence.sh follow` pages the live transcript tail and
    `vm-evidence.sh collect` downloads the evidence, both through Run Command.
-   `evidence.py report` builds the report, uploaded as the
+   The job summary starts with a concise per-provider result, failed step and
+   sanitized cause, followed by the detailed report. The classification job
+   also handles the direct-root layout used when GitHub downloads one matching
+   artifact. The report is uploaded as the
    `release-validation-<tag>-<provider>-<run id>-<region>` artifact. The job
    deallocates the VM and waits, so the next provider can start it. Evidence
    from every attempted region remains available, but promotion and reporting
    use only the final region.
-6. The `promote` job runs only when `promote` is set, both providers were
+7. The `promote` job runs only when `promote` is set, both providers were
    requested and both passed in the same region. It uploads `validation-<tag>-<provider>-<run id>.md`
    as release assets, adds one marked evidence line per provider under
    `## Validation` in the release notes (`evidence.py amend-notes`) and runs
@@ -102,6 +111,11 @@ lines with a second secret redaction, a short cause signature (provider, step
 and the first error line without volatile values), steps recovered by a retry
 and read-only diagnostics captured before teardown (`diagnostic` steps, such as
 recent ACR runs). Diagnostic steps never become the failed step.
+
+Terraform `init` failures are summarized by a safe category such as backend
+authorization, connectivity, missing state, provider registry or lock-file
+failure. Raw Terraform output is withheld because it can contain backend
+identifiers or credentials.
 
 `azd deploy` is retried once only when its output matches a known transient
 signature (for example `InternalServerError`, `ServiceUnavailable`,
