@@ -19,6 +19,9 @@ on:
       location:
         required: true
         type: string
+      region_order:
+        required: true
+        type: string
       region_key:
         required: true
         type: string
@@ -124,9 +127,19 @@ jobs:
         run: |
           set -uo pipefail
           bash util/release-validation/vm-evidence.sh collect evidence || echo "::warning::Evidence could not be collected from the executor."
+
+      - name: Summarize validation result and build report
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 util/release-validation/classify.py classify \
+            --evidence-dir evidence --output evidence/classification.json \
+            --summary "$GITHUB_STEP_SUMMARY" --run-url "$RUN_URL"
           python3 util/release-validation/evidence.py report \
             --evidence-dir evidence --release "$RELEASE_TAG" \
-            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --run-url "$RUN_URL" \
             --redact "${{ vars.RELVAL_AZURE_SUBSCRIPTION_ID }}" --redact "${{ vars.RELVAL_AZURE_TENANT_ID }}" \
             --redact "${{ vars.RELVAL_EXECUTOR_CLIENT_ID }}" \
             --summary "$GITHUB_STEP_SUMMARY"
@@ -200,6 +213,7 @@ jobs:
           TAG: ${{ inputs.release_tag }}
           PROVIDERS: ${{ inputs.providers }}
           REGION: ${{ inputs.location }}
+          REGION_ORDER: ${{ inputs.region_order }}
           ALLOW_FALLBACK: ${{ inputs.allow_fallback }}
           VALIDATE_RESULT: ${{ needs.validate.result }}
         run: |
@@ -212,5 +226,5 @@ jobs:
           echo "result=$result" >> "$GITHUB_OUTPUT"
           next="$(python3 util/release-validation/region.py --artifacts artifacts --tag "$TAG" \
             --providers "$PROVIDERS" --region "$REGION" --run-id "$GITHUB_RUN_ID" \
-            --next-for "$result" --allow-fallback "$ALLOW_FALLBACK")"
+            --next-for "$result" --allow-fallback "$ALLOW_FALLBACK" --region-order "$REGION_ORDER")"
           echo "next=$next" >> "$GITHUB_OUTPUT"

@@ -157,6 +157,59 @@ def describe_command(command: list[str]) -> str:
     return " ".join(words)
 
 
+def _terraform_init_failure(result: subprocess.CompletedProcess) -> str:
+    """Map Terraform init output to a safe diagnostic category, never echoing raw output."""
+    output = "\n".join((result.stdout or "", result.stderr or ""))
+    categories = (
+        (
+            r"Backend configuration changed|Backend initialization required",
+            "The selected Terraform backend differs from its initialized binding. Restore the original "
+            "backend configuration; do not reconfigure or migrate state.",
+        ),
+        (
+            r"AuthorizationPermissionMismatch|AuthenticationFailed|AuthorizationFailure|"
+            r"status(?:\s+code)?\s*[=:]?\s*403|AADSTS\d+|not authorized",
+            "Terraform init encountered an authorization denial. Verify the authenticated identity and access "
+            "to the state backend or provider registry.",
+        ),
+        (
+            r"ContainerNotFound|BlobNotFound|specified container does not exist",
+            "The configured Terraform state container or blob was not found. Verify the selected backend binding.",
+        ),
+        (
+            r"no such host|connection refused|connection reset|i/o timeout|TLS handshake timeout|"
+            r"context deadline exceeded|dial tcp",
+            "Terraform could not reach its backend or registry. Verify DNS, TLS and runner connectivity.",
+        ),
+        (
+            r"Failed to query available provider packages|Failed to install provider|"
+            r"Failed to request discovery document|registry\.terraform\.io",
+            "Terraform could not resolve or download a required provider. Verify registry reachability and "
+            "the committed provider lock file.",
+        ),
+        (
+            r"Provider type mismatch|provider source.*(?:different|changed)|lock file.*inconsistent",
+            "Terraform provider sources do not match the initialized dependency lock. Restore the reviewed "
+            "provider declarations and lock file.",
+        ),
+        (
+            r"Failed to download module|Module not installed|Module source has changed",
+            "Terraform could not resolve a required module. Verify module source availability and pinned versions.",
+        ),
+        (
+            r"state lock|lease.*(?:conflict|already|acquir)",
+            "Terraform could not acquire the state lock. Verify no other operation is using this state.",
+        ),
+    )
+    for pattern, message in categories:
+        if re.search(pattern, output, re.IGNORECASE):
+            return message
+    return (
+        "Terraform init failed with an unclassified error. Raw output was withheld because it can contain "
+        "backend identifiers or credentials. Verify provider/backend access and runner connectivity."
+    )
+
+
 def run_json(
     command: list[str], *, cwd: Path | None = None,
     environment: Mapping[str, str] | None = None, decode_json: bool = True,
@@ -173,6 +226,12 @@ def run_json(
         reason = "could not start"
     else:
         if result.returncode:
+            if (Path(command[0]).stem.lower() == "terraform" and len(command) > 1
+                    and command[1].lower() == "init"):
+                raise MetadataError(
+                    f"provider/access: Terraform init failed (exit {result.returncode}). "
+                    f"{_terraform_init_failure(result)}"
+                )
             raise MetadataError(
                 f"provider/access: Read failed (exit {result.returncode}) for {shape}. Restore selected "
                 "provider permissions, backend and runner connectivity, then retry."

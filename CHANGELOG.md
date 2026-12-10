@@ -1,5 +1,36 @@
 # Changelog
 
+## [v7.5.31] - 2026-12-10
+
+### Changed
+
+- **Regional validation diagnostics.** Make the region order configurable,
+  defaulting to `westus3`, `swedencentral` and `eastus`. Recognize the known
+  Foundry-wrapped capacity error, report concise sanitized failures, and handle
+  single-provider evidence downloads.
+- **Terraform diagnostics.** Report safe categories for Terraform initialization
+  failures without exposing raw output.
+- Update the Azure Identity dependency from 1.27.0 to 1.27.1 in the configuration
+  and utility environments.
+
+### Fixed
+
+- Skip Spec Kit classification for issues that do not have a type.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- No infrastructure or runtime component pin changes. Live validation with both
+  providers is required before promotion.
+
 ## [v7.5.30] - 2026-12-09
 
 ### Changed

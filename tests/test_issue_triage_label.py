@@ -152,10 +152,52 @@ class OverrideTests(unittest.TestCase):
         self.assertEqual(api.call_count, 2)
 
     @patch.object(triage, "api")
-    def test_missing_issue_type_fails_before_adding_a_label(self, api):
+    def test_missing_issue_type_skips_without_writes_or_reassessment(self, api):
+        for reassess_existing in (False, True):
+            for missing_type in ({}, {"type": None}):
+                with self.subTest(reassess_existing=reassess_existing, issue=missing_type):
+                    current = issue()
+                    del current["type"]
+                    current.update(missing_type)
+                    api.reset_mock()
+                    api.side_effect = [current, [[]]]
+                    with patch("builtins.print") as output:
+                        self.assertEqual(
+                            triage.apply(
+                                request("Feature"), self.endpoint,
+                                reassess_existing=reassess_existing,
+                            ),
+                            "missing issue type",
+                        )
+                    output.assert_called_once_with(
+                        "::warning::The issue has no type. Skipping Spec Kit classification."
+                    )
+                    self.assertEqual(
+                        [call.args for call in api.call_args_list],
+                        [(self.endpoint,),
+                         ("--paginate", "--slurp", self.endpoint + "/events?per_page=100")],
+                    )
+
+    @patch.object(triage, "write_outputs")
+    @patch.object(triage.Path, "read_text")
+    @patch.object(triage.sys, "argv", ["issue-triage-label.py", "apply"])
+    @patch.dict(triage.os.environ, {
+        "GITHUB_REPOSITORY": "Azure/agent-landing-zone",
+        "ISSUE_NUMBER": "123",
+        "GH_AW_AGENT_OUTPUT": "agent_output.json",
+        "GH_AW_SAFE_OUTPUTS_STAGED": "false",
+        "REASSESS_EXISTING": "false",
+    })
+    @patch.object(triage, "api")
+    def test_missing_issue_type_completes_with_skipped_output(self, api, read_text, write_outputs):
         api.side_effect = [{**issue(), "type": None}, [[]]]
-        with self.assertRaises(ValueError):
-            triage.apply(request("Feature"), self.endpoint)
+        read_text.return_value = (
+            '{"items": [{"type": "classify_spec_driven", "issue_type": "Feature",'
+            ' "reason": "A new capability."}]}'
+        )
+        with patch("builtins.print"):
+            triage.main()
+        write_outputs.assert_called_once_with({"status": "skipped"})
         self.assertEqual(api.call_count, 2)
 
 
