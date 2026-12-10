@@ -1,11 +1,14 @@
 """Regional fallback decisions use only complete, matching provider evidence."""
 
+import ast
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "util" / "release-validation"
@@ -187,3 +190,67 @@ def test_single_provider_custom_location_and_comparison_do_not_fallback():
     assert region.next_region("capacity", "swedencentral", ["bicep"], True) == ""
     assert region.next_region("capacity", "francecentral", PROVIDERS, True) == ""
     assert region.next_region("capacity", "swedencentral", PROVIDERS, False) == ""
+
+
+def job_condition(job, *, fallbacks, cancelled=False, **overrides):
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "release-validation.yml").read_text(encoding="utf-8"))
+    condition = workflow["jobs"][job]["if"]
+    values = {
+        "needs.prepare.outputs.promote": "true",
+        "needs.prepare.outputs.providers": '["bicep","terraform"]',
+        "needs.prepare.outputs.revalidation": "true",
+        "needs.gate.result": "success",
+        "needs.gate.outputs.result": "passed",
+        **overrides,
+    }
+    has_status_check = "always()" in condition or "cancelled()" in condition
+    condition = condition.replace("always()", "True").replace("!cancelled()", str(not cancelled))
+    condition = re.sub(r"needs\.[\w.]+", lambda match: repr(values[match.group()]), condition)
+    condition = condition.replace("&&", " and ").replace("||", " or ")
+
+    def evaluate(node):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
+            operands = [evaluate(value) for value in node.values]
+            return all(operands) if isinstance(node.op, ast.And) else any(operands)
+        if isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq):
+            return evaluate(node.left) == evaluate(node.comparators[0])
+        raise ValueError(f"Unsupported condition: {ast.dump(node)}")
+
+    # GitHub supplies an implicit success() unless a status check is explicit.
+    implicit_success = not cancelled and all(result == "success" for result in fallbacks)
+    return bool(evaluate(ast.parse(condition.strip(), mode="eval").body)) and (has_status_check or implicit_success)
+
+
+@pytest.mark.parametrize("fallbacks", [
+    ("skipped", "skipped"), ("success", "skipped"), ("success", "success"),
+])
+def test_passed_region_promotes_even_when_fallback_jobs_are_skipped(fallbacks):
+    assert job_condition("promote", fallbacks=fallbacks)
+    assert job_condition("record-revalidation", fallbacks=fallbacks)
+
+
+@pytest.mark.parametrize("override", [
+    {"needs.prepare.outputs.promote": "false"},
+    {"needs.prepare.outputs.providers": '["bicep"]'},
+    {"needs.gate.result": "failure"},
+    {"needs.gate.outputs.result": "failed"},
+    {"needs.gate.outputs.result": "capacity"},
+])
+def test_promotion_still_requires_a_successful_paired_gate(override):
+    assert not job_condition("promote", fallbacks=("skipped", "skipped"), **override)
+
+
+def test_cancelled_workflows_do_not_promote_or_record_revalidation():
+    for job in ("promote", "record-revalidation"):
+        assert not job_condition(job, fallbacks=("skipped", "skipped"), cancelled=True)
+
+
+@pytest.mark.parametrize("override", [
+    {"needs.prepare.outputs.revalidation": "false"},
+    {"needs.gate.result": "failure"},
+    {"needs.gate.outputs.result": "failed"},
+])
+def test_revalidation_record_requires_a_passed_gate(override):
+    assert not job_condition("record-revalidation", fallbacks=("skipped", "skipped"), **override)
