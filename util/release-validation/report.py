@@ -108,6 +108,27 @@ def combined_signature(results: list[dict]) -> str:
     return "-".join(sorted(result["signature"] for result in results if result.get("signature"))) or "unknown"
 
 
+def provider_evidence_dir(
+    artifacts: Path, tag: str, provider: str, run_id: str, region: str, provider_count: int,
+) -> Path:
+    """Resolve the named artifact folder or actions/download-artifact's single-artifact root layout."""
+    expected = artifacts / f"release-validation-{tag}-{provider}-{run_id}-{region}"
+    if expected.is_dir():
+        return expected
+    status_path = artifacts / "status.json"
+    if provider_count == 1 and status_path.is_file():
+        status = json.loads(status_path.read_text(encoding="utf-8"))
+        if any(status.get(key) != value for key, value in {
+            "provider": provider, "release": tag, "source_ref": tag, "location": region,
+        }.items()):
+            raise FileNotFoundError(f"Downloaded evidence does not match {provider} in {region}.")
+        return artifacts
+    if provider_count == 1 and any((artifacts / name).is_file()
+                                   for name in ("transcript.log", "execution.json", "commands.sh", "report.md")):
+        return artifacts
+    raise FileNotFoundError(f"Downloaded evidence directory is missing for {provider} in {region}.")
+
+
 def issues(repo: str, tag: str, legacy: bool = False) -> list[dict]:
     title = LEGACY_TITLE.format(tag=tag) if legacy else f"Release validation regression in {tag}"
     found = json.loads(gh("issue", "list", "--repo", repo, "--state", "open",
@@ -213,8 +234,13 @@ def main() -> int:
                         or not re.fullmatch(url_pattern, compare_run)):
         raise ValueError("Invalid comparison inputs")
     results = [
-        classify_provider(Path("artifacts") / f"release-validation-{tag}-{provider}-{os.environ['GITHUB_RUN_ID']}-{os.environ['AZ_LOCATION']}",
-                          provider, tag)
+        classify_provider(
+            provider_evidence_dir(
+                Path("artifacts"), tag, provider, os.environ["GITHUB_RUN_ID"],
+                os.environ["AZ_LOCATION"], len(providers),
+            ),
+            provider, tag,
+        )
         for provider in providers
     ]
     Path("classification.json").write_text(json.dumps({"providers": results}, indent=2), encoding="utf-8")

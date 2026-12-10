@@ -131,6 +131,36 @@ def test_command_errors_name_category_and_shape_without_values(monkeypatch, fail
     assert "private-name" not in str(error.value) and "secret" not in str(error.value)
 
 
+@pytest.mark.parametrize("output,expected", [
+    ("Backend configuration changed", "differs from its initialized binding"),
+    ("AuthorizationPermissionMismatch: HTTP 403", "authorization denial"),
+    ("ContainerNotFound", "state container or blob was not found"),
+    ("lookup registry.terraform.io: no such host", "could not reach its backend or registry"),
+    ("Failed to query available provider packages", "could not resolve or download a required provider"),
+    ("Provider type mismatch", "provider sources do not match"),
+])
+def test_terraform_init_failure_reports_safe_category(monkeypatch, output, expected):
+    failure = subprocess.CompletedProcess(
+        ["terraform", "init"], 1, f"private-backend-value {output}", "canary-secret",
+    )
+    monkeypatch.setattr(metadata.subprocess, "run", lambda *args, **kwargs: failure)
+    with pytest.raises(metadata.MetadataError) as error:
+        metadata.run_json(["terraform", "init", "-backend-config", "private.conf.json"], decode_json=False)
+    assert expected in str(error.value)
+    assert "private-backend-value" not in str(error.value)
+    assert "canary-secret" not in str(error.value)
+
+
+def test_unknown_terraform_init_failure_withholds_output(monkeypatch):
+    failure = subprocess.CompletedProcess(["terraform", "init"], 7, "unexpected-secret", "unmatched-raw-output")
+    monkeypatch.setattr(metadata.subprocess, "run", lambda *args, **kwargs: failure)
+    with pytest.raises(metadata.MetadataError) as error:
+        metadata.run_json(["terraform", "init"], decode_json=False)
+    assert "unclassified error" in str(error.value)
+    assert "unexpected-secret" not in str(error.value)
+    assert "unmatched-raw-output" not in str(error.value)
+
+
 @pytest.mark.parametrize("output_name", ["DEPLOYMENT_METADATA", "deploymenT_METADATA"])
 def test_bicep_requests_only_named_output_and_success(candidate, output_name):
     calls = []
