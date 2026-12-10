@@ -1,0 +1,19 @@
+ERROR CODE: ManagedEnvironmentCapacityHeavyUsageError
+{
+  "error": {
+    "code": "ManagedEnvironmentCapacityHeavyUsageError",
+    "message": "Creating a new managed environment is unavailable at this time due to high demand in the current region."
+  }
+}
+ERROR CODE: OperationError
+{
+  "error": {
+    "code": "OperationError",
+    "details": [
+      {
+        "code": "ResourceProviderExtensionError",
+        "message": "ExtendedErrorInfo:: Kind: AmlRp, Code: BadRequest, Message: Capability host creation failed with agent messages: {\"ErrorCode\":\"400\",\"Messages\":[\"Creating a new managed environment is unavailable at this time due to high demand in the current region. For a list of all available regions for ACA, visit https://aka.ms/acaregions. For more details, visit https://aka.ms/aca/heavyuse\"]}"
+      }
+    ]
+  }
+}

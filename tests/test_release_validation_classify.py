@@ -295,6 +295,59 @@ class ReportingTests(unittest.TestCase):
             self.assertEqual([issue["number"] for issue in report.issues(self.CONTEXT["repo"], "v1.2.4")], [2])
 
 
+class ValidationSummaryTests(unittest.TestCase):
+    def test_short_failure_explanation_is_first_and_links_to_run(self):
+        lines = classify.summary_lines([{
+            "provider": "terraform", "location": "westus3", "category": "environment",
+            "step": "azd-hooks-postprovision", "exit": 1,
+            "reasons": ["Terraform init encountered a sanitized authorization error."],
+        }], "https://github.com/Azure/agent-landing-zone/actions/runs/123")
+        self.assertEqual(lines[0], "## Validation outcome")
+        self.assertIn("**Terraform failed** in `westus3` at `azd-hooks-postprovision` (exit 1)", lines[2])
+        self.assertIn("[workflow run](https://github.com/Azure/agent-landing-zone/actions/runs/123)", lines[4])
+
+    def test_missing_status_gets_a_concise_harness_explanation(self):
+        lines = classify.summary_lines([{
+            "provider": "bicep", "category": "environment",
+            "reasons": ["The validation never reported a status: executor or Run Command failed."],
+        }], "")
+        self.assertIn("executor or Run Command failed", lines[2])
+
+
+class ArtifactLayoutTests(unittest.TestCase):
+    def test_single_downloaded_artifact_can_be_read_from_the_artifact_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "status.json").write_text(json.dumps({
+                "provider": "terraform", "release": "v1.2.4",
+                "source_ref": "v1.2.4", "location": "westus3",
+            }), encoding="utf-8")
+            self.assertEqual(
+                report.provider_evidence_dir(root, "v1.2.4", "terraform", "123", "westus3", 1),
+                root,
+            )
+
+    def test_multi_artifact_download_does_not_accept_an_unscoped_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "status.json").write_text(json.dumps({
+                "provider": "terraform", "release": "v1.2.4",
+                "source_ref": "v1.2.4", "location": "westus3",
+            }), encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                report.provider_evidence_dir(root, "v1.2.4", "terraform", "123", "westus3", 2)
+
+    def test_single_artifact_root_must_match_expected_release_and_region(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "status.json").write_text(json.dumps({
+                "provider": "terraform", "release": "v1.2.4",
+                "source_ref": "v1.2.4", "location": "eastus",
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(FileNotFoundError, "does not match"):
+                report.provider_evidence_dir(root, "v1.2.4", "terraform", "123", "westus3", 1)
+
+
 class LastGoodRunTests(unittest.TestCase):
     def test_latest_revalidation_wins_over_the_publication_evidence(self):
         notes = ("## Validation\n- Live Bicep passed. Evidence: [workflow run](https://github.com/o/r/actions/runs/1). "
