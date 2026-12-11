@@ -1,5 +1,27 @@
 # Changelog
 
+## [v7.5.32] - 2026-12-11
+
+### Fixed
+
+- Release promotion and revalidation now run after a passed paired validation
+  when unused regional fallback jobs are skipped. Cancellation and the
+  successful Bicep and Terraform evidence requirements remain in place.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- No infrastructure or runtime component pin changes. Live validation with both
+  providers is required before promotion.
+
 ## [v7.5.31] - 2026-12-10
 
 ### Changed
