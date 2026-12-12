@@ -1,9 +1,9 @@
 # Implementation Plan: Customer-managed routing for existing VNet deployments
 
-- **Branch**: `feature/customer-managed-routing-spec`
+- **Spec PR**: [#1055](https://github.com/Azure/agent-landing-zone/pull/1055), merged into `develop`
 - **Date**: 2026-12-11
 - **Spec**: [spec.md](spec.md)
-**Status**: Proposed for user approval. This is not authorization to implement.
+- **Status**: Approved for implementation. Live Azure validation remains out of scope.
 
 **Input**: [Issue #967](https://github.com/Azure/agent-landing-zone/issues/967)
 
@@ -26,8 +26,8 @@ preserves resources omitted from a later template. Terraform needs a one-time,
 documented state handoff before applying the new configuration: back up state,
 remove only the existing route-table and route entries from state, and transfer
 their ongoing ownership to the customer. This provider-specific operational
-difference is captured in proposed [ADR-0044](../../docs/adr/ADR-0044-customer-managed-routing.md)
-and requires approval before implementation.
+difference is captured in [ADR-0044](../../docs/adr/ADR-0044-customer-managed-routing.md)
+and was approved before implementation.
 
 ## Technical Context
 
@@ -74,8 +74,7 @@ application data, manifest pin, output contract, or public parameter change.
 
 The provider-specific transition procedure is not a silent exception to parity.
 It is a user-selected operational consequence, documented and tested as far as
-offline evidence permits. Approval of this complete plan and ADR is required
-before implementation.
+offline evidence permits.
 
 ## Architecture Decision
 
@@ -97,8 +96,7 @@ Compare these alternatives:
    subnets. This could leave managed workloads without a declared egress owner.
 4. **Do not change**: no compatibility risk, but the issue remains unresolved.
 
-The selected design is option 1, subject to user approval of the provider
-transition and the delivery plan. The detailed decision and fitness functions
+The approved design is option 1. The detailed decision and fitness functions
 are recorded in [ADR-0044](../../docs/adr/ADR-0044-customer-managed-routing.md).
 
 ## Design and Integration Order
@@ -129,7 +127,7 @@ are recorded in [ADR-0044](../../docs/adr/ADR-0044-customer-managed-routing.md).
 | Bicep routing validation and resource conditions | `infra/bicep/main.bicep` |
 | Terraform routing locals, guard and resource counts | `infra/terraform/main.networking.tf` |
 | Shared preflight result and condition | `scripts/infra/Invoke-PreflightChecks.ps1` |
-| Terraform regression matrix | `infra/terraform/tests/networking.tftest.hcl` |
+| Terraform regression matrix | `infra/terraform/tests/customer_managed_routing.tftest.hcl` and `infra/terraform/tests/networking.tftest.hcl` |
 | Bicep compiled graph and shared preflight regressions | `infra/tests/contracts/` and `infra/tests/scripts/Invoke-PreflightChecks.Tests.ps1` |
 | Central operator documentation | `Azure/AI-Landing-Zones`: `docs/agent-landing-zone/configuration.md`, `docs/bicep/parameterization.md`, `docs/bicep/how-to-deploy.md`, and `docs/bicep/deployed-resources.md` |
 
@@ -157,14 +155,8 @@ version, or `main.parameters.json` binding is proposed.
 - No migration of application data, identity, component versions, or network
   resources is otherwise required. No live Azure validation is authorized by
   this plan.
-- Issue #967 is currently `spec-driven`. Repository policy requires a
-  specification-only PR to `develop`, containing `specs/008-customer-managed-routing/`
-  and any required ADR, followed by merge before a separate implementation PR.
-  No PR has been requested or opened here.
-- This worktree was provisioned from `main`. It does not satisfy the required
-  feature-branch-from-`develop` path for a specification PR. Do not implement
-  code or open a PR from this branch. Create a compliant branch from `develop`
-  after the user approves the spec-only delivery.
+- Issue #967 is `spec-driven`. The specification-only PR merged into
+  `develop`. The implementation uses a separate branch based on that merge.
 
 ## Acceptance Evidence
 
@@ -173,7 +165,7 @@ version, or `main.parameters.json` binding is proposed.
 | FR-001, FR-002 | Bicep, Terraform and preflight accept only the exact mode with both external routing inputs absent |
 | FR-003, FR-006 | Fresh Terraform and compiled Bicep graphs create no routing resources. Existing Terraform transition uses the approved state handoff and a plan without route-resource destroys |
 | FR-004 | Existing subnet, private endpoint, public-access, delegation and service-endpoint regression checks still pass |
-| FR-005, SC-005 | Shared preflight tests assert an informational customer-managed result and no egress-required failure |
+| FR-005, SC-006 | Shared preflight tests assert an informational customer-managed result and no egress-required failure |
 | FR-007, FR-008 | Existing next-hop, existing route table, mutual-exclusion, local firewall and managed-subnet scenarios retain their current results in both providers |
 | FR-009, FR-010 | Provider and preflight matrix covers the mode boundaries and existing deployment transition |
 | FR-011, SC-007 | Central docs explain the ownership, connectivity limits, and Terraform state handoff |
@@ -209,7 +201,7 @@ infra/
 │   └── main.bicep
 ├── terraform/
 │   ├── main.networking.tf
-│   └── tests/networking.tftest.hcl
+│   └── tests/customer_managed_routing.tftest.hcl
 └── tests/
     ├── contracts/
     └── scripts/Invoke-PreflightChecks.Tests.ps1

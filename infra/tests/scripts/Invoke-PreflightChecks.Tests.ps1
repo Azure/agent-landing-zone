@@ -780,6 +780,45 @@ foreach ($case in @(
 Reset-Findings
 Test-Topology -P @{ networkIsolation = $true; azureFirewallSku = 'Standard'; enableFirewallDnsProxy = $true }
 Assert-True 'Explicit Standard permits DNS proxy without fallback' (@($script:Findings | Where-Object Severity -eq FAIL).Count -eq 0)
+
+$customerRouting = @{ networkIsolation = $true; useExistingVNet = $true; deploySubnets = $false; deployAzureFirewall = $false }
+foreach ($mode in 'standalone', 'ailz-integrated') {
+    Reset-Findings
+    Test-Topology -P ($customerRouting + @{ deploymentMode = $mode })
+    $finding = $script:Findings | Where-Object Code -eq 'CUSTOMER_MANAGED_ROUTING'
+    Assert-True "Customer-managed routing is informational in $mode" (
+        @($script:Findings | Where-Object Severity -in WARN, FAIL).Count -eq 0 -and
+        $finding.Severity -eq 'INFO' -and $finding.Message -match 'routing.*outbound connectivity.*DNS.*network security' -and
+        $finding.Message -match 'does not verify.*connectivity'
+    )
+}
+foreach ($flag in 'networkIsolation', 'useExistingVNet', 'deploySubnets', 'deployAzureFirewall', 'implicitSubnetDefault') {
+    $p = $customerRouting.Clone()
+    if ($flag -eq 'implicitSubnetDefault') { $p.Remove('deploySubnets') }
+    else { $p[$flag] = -not $p[$flag] }
+    Reset-Findings
+    Test-Topology -P $p
+    Assert-True "Changing $flag keeps the previous egress behavior" (
+        (Test-FindingAbsent 'CUSTOMER_MANAGED_ROUTING') -and
+        (Test-FindingPresent 'EXTERNAL_EGRESS_REQUIRED') -eq ($flag -in 'useExistingVNet', 'deploySubnets', 'implicitSubnetDefault')
+    )
+}
+Reset-Findings
+Test-Topology -P @{ networkIsolation = $true; deployAzureFirewall = $false; deploymentMode = 'ailz-integrated' }
+Assert-True 'Integrated managed networking still warns about missing hub parameters' (Test-FindingPresent 'AILZ_NO_HUB_PARAMS')
+foreach ($case in @(
+    @{ Ip = '10.0.0.4'; Table = ''; Error = '' },
+    @{ Ip = ''; Table = '/synthetic/routes'; Error = '' },
+    @{ Ip = '10.0.0.4'; Table = '/synthetic/routes'; Error = 'EGRESS_MUTEX' }
+)) {
+    Reset-Findings
+    Test-Topology -P ($customerRouting + @{ hubIntegrationEgressNextHopIp = $case.Ip; hubIntegrationExistingRouteTableResourceId = $case.Table })
+    Assert-True "Explicit egress ($($case.Ip), $($case.Table)) keeps existing validation" (
+        (Test-FindingAbsent 'CUSTOMER_MANAGED_ROUTING') -and
+        (Test-FindingAbsent 'EXTERNAL_EGRESS_REQUIRED') -and
+        (($script:Findings | Where-Object Severity -eq FAIL).Code -join ',') -eq $case.Error
+    )
+}
 foreach ($gateway in $false, $true) {
     foreach ($routing in 'hubIntegrationEgressNextHopIp', 'hubIntegrationExistingRouteTableResourceId') {
         $p = @{ networkIsolation = $true; deploymentMode = 'ailz-integrated'; deployAzureFirewall = $false; hubIntegrationPeeringUseRemoteGateways = $gateway }
