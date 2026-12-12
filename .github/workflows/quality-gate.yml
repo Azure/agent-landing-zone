@@ -15,8 +15,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: classify changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      infrastructure: ${{ steps.classify.outputs.infrastructure }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test quality gate routing
+        run: python -m unittest discover -s tests -p test_quality_gate.py -v
+      - name: Classify complete PR diff
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python .github/scripts/quality-gate.py classify
+
   terraform-contracts:
     name: terraform contracts (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.infrastructure == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -54,6 +77,8 @@ jobs:
 
   deployment-contracts:
     name: deployment and hook contracts (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.infrastructure == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -100,6 +125,8 @@ jobs:
 
   build-and-lint:
     name: bicep build + lint
+    needs: changes
+    if: needs.changes.outputs.infrastructure == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -150,24 +177,14 @@ jobs:
   quality-gate:
     name: quality-gate
     if: always()
-    needs: [terraform-contracts, deployment-contracts, build-and-lint, agentic-assets]
+    needs: [changes, terraform-contracts, deployment-contracts, build-and-lint, agentic-assets]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every prerequisite to succeed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require every applicable prerequisite to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import sys
-
-          expected = {"terraform-contracts", "deployment-contracts", "build-and-lint", "agentic-assets"}
-          needs = json.loads(os.environ["NEEDS_JSON"])
-          failed = sorted(name for name in expected if needs.get(name, {}).get("result") != "success")
-          if failed or set(needs) != expected:
-              print(f"::error::Required checks did not all succeed: {failed}; received {sorted(needs)}")
-              sys.exit(1)
-          print("All required checks passed.")
-          PY
+        run: python .github/scripts/quality-gate.py verify

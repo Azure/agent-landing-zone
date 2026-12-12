@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,23 +36,51 @@ def test_quality_gate_runs_unconditionally_without_cloud_authentication():
         assert prohibited not in text
 
 
+def test_quality_gate_routes_only_infrastructure_jobs():
+    jobs = workflow("quality-gate.yml")["jobs"]
+    for name in ("terraform-contracts", "deployment-contracts", "build-and-lint"):
+        assert jobs[name]["needs"] == "changes"
+        assert jobs[name]["if"] == "needs.changes.outputs.infrastructure == 'true'"
+    for name in ("changes", "agentic-assets"):
+        assert "needs" not in jobs[name]
+        assert "if" not in jobs[name]
+    for name in ("terraform-contracts", "deployment-contracts"):
+        assert jobs[name]["strategy"]["matrix"]["os"] == ["ubuntu-latest", "windows-latest"]
+    assert jobs["changes"]["outputs"]["infrastructure"] == "${{ steps.classify.outputs.infrastructure }}"
+
+
+@pytest.mark.parametrize("infrastructure", ["true", "false"])
+@pytest.mark.parametrize("name", [
+    "changes", "agentic-assets", "terraform-contracts", "deployment-contracts", "build-and-lint",
+])
 @pytest.mark.parametrize("result", ["success", "failure", "cancelled", "skipped", None])
-def test_quality_gate_fails_closed(result):
+def test_quality_gate_fails_closed(infrastructure, name, result):
     final = workflow("quality-gate.yml")["jobs"]["quality-gate"]
-    needs = {name: {"result": "success"} for name in final["needs"]}
-    name = final["needs"][0]
+    needs = {
+        job: {
+            "result": "skipped"
+            if infrastructure == "false" and job not in {"changes", "agentic-assets"}
+            else "success",
+        }
+        for job in final["needs"]
+    }
+    needs["changes"]["outputs"] = {"infrastructure": infrastructure}
+    expected = needs[name]["result"]
     if result is None:
         del needs[name]
     else:
         needs[name]["result"] = result
-    script = final["steps"][0]["run"].split("\n", 1)[1].rsplit("\nPY", 1)[0]
+    step = next(step for step in final["steps"] if "NEEDS_JSON" in step.get("env", {}))
+    command = shlex.split(step["run"])
+    assert command[0] == "python"
     completed = subprocess.run(
-        [sys.executable, "-c", script],
+        [sys.executable, *command[1:]],
+        cwd=ROOT,
         env={**os.environ, "NEEDS_JSON": json.dumps(needs)},
         capture_output=True,
         text=True,
     )
-    assert (completed.returncode == 0) == (result == "success"), completed.stdout + completed.stderr
+    assert (completed.returncode == 0) == (result == expected), completed.stdout + completed.stderr
 
 
 @pytest.mark.parametrize(
