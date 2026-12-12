@@ -16,7 +16,7 @@ the user has approved the plan and proposed ADR.
 
 **Purpose**: Establish the compliant implementation workspace.
 
-- [ ] T001 Create a fresh implementation branch from `develop` after the spec-only PR merges, following `.github/copilot-instructions.md`; do not implement from the current `main`-based worktree.
+- [X] T001 Create a fresh implementation branch from `develop` after the spec-only PR merges, following `.github/copilot-instructions.md`; do not implement from the current `main`-based worktree.
 
 ---
 
@@ -24,9 +24,9 @@ the user has approved the plan and proposed ADR.
 
 **Purpose**: Add the acceptance tests that define behavior for both stories.
 
-- [ ] T002 [P] Add Terraform networking tests in `infra/terraform/tests/customer_managed_routing.tftest.hcl` for the exact mode and neighboring cases. Derive the condition from `data-model.md` fields `RoutingSelection.networkIsolation`, `RoutingSelection.useExistingVNet`, `RoutingSelection.deploySubnets`, `RoutingSelection.deployAzureFirewall`, `RoutingSelection.hubIntegrationEgressNextHopIp`, and `RoutingSelection.hubIntegrationExistingRouteTableResourceId`. Assert no route-table module, default route, firewall, or subnet route association for a new customer-managed deployment.
-- [ ] T003 [P] Add a compiled Bicep contract in `infra/tests/contracts/Test-CustomerManagedRoutingContract.ps1` that verifies the exact mode creates no local route table or default route and preserves the existing subnet and firewall resource gates.
-- [ ] T004 [P] Extend `infra/tests/scripts/Invoke-PreflightChecks.Tests.ps1` to assert an informational customer-managed result for the exact mode and retain the existing failures for each out-of-scope flag combination, conflicting egress inputs, and accelerator-managed networking.
+- [X] T002 [P] Add Terraform networking tests in `infra/terraform/tests/customer_managed_routing.tftest.hcl` for the exact mode and neighboring cases. Derive the condition from `data-model.md` fields `RoutingSelection.networkIsolation`, `RoutingSelection.useExistingVNet`, `RoutingSelection.deploySubnets`, `RoutingSelection.deployAzureFirewall`, `RoutingSelection.hubIntegrationEgressNextHopIp`, and `RoutingSelection.hubIntegrationExistingRouteTableResourceId`. Assert no route-table module, default route, firewall, or subnet route association for a new customer-managed deployment.
+- [X] T003 [P] Add a compiled Bicep contract in `infra/tests/contracts/Test-CustomerManagedRoutingContract.ps1` that verifies the exact mode creates no local route table or default route and preserves the existing subnet and firewall resource gates.
+- [X] T004 [P] Extend `infra/tests/scripts/Invoke-PreflightChecks.Tests.ps1` to assert an informational customer-managed result for the exact mode and retain the existing failures for each out-of-scope flag combination, conflicting egress inputs, and accelerator-managed networking.
 
 **Checkpoint**: The new positive scenario and neighboring behavior have failing or baseline-verified regression coverage before provider implementation.
 
@@ -40,9 +40,9 @@ the user has approved the plan and proposed ADR.
 
 ### Implementation
 
-- [ ] T005 [P] [US1] Update `infra/bicep/main.bicep` so only the exact customer-managed mode bypasses the missing-egress failure and suppresses local route-table creation for new deployments. Keep the existing default-route, firewall, external-routing, and subnet gates unchanged outside this mode.
-- [ ] T006 [P] [US1] Update `infra/terraform/main.networking.tf` to implement the same exact-mode guard and suppress local route-table and default-route creation for new deployments. Preserve existing explicit-routing behavior and do not change provider pins or the lock file.
-- [ ] T007 [P] [US1] Update `scripts/infra/Invoke-PreflightChecks.ps1` to report customer-managed routing as informational and skip only `EXTERNAL_EGRESS_REQUIRED` for the exact mode. Keep the egress mutex, firewall conflict, and unrelated subnet validation active.
+- [X] T005 [P] [US1] Update `infra/bicep/main.bicep` so only the exact customer-managed mode bypasses the missing-egress failure and suppresses local route-table creation for new deployments. Keep the existing default-route, firewall, external-routing, and subnet gates unchanged outside this mode.
+- [X] T006 [P] [US1] Update `infra/terraform/main.networking.tf` to implement the same exact-mode guard and suppress local route-table and default-route creation for new deployments. Preserve existing explicit-routing behavior and do not change provider pins or the lock file.
+- [X] T007 [P] [US1] Update `scripts/infra/Invoke-PreflightChecks.ps1` to report customer-managed routing as informational. Skip `EXTERNAL_EGRESS_REQUIRED` and the redundant missing-hub-parameters warning only in the exact mode. Keep the egress mutex, firewall conflict, and unrelated subnet validation active.
 
 **Checkpoint**: User Story 1 passes in both providers and shared preflight, without a live connectivity claim.
 
@@ -56,9 +56,9 @@ the user has approved the plan and proposed ADR.
 
 ### Compatibility and documentation
 
-- [ ] T008 [US2] Finalize the existing-deployment handoff and rollback steps in `specs/008-customer-managed-routing/quickstart.md`. Require a secure state backup, verified addresses from `terraform state list`, no wildcard state removal, a reviewed plan with no routing-resource destroy, and post-apply verification.
-- [ ] T009 [P] [US2] Update `Azure/AI-Landing-Zones/docs/agent-landing-zone/configuration.md` and `Azure/AI-Landing-Zones/docs/bicep/parameterization.md` with the exact accepted mode, unchanged defaults, customer responsibilities, and the Terraform state handoff for existing deployments.
-- [ ] T010 [P] [US2] Update `Azure/AI-Landing-Zones/docs/bicep/how-to-deploy.md` and `Azure/AI-Landing-Zones/docs/bicep/deployed-resources.md` to explain customer-managed routing, preserved existing routing resources, the no-connectivity-guarantee boundary, and unchanged explicit hub-egress behavior.
+- [X] T008 [US2] Finalize the existing-deployment handoff and rollback steps in `specs/008-customer-managed-routing/quickstart.md`. Require a secure state backup, verified addresses from `terraform state list`, no wildcard state removal, a reviewed plan with no routing-resource destroy, and post-apply verification.
+- [X] T009 [P] [US2] Update `Azure/AI-Landing-Zones/docs/agent-landing-zone/configuration.md` and `Azure/AI-Landing-Zones/docs/bicep/parameterization.md` with the exact accepted mode, unchanged defaults, customer responsibilities, and the Terraform state handoff for existing deployments.
+- [X] T010 [P] [US2] Update `Azure/AI-Landing-Zones/docs/bicep/how-to-deploy.md` and `Azure/AI-Landing-Zones/docs/bicep/deployed-resources.md` to explain customer-managed routing, preserved existing routing resources, the no-connectivity-guarantee boundary, and unchanged explicit hub-egress behavior.
 
 **Checkpoint**: Explicit routing and accelerator-managed scenarios retain their existing contract, and operators can safely identify the Terraform transition requirements.
 
@@ -68,7 +68,7 @@ the user has approved the plan and proposed ADR.
 
 **Purpose**: Verify the full contract and report limitations accurately.
 
-- [ ] T011 Run the focused provider and preflight checks from `specs/008-customer-managed-routing/quickstart.md`, including the Terraform test filter and confirming at least one test executed.
+- [X] T011 Run the focused provider and preflight checks from `specs/008-customer-managed-routing/quickstart.md`, including the Terraform test filter and confirming at least one test executed.
 - [ ] T012 Run `pwsh -NoProfile -File infra/tests/Invoke-OfflineContracts.ps1`, review the final diff for unchanged defaults, outputs, runtime components and provider pins, and record that offline tests do not prove live Azure connectivity or deployed parity.
 
 ---

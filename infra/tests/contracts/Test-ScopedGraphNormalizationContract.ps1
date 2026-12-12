@@ -205,7 +205,8 @@ try {
             }
         }
     }
-    $subnetPaths = @(Get-SubnetDeltaPaths (Get-PrivateMonitoringTraceRbacProjection)) +
+    $subnetPaths = @(Get-SubnetDeltaPaths (Get-CustomerManagedRoutingProjection)) +
+        @(Get-SubnetDeltaPaths (Get-PrivateMonitoringTraceRbacProjection)) +
         @(Get-SubnetDeltaPaths (Get-ModelDeploymentsOptionalProjection)) +
         @(Get-SubnetDeltaPaths (Get-SubnetConditionalReferencesProjection)) +
         @(Get-SubnetDeltaPaths (Get-ArchitectureSubnetProjection)) +
