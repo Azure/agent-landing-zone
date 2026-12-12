@@ -181,6 +181,18 @@ override their choice. For a spec-driven issue, plan before implementing:
 Implementation starts in a separate pull request after the spec pull request
 merges.
 
+## Issue board workflow
+
+When starting work on an associated issue, the agent must check its current
+board status and move it to `In progress` if needed. When opening an
+implementation pull request, the agent must check the status and move the
+issue to `In Review` if needed. A specification-only pull request does not
+trigger `In Review`.
+
+The agent must confirm the resulting status and explicitly report any failure
+to read, update, or verify it. Do not wait for board sync to make these
+transitions. Board sync remains a reconciliation mechanism.
+
 ## Branching, releases, and documentation
 
 The existing repository-specific rules are mandatory and remain in
