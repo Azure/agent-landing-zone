@@ -134,6 +134,13 @@ VI of the [constitution](.specify/memory/constitution.md) is authoritative.
 
 ## Validation and evidence
 
+- The Quality gate workflow always reports the required `quality-gate` status.
+  PRs changing only Markdown under `specs/` or `docs/`, or root `README.md`,
+  `CHANGELOG.md` and `CONTRIBUTING.md`, skip infrastructure jobs after a
+  complete diff classification. Routing tests and agentic asset validation
+  still run. Mixed or unknown paths, pushes, merge groups and manual runs
+  retain the full checks for both providers. Do not add workflow-level path
+  filters that could leave the required status pending.
 - Discover the real validation commands in the affected area; do not invent
   commands.
 - Run the narrowest existing tests first and broaden according to risk.
