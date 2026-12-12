@@ -1,6 +1,6 @@
 # ADR-0044: Permit customer-managed routing for reused VNet subnets
 
-**Status:** Proposed<br>
+**Status:** Accepted<br>
 **Date:** 2026-12-11<br>
 **Owners:** Agent Landing Zone maintainers
 
@@ -138,14 +138,11 @@ Update Bicep, Terraform, shared preflight, regressions, and central operator
 documentation in the coordinated change. No runtime component coordination,
 manifest update, or data migration is required.
 
-For existing Terraform environments only, back up state, inspect the
-environment's actual state addresses, remove only the route-table module and
-default-route entries before applying, and review the plan for unexpected
-deletes. Do not run a state command against a live environment without explicit
-authorization. Bicep incremental deployments do not need this step.
-
-Rollback by restoring the prior configuration and its verified state backup
-before any deliberate Azure cleanup. Do not restore or edit state blindly.
+Existing Terraform environments that previously created routing from an explicit
+next hop must follow the [state handoff and recovery procedure](../../specs/008-customer-managed-routing/quickstart.md#existing-terraform-deployment-handoff).
+It detaches only the verified route-table and default-route instances after a
+state backup, then requires reviewing the plan for unexpected changes. Bicep
+incremental deployments do not need this step.
 
 ## Compliance verification
 

@@ -448,9 +448,18 @@ function Test-Topology {
             -Message 'A local firewall and external next-hop/route-table ownership are mutually exclusive.' `
             -Hint 'Select local egress or set deployAzureFirewall=false and configure exactly one external routing option.'
     }
+    $customerManagedRouting = $false
     if ($isolated -and -not $deployFw -and -not $egressIp -and -not $existingRt) {
-        Add-Finding -Severity FAIL -Code 'EXTERNAL_EGRESS_REQUIRED' `
-            -Message 'Network isolation with deployAzureFirewall=false requires an explicit external next-hop IP or existing route table. A hub VNet or deployment mode alone does not configure egress.'
+        $customerManagedRouting = (ConvertTo-Bool $P['useExistingVNet']) -and
+            (Get-StringValue $P['deploySubnets']).Trim() -ieq 'false'
+        if ($customerManagedRouting) {
+            Add-Finding -Severity INFO -Code 'CUSTOMER_MANAGED_ROUTING' `
+                -Message 'Routing is customer-managed. The customer is responsible for subnet routing, outbound connectivity, DNS, and applicable network security controls. Passing preflight does not verify connectivity.'
+        }
+        else {
+            Add-Finding -Severity FAIL -Code 'EXTERNAL_EGRESS_REQUIRED' `
+                -Message 'Network isolation with deployAzureFirewall=false requires an explicit external next-hop IP or existing route table. A hub VNet or deployment mode alone does not configure egress.'
+        }
     }
     $sku = if ($P.ContainsKey('azureFirewallSku')) { Get-StringValue $P['azureFirewallSku'] } else { 'Basic' }
     if ($sku -cnotin 'Basic', 'Standard') {
@@ -466,9 +475,9 @@ function Test-Topology {
             -Message 'Local Azure Firewall Basic is supported only in standalone mode. Integrated deployments must use external egress or explicitly select Standard.'
     }
 
-    # deploymentMode = ailz-integrated declared but no hub integration
+    # Customer-managed routing does not require declaring hub integration.
     $mode = Get-StringValue $P['deploymentMode']
-    if ($mode -eq 'ailz-integrated') {
+    if ($mode -eq 'ailz-integrated' -and -not $customerManagedRouting) {
         $hubSignals = @(
             (Get-StringValue $P['hubIntegrationHubVnetResourceId']),
             (Get-StringValue $P['hubIntegrationEgressNextHopIp']),
