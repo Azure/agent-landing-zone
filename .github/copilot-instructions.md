@@ -24,6 +24,9 @@ All work must follow the branching, versioning, and changelog rules defined belo
   only in a comment, commit message or title does not replace the `Refs` line.
 - Use `Refs`, not automatic closing keywords such as `Fixes`, `Closes` or
   `Resolves`. Board sync handles completion after validated release delivery.
+- Only an implementation pull request ready for review moves the issue to
+  `In Review`. A spec-only or ADR-only pull request keeps the issue in
+  `In progress` unless an implementation pull request is ready for review.
 - If no issue is associated with the work, do not invent one, require its
   creation or add an `Issue: none` declaration. Do not copy unrelated issue
   references from another pull request.
