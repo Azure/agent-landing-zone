@@ -16,6 +16,9 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Private endpoint region.')
 param privateEndpointLocation string = location
 
+@description('Optional initial-creation-only custom name for the Cosmos DB private endpoint.')
+param privateEndpointName string = ''
+
 @description('Optional. The resource ID of the private DNS zone for the Cosmos DB to establish private endpoints.')
 param privateDnsZoneResourceId string?
 
@@ -60,12 +63,14 @@ module cosmosDb 'br/public:avm/res/document-db/database-account:0.18.0' = if (em
     }
     privateEndpoints: privateNetworkingEnabled
       ? [
-          union({
+          union(union({
             service: 'Sql'
             subnetResourceId: privateEndpointSubnetResourceId!
             resourceGroupResourceId: privateEndpointResourceGroupResourceId
             location: privateEndpointLocation
-          }, !empty(privateDnsZoneResourceId) ? {
+          }, !empty(privateEndpointName) ? {
+            name: privateEndpointName
+          } : {}), !empty(privateDnsZoneResourceId) ? {
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
                 {

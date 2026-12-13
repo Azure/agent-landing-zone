@@ -39,6 +39,9 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Region of the endpoint subnet.')
 param privateEndpointLocation string = location
 
+@description('Optional private endpoint names keyed by the stable logical endpoint identifiers.')
+param privateEndpointNames object = {}
+
 var _privateEndpointRgParts = split(privateEndpointResourceGroupResourceId, '/')
 
 @description('Optional. Custom configuration for the AI Foundry.')
@@ -129,6 +132,7 @@ module keyVault 'modules/keyVault.bicep' = if (includeAssociatedResources) {
     tags: tags
     enableTelemetry: enableTelemetry
     privateEndpointSubnetResourceId: privateEndpointSubnetResourceId
+    privateEndpointName: string(privateEndpointNames.?foundryKeyVault ?? '')
     privateEndpointResourceGroupResourceId: privateEndpointResourceGroupResourceId
     privateEndpointLocation: privateEndpointLocation
     privateDnsZoneResourceId: keyVaultConfiguration.?privateDnsZoneResourceId
@@ -206,6 +210,7 @@ module cosmosDb 'modules/cosmosDb.bicep' = if (includeAssociatedResources) {
     privateEndpointSubnetResourceId: privateEndpointSubnetResourceId
     privateEndpointResourceGroupResourceId: privateEndpointResourceGroupResourceId
     privateEndpointLocation: privateEndpointLocation
+    privateEndpointName: string(privateEndpointNames.?foundryCosmos ?? '')
     privateDnsZoneResourceId: cosmosDbConfiguration.?privateDnsZoneResourceId
     roleAssignments: cosmosDbConfiguration.?roleAssignments
   }
@@ -278,7 +283,9 @@ module foundryAccountPrivateEndpoint 'br/public:avm/res/network/private-endpoint
   scope: resourceGroup(_privateEndpointRgParts[2], _privateEndpointRgParts[4])
   name: take('module.account.pe.${resourcesName}', 64)
   params: {
-    name: 'pep-${foundryAccount.outputs.name}-account'
+    name: empty(privateEndpointNames.?foundry)
+      ? 'pep-${foundryAccount.outputs.name}-account'
+      : string(privateEndpointNames.?foundry)
     location: privateEndpointLocation
     tags: tags
     subnetResourceId: privateEndpointSubnetResourceId!
@@ -316,7 +323,9 @@ module foundryAccountPrivateEndpointWithoutDns 'br/public:avm/res/network/privat
   scope: resourceGroup(_privateEndpointRgParts[2], _privateEndpointRgParts[4])
   name: take('module.account.pe.nodns.${resourcesName}', 64)
   params: {
-    name: 'pep-${foundryAccount.outputs.name}-account'
+    name: empty(privateEndpointNames.?foundry)
+      ? 'pep-${foundryAccount.outputs.name}-account'
+      : string(privateEndpointNames.?foundry)
     location: privateEndpointLocation
     tags: tags
     subnetResourceId: privateEndpointSubnetResourceId!

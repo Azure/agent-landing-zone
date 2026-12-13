@@ -1,18 +1,34 @@
 function ConvertTo-ScopedComparable {
     param([AllowNull()] $Value, [string]$Path = '')
     if ($null -eq $Value) { return $null }
-    if ($Value -is [string]) { return $Value.Replace("`r`n", "`n").Replace("`r", "`n") }
+    if ($Value -is [string]) {
+        # Bicep propagates the accepted assertion feature to embedded templates.
+        if ($Path.EndsWith('/template/languageVersion') -and $Value -ceq '2.1-experimental') {
+            return '2.0'
+        }
+        return $Value.Replace("`r`n", "`n").Replace("`r", "`n")
+    }
     if ($Value -is [System.Collections.IDictionary]) {
+        if ($Path -ceq '/resources' -or $Path.EndsWith('/template/resources')) {
+            $result = [System.Collections.Generic.List[object]]::new()
+            foreach ($key in $Value.Keys) { $result.Add((ConvertTo-ScopedComparable $Value[$key] "$Path/$key")) }
+            return ,$result.ToArray()
+        }
         $result = [ordered]@{}
         foreach ($key in @($Value.Keys | Sort-Object -CaseSensitive)) {
-            if ($key -ceq '_generator' -and $Path.EndsWith('/metadata')) { continue }
+            if ($Path.EndsWith('/metadata') -and
+                ($key -ceq '_generator' -or $key -clike '_EXPERIMENTAL_*')) { continue }
             $result[$key] = ConvertTo-ScopedComparable $Value[$key] "$Path/$key"
         }
         return $result
     }
     if ($Value -is [System.Collections.IEnumerable]) {
         $result = [System.Collections.Generic.List[object]]::new()
-        foreach ($item in $Value) { $result.Add((ConvertTo-ScopedComparable $item $Path)) }
+        $isResourceCollection = $Path -ceq '/resources' -or $Path.EndsWith('/template/resources')
+        $itemPath = if ($isResourceCollection) { "$Path/[]" } else { $Path }
+        foreach ($item in $Value) {
+            $result.Add((ConvertTo-ScopedComparable $item $itemPath))
+        }
         return ,$result.ToArray()
     }
     return $Value
@@ -23,6 +39,24 @@ function Assert-ScopedValue {
     $a = ConvertTo-Json -InputObject (ConvertTo-ScopedComparable $Actual $Path) -Depth 100 -Compress
     $e = ConvertTo-Json -InputObject (ConvertTo-ScopedComparable $Expected $Path) -Depth 100 -Compress
     if ($a -cne $e) { throw "SCOPED: unreviewed compiled mutation at $Path." }
+}
+
+function Get-ScopedResourceValues {
+    param([AllowNull()] $Resources)
+    if ($null -eq $Resources) { return }
+    if ($Resources -is [System.Collections.IDictionary]) {
+        foreach ($resource in $Resources.Values) { $resource }
+        return
+    }
+    if ($Resources -is [pscustomobject]) {
+        foreach ($property in $Resources.PSObject.Properties) { $property.Value }
+        return
+    }
+    if ($Resources -is [System.Collections.IEnumerable] -and $Resources -isnot [string]) {
+        foreach ($resource in $Resources) { $resource }
+        return
+    }
+    throw 'SCOPED: compiled resources are not an array or symbolic resource map.'
 }
 
 function Invoke-ScopedProjection {
@@ -38,12 +72,48 @@ function Invoke-ScopedProjection {
             return ,$Rule.before
         }
         'array' {
-            if ($Value -isnot [array] -or $Value.Count -ne $Rule.count) { throw "SCOPED: array membership changed at $Path." }
+            if ($Rule.Contains('existingResources') -and $Value -isnot [System.Collections.IDictionary]) {
+                throw "SCOPED: expected symbolic resource collection at $Path."
+            }
+            if ($Value -is [System.Collections.IDictionary] -and $Rule.Contains('symbolicNames')) {
+                $symbolicNames = @($Rule.symbolicNames)
+                if ($Rule.Contains('existingResources')) {
+                    Assert-ScopedValue @($Value.Keys) $symbolicNames "$Path/membership"
+                } else {
+                    Assert-ScopedValue @($Value.Keys | Sort-Object -CaseSensitive) `
+                        @($symbolicNames | Sort-Object -CaseSensitive) "$Path/membership"
+                }
+                $resourceItems = [System.Collections.Generic.List[object]]::new()
+                foreach ($symbol in $symbolicNames) {
+                    $resource = $Value[$symbol]
+                    if ($Rule.Contains('existingResources') -and $Rule.existingResources.Contains($symbol)) {
+                        Assert-ScopedValue $resource $Rule.existingResources[$symbol] "$Path/$symbol"
+                        continue
+                    }
+                    if ($resource -is [System.Collections.IDictionary] -and
+                        $resource.Contains('existing') -and $resource.existing) {
+                        if ($Rule.Contains('existingResources')) {
+                            throw "SCOPED: unexpected existing resource at $Path/$symbol."
+                        }
+                        continue
+                    }
+                    $resourceItems.Add($resource)
+                }
+                $items = $resourceItems.ToArray()
+            }
+            elseif ($Value -is [array]) {
+                $items = $Value
+            }
+            else {
+                $valueType = if ($null -eq $Value) { 'null' } else { $Value.GetType().FullName }
+                throw "SCOPED: array membership changed at $Path (value type '$valueType', symbolic names: $($Rule.Contains('symbolicNames')))."
+            }
+            if ($items.Count -ne $Rule.count) { throw "SCOPED: array membership changed at $Path." }
             foreach ($key in $Rule.changes.Keys) {
                 $index = [int]$key
-                $Value[$index] = Invoke-ScopedProjection $Value[$index] $Rule.changes[$key] "$Path/$index"
+                $items[$index] = Invoke-ScopedProjection $items[$index] $Rule.changes[$key] "$Path/$index"
             }
-            return ,$Value
+            return ,$items
         }
         'object' {
             if ($Value -isnot [System.Collections.IDictionary]) { throw "SCOPED: expected object at $Path." }
@@ -59,6 +129,30 @@ function Invoke-ScopedProjection {
                 }
                 if (-not $Value.Contains($key)) { throw "SCOPED: missing reviewed field at $Path/$key." }
                 if ($change.kind -ceq 'added') {
+                    if ($change.Contains('resourceSymbols')) {
+                        $nestedResources = $Value[$key].properties.template.resources
+                        if ($nestedResources -is [System.Collections.IDictionary]) {
+                            $actualSymbols = @($nestedResources.Keys | Sort-Object -CaseSensitive)
+                        }
+                        elseif ($nestedResources -is [array] -and $nestedResources.Count -eq 0) {
+                            $actualSymbols = @()
+                        }
+                        else {
+                            throw "SCOPED: unexpected nested resource collection at $Path/$key."
+                        }
+                        Assert-ScopedValue $actualSymbols `
+                            @($change.resourceSymbols | Sort-Object -CaseSensitive) `
+                            "$Path/$key/properties/template/resources/membership"
+                        foreach ($resourceGroup in $change.nestedResourceSymbols) {
+                            $resourceGroupResources = $nestedResources[$resourceGroup.symbolicName].properties.template.resources
+                            if ($resourceGroupResources -isnot [System.Collections.IDictionary]) {
+                                throw "SCOPED: unexpected nested resource collection at $Path/$key/$($resourceGroup.symbolicName)."
+                            }
+                            Assert-ScopedValue @($resourceGroupResources.Keys | Sort-Object -CaseSensitive) `
+                                @($resourceGroup.names | Sort-Object -CaseSensitive) `
+                                "$Path/$key/$($resourceGroup.symbolicName)/properties/template/resources/membership"
+                        }
+                    }
                     Assert-ScopedValue $Value[$key] $change.after "$Path/$key"
                     $null = $Value.Remove($key)
                 }
@@ -317,6 +411,14 @@ function ConvertTo-HistoricalFoundationGraph {
     $manifestRule.changes.ailz_tag.before = $foundation.ailz_tag
     $selected = [ordered]@{ resources = $copy.resources; variables = $copy.variables; outputs = $copy.outputs }
     $historical = Invoke-ScopedProjection $selected $fixture.projection
+    # Restore the independently compiled pre-assertion representation so the
+    # Hosted Agent and Storage contracts can keep their original fingerprints.
+    $compilerDelta = Get-Content (Join-Path $PSScriptRoot 'fixtures\bicep-assertion-emission-normalization.json') -Raw |
+        ConvertFrom-Json -AsHashtable -Depth 100
+    $historical.resources = Invoke-ScopedProjection $historical.resources $compilerDelta.projection '/resources'
     foreach ($key in $selected.Keys) { $copy[$key] = $historical[$key] }
+    # Keep the new root input through earlier projections that pin current
+    # parameter membership, then omit it from the historical foundation graph.
+    $null = $copy.parameters.Remove('privateEndpointNames')
     return $copy
 }

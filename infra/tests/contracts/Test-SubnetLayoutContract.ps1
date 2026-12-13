@@ -177,20 +177,23 @@ try {
     Assert-Equal 'ACR waits for serialized BYO completion' ($t.resources.acrTaskAgentPool.dependsOn -contains 'virtualNetworkSubnets') $true
 
     $s = $byo.properties.template
-    $writes = @($s.resources | Where-Object { $_.copy.name -eq 'subnetsM' })[0]
-    $nsgs = @($s.resources | Where-Object { $_.copy.name -eq 'nsgsM' })[0]
+    $subnetWrites = @(Get-ScopedResourceValues $s.resources)
+    $writes = @($subnetWrites | Where-Object { $_.copy.name -eq 'subnetsM' })[0]
+    $nsgs = @($subnetWrites | Where-Object { $_.copy.name -eq 'nsgsM' })[0]
     Assert-Equal 'BYO writes serialized' @($writes.copy.mode, $writes.copy.batchSize) @('serial', 1)
     Assert-Equal 'BYO reserved NSG exclusions' $s.variables.invalidNsgSubnets @('AzureFirewallSubnet', 'AppGatewaySubnet', 'AzureBastionSubnet', 'GatewaySubnet', 'AzureFirewallManagementSubnet')
     Assert-Equal 'No duplicate/unused generic service NSG' $nsgs.condition "[and(and(and(parameters('deploySubnets'), parameters('deployNsgs')), not(contains(variables('invalidNsgSubnets'), parameters('subnets')[copyIndex()].name))), empty(coalesce(tryGet(parameters('subnets')[copyIndex()], 'networkSecurityGroupResourceId'), '')))]"
-    Assert-Equal 'BYO never deploys the complete VNet collection' @($s.resources | Where-Object name -eq 'virtualNetworkDeployment')[0].condition "[and(not(parameters('useExistingVNet')), parameters('deploySubnets'))]"
+    Assert-Equal 'BYO never deploys the complete VNet collection' @($subnetWrites | Where-Object name -eq 'virtualNetworkDeployment')[0].condition "[and(not(parameters('useExistingVNet')), parameters('deploySubnets'))]"
     Assert-Equal 'Child writes honor target subscription' $writes.subscriptionId "[parameters('subscriptionId')]"
     Assert-Equal 'Child writes honor target resource group' $writes.resourceGroup "[parameters('resourceGroupName')]"
     Assert-Equal 'Gateway direct attachment guard' $writes.properties.template.variables.gatewayAttachmentsAreSafe "[or(not(equals(last(split(parameters('name'), '/')), 'GatewaySubnet')), and(and(empty(parameters('networkSecurityGroupId')), empty(parameters('routeTableId'))), empty(parameters('delegations'))))]"
-    Assert-Equal 'Gateway guard actually blocks writes' $writes.properties.template.resources[0].properties.addressPrefix "[if(variables('gatewayAttachmentsAreSafe'), parameters('addressPrefix'), fail('GatewaySubnet must not have an NSG, route table or delegation.'))]"
+    $subnetChildResource = @(Get-ScopedResourceValues $writes.properties.template.resources)[0]
+    Assert-Equal 'Gateway guard actually blocks writes' $subnetChildResource.properties.addressPrefix "[if(variables('gatewayAttachmentsAreSafe'), parameters('addressPrefix'), fail('GatewaySubnet must not have an NSG, route table or delegation.'))]"
 
     $aiNsg = $t.resources.aiGatewayNsg
     Assert-Equal 'AI Gateway NSG creation gate' $aiNsg.condition "[and(and(and(variables('_networkIsolation'), parameters('deploySubnets')), parameters('deployAiGatewaySubnet')), parameters('deployNsgs'))]"
-    $rule = $aiNsg.properties.template.resources[0].properties.securityRules[0]
+    $aiNsgResource = @(Get-ScopedResourceValues $aiNsg.properties.template.resources)[0]
+    $rule = $aiNsgResource.properties.securityRules[0]
     Assert-Equal 'APIM Key Vault HTTPS outbound path' @($rule.name, $rule.properties.direction, $rule.properties.access, $rule.properties.protocol, $rule.properties.destinationPortRange, $rule.properties.destinationAddressPrefix) @('AllowKeyVaultOutbound', 'Outbound', 'Allow', 'Tcp', '443', 'AzureKeyVault')
     $appSubnet = "[if(variables('_networkIsolation'), format('{0}/subnets/{1}', if(variables('_networkIsolation'), if(parameters('useExistingVNet'), parameters('existingVnetResourceId'), reference('virtualNetwork').outputs.resourceId.value), ''), parameters('applicationPeSubnetName')), '')]"
     Assert-Equal 'AMPLS dedicated application subnet with no fallback' $t.resources.privateEndpointPrivateLinkScope.properties.parameters.subnetResourceId "[if(variables('_networkIsolation'), createObject('value', format('{0}/subnets/{1}', if(variables('_networkIsolation'), if(parameters('useExistingVNet'), parameters('existingVnetResourceId'), reference('virtualNetwork').outputs.resourceId.value), ''), parameters('applicationPeSubnetName'))), createObject('value', ''))]"

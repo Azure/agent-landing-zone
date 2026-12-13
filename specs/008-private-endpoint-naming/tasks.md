@@ -18,14 +18,14 @@ merged. Do not implement code in the specification-only change.
 **Purpose**: Establish the complete, provider-parity endpoint inventory before
 implementation.
 
-- [ ] T001 [P] Reconcile every accelerator-owned private endpoint and pinned AVM name input in `infra/bicep/main.bicep`, `infra/bicep/modules/`, and `infra/terraform/main.networking.tf`, then update the key inventory in `specs/008-private-endpoint-naming/data-model.md` and `specs/008-private-endpoint-naming/contracts/private-endpoint-names.md`
+- [X] T001 [P] Reconcile every accelerator-owned private endpoint and pinned AVM name input in `infra/bicep/main.bicep`, `infra/bicep/modules/`, and `infra/terraform/main.networking.tf`, then update the key inventory in `specs/008-private-endpoint-naming/data-model.md` and `specs/008-private-endpoint-naming/contracts/private-endpoint-names.md`
 
 ## Phase 2: Foundational
 
 **Purpose**: Add the optional map to existing azd and provider input paths.
 
-- [ ] T002 Add regression cases for omitted, empty, and supplied `AZURE_PRIVATE_ENDPOINT_NAMES` values, including unchanged generated endpoint and derived NIC names when omitted or empty, in `tests/test_deployment_inputs.py`, `tests/test_private_network_hooks.py`, `infra/tests/Invoke-OfflineContracts.ps1`, and `infra/terraform/tests/networking.tftest.hcl`
-- [ ] T003 Add and pass the optional endpoint-name map through `main.parameters.json`, `config/deployment/input_types.py`, `config/deployment/composition.py`, `config/deployment/terraform_inputs.py`, `scripts/preProvision.ps1`, and `scripts/preProvision.sh`
+- [X] T002 Add regression cases for omitted, empty, and supplied `AZURE_PRIVATE_ENDPOINT_NAMES` values, including unchanged generated endpoint and derived NIC names when omitted or empty, in `tests/test_deployment_inputs.py`, `tests/test_infra_provider_hooks.py`, `infra/tests/contracts/Test-PrivateEndpointNamesContract.ps1`, and `infra/terraform/tests/networking.tftest.hcl`
+- [X] T003 Add and pass the optional endpoint-name map through `main.parameters.json`, `infra/bicep/main.parameters.json`, `config/deployment/input_types.py`, `config/deployment/composition.py`, `config/deployment/terraform_inputs.py`, and `infra/terraform/variables.tf`; verify generic environment import forwards it through `scripts/preProvision.ps1` and `scripts/preProvision.sh`
 
 **Checkpoint**: The same optional map reaches Bicep and Terraform without
 changing current behavior when it is omitted.
@@ -39,10 +39,10 @@ connected service name across both providers.
 through each provider. Verify the deployed endpoint names and confirm service
 names, connectivity, DNS, and output contracts remain unchanged.
 
-- [ ] T004 [P] [US1] Add Bicep offline contract cases for custom names across central, standalone, and AVM-owned endpoints, confirming targets, subnets, permissions, connection settings, DNS, and output contracts remain unchanged in `infra/tests/Invoke-OfflineContracts.ps1`
-- [ ] T005 [P] [US1] Add Terraform plan contract cases for custom application and Foundry endpoint names, confirming targets, subnets, permissions, connection settings, DNS, and output contracts remain unchanged in `infra/terraform/tests/networking.tftest.hcl`
-- [ ] T006 [US1] Apply each supported override to central, standalone, and pinned AVM-owned Bicep private endpoints in `infra/bicep/main.bicep` and the affected files under `infra/bicep/modules/`
-- [ ] T007 [US1] Apply each supported override to application and Foundry Terraform private endpoints in `infra/terraform/main.networking.tf`
+- [X] T004 [P] [US1] Add Bicep offline contract cases for custom names across central, standalone, and AVM-owned endpoints, confirming targets, subnets, permissions, connection settings, DNS, and output contracts remain unchanged in `infra/tests/contracts/Test-PrivateEndpointNamesContract.ps1`
+- [X] T005 [P] [US1] Add Terraform plan contract cases for custom application and Foundry endpoint names, confirming targets, subnets, permissions, connection settings, DNS, and output contracts remain unchanged in `infra/terraform/tests/networking.tftest.hcl`
+- [X] T006 [US1] Apply each supported override to central, standalone, and pinned AVM-owned Bicep private endpoints in `infra/bicep/main.bicep` and the affected files under `infra/bicep/modules/`
+- [X] T007 [US1] Apply each supported override to application and Foundry Terraform private endpoints in `infra/terraform/main.networking.tf`
 
 ## Phase 4: User Story 2 - Keep existing deployments unchanged by default (Priority: P1)
 
@@ -52,7 +52,7 @@ omitted or empty.
 **Independent Test**: Run both provider contract suites with no map and with
 empty values. Compare each effective name to the pre-feature generated name.
 
-- [ ] T008 [US2] Preserve the exact existing fallback expressions for all endpoint names in `infra/bicep/main.bicep`, affected files under `infra/bicep/modules/`, and `infra/terraform/main.networking.tf`
+- [X] T008 [US2] Preserve the exact existing fallback expressions for all endpoint names in `infra/bicep/main.bicep`, affected files under `infra/bicep/modules/`, and `infra/terraform/main.networking.tf`
 
 ## Phase 5: User Story 3 - Name endpoints when first created (Priority: P2)
 
@@ -64,7 +64,7 @@ operator documentation states the different Terraform replacement and Bicep
 incremental-deployment risks without offering migration or cleanup behavior.
 
 - [ ] T009 [P] [US3] Update affected operator pages in the `Azure/AI-Landing-Zones` documentation source with the creation-time map example, unchanged defaults, and unsupported-existing-name warning
-- [ ] T010 [P] [US3] Verify the lifecycle warning and example in `specs/008-private-endpoint-naming/quickstart.md` match the shipped input and provider behavior
+- [X] T010 [P] [US3] Verify the lifecycle warning and example in `specs/008-private-endpoint-naming/quickstart.md` match the shipped input and provider behavior
 
 ## Phase 6: User Story 4 - Reject invalid and conflicting names (Priority: P2)
 
@@ -77,9 +77,9 @@ duplicates in one target resource group, and valid overrides for disabled
 endpoints. Confirm actionable failures for invalid input and no endpoint
 creation for disabled services.
 
-- [ ] T011 [US4] Add regression cases for malformed JSON, unknown keys, invalid names, duplicate effective names, disabled endpoints, and derived NIC-name validity and collisions in `tests/test_deployment_inputs.py`, `tests/test_private_network.py`, `infra/tests/Invoke-OfflineContracts.ps1`, and `infra/terraform/tests/networking.tftest.hcl`
-- [ ] T012 [US4] Implement shared map, key, endpoint-name, derived NIC-name syntax, and duplicate effective endpoint/NIC-name validation with actionable pre-provisioning errors in `config/deployment/input_types.py`, `config/deployment/composition.py`, and `config/deployment/terraform_inputs.py`; follow `specs/008-private-endpoint-naming/data-model.md` for `Private Endpoint Name Override.logicalKey`, `Private Endpoint Name Override.name`, `Private Endpoint.effectiveName`, and `Private Endpoint.derivedNicName`
-- [ ] T013 [US4] Add provider assertions for unique effective endpoint and derived NIC names in each target resource group in `infra/bicep/modules/networking/private-endpoints.bicep`, `infra/bicep/modules/networking/private-endpoint.bicep`, `infra/terraform/main.networking.tf`, `infra/tests/Invoke-OfflineContracts.ps1`, and `infra/terraform/tests/networking.tftest.hcl`
+- [X] T011 [US4] Add regression cases for malformed JSON, unknown keys, invalid names, duplicate effective names, disabled endpoints, and derived NIC-name validity and collisions in `tests/test_deployment_inputs.py`, `infra/tests/contracts/Test-PrivateEndpointNamesContract.ps1`, and `infra/terraform/tests/networking.tftest.hcl`; verify existing private-network tests remain unchanged
+- [X] T012 [US4] Implement shared map, key, endpoint-name, derived NIC-name syntax, and duplicate effective endpoint/NIC-name validation with actionable pre-provisioning errors in `config/deployment/input_types.py`, `config/deployment/composition.py`, and `config/deployment/terraform_inputs.py`; follow `specs/008-private-endpoint-naming/data-model.md` for `Private Endpoint Name Override.logicalKey`, `Private Endpoint Name Override.name`, `Private Endpoint.effectiveName`, and `Private Endpoint.derivedNicName`
+- [X] T013 [US4] Add provider assertions for unique effective endpoint and derived NIC names in each target resource group in `infra/bicep/main.bicep`, `infra/terraform/main.networking.tf`, `infra/tests/contracts/Test-PrivateEndpointNamesContract.ps1`, and `infra/terraform/tests/networking.tftest.hcl`
 
 ## Final Phase: Polish and Cross-Cutting Concerns
 
@@ -124,7 +124,7 @@ contract.
 ### User Story 1
 
 ```text
-Task: Add Bicep offline custom-name cases in infra/tests/Invoke-OfflineContracts.ps1
+Task: Add Bicep offline custom-name cases in infra/tests/contracts/Test-PrivateEndpointNamesContract.ps1
 Task: Add Terraform custom-name cases in infra/terraform/tests/networking.tftest.hcl
 ```
 

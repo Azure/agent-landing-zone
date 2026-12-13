@@ -16,6 +16,7 @@
     ],
     "afterKeys": [
       "$schema",
+      "asserts",
       "languageVersion",
       "contentVersion",
       "metadata",
@@ -33,6 +34,8 @@
           "_generator"
         ],
         "afterKeys": [
+          "_EXPERIMENTAL_FEATURES_ENABLED",
+          "_EXPERIMENTAL_WARNING",
           "_generator"
         ],
         "changes": {
@@ -563,11 +566,13 @@
           "vmImagePublisher",
           "vmImageOffer",
           "vmImageVersion",
-          "storageAccountContainersList"
+          "storageAccountContainersList",
+          "privateEndpointNames"
         ],
         "afterKeys": [
           "environmentName",
           "applicationResourceGroupName",
+          "privateEndpointNames",
           "networkResourceGroupName",
           "location",
           "cosmosLocation",
@@ -1046,6 +1051,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -1078,6 +1084,12 @@
                         }
                       },
                       "resources": [
+                        {
+                          "existing": true,
+                          "type": "Microsoft.ContainerRegistry/registries",
+                          "apiVersion": "2023-11-01-preview",
+                          "name": "[parameters('registryName')]"
+                        },
                         {
                           "type": "Microsoft.ContainerRegistry/registries/agentPools",
                           "apiVersion": "2019-06-01-preview",
@@ -1226,6 +1238,7 @@
                     "afterKeys": [
                       "$schema",
                       "contentVersion",
+                      "languageVersion",
                       "metadata",
                       "parameters",
                       "resources",
@@ -1238,6 +1251,8 @@
                           "_generator"
                         ],
                         "afterKeys": [
+                          "_EXPERIMENTAL_FEATURES_ENABLED",
+                          "_EXPERIMENTAL_WARNING",
                           "_generator"
                         ],
                         "changes": {
@@ -1282,7 +1297,7 @@
                               "metadata": {
                                 "description": "Client ID of the identity."
                               },
-                              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                              "value": "[reference('identity').clientId]"
                             }
                           }
                         }
@@ -1407,6 +1422,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -1474,7 +1490,7 @@
                             "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', parameters('dataOwnerRoleGuid'))]"
                           },
                           "dependsOn": [
-                            "[resourceId('Microsoft.AppConfiguration/configurationStores', parameters('name'))]"
+                            "store"
                           ]
                         }
                       ],
@@ -1489,7 +1505,7 @@
                         },
                         "properties": {
                           "type": "object",
-                          "value": "[reference(resourceId('Microsoft.AppConfiguration/configurationStores', parameters('name')), '2024-05-01')]"
+                          "value": "[reference('store')]"
                         }
                       }
                     }
@@ -1836,6 +1852,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -1882,7 +1899,7 @@
                         },
                         "properties": {
                           "type": "object",
-                          "value": "[reference(resourceId('Microsoft.Insights/components', parameters('name')), '2020-02-02')]"
+                          "value": "[reference('component')]"
                         }
                       }
                     }
@@ -2708,6 +2725,7 @@
                   },
                   "template": {
                     "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "languageVersion": "2.0",
                     "contentVersion": "1.0.0.0",
                     "metadata": {
                       "_generator": {
@@ -2751,14 +2769,14 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       },
                       "clientId": {
                         "type": "string",
                         "metadata": {
                           "description": "Client ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                        "value": "[reference('identity').clientId]"
                       }
                     }
                   }
@@ -2890,6 +2908,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -2933,7 +2952,7 @@
                         },
                         "identity": {
                           "type": "object",
-                          "value": "[reference(resourceId('Microsoft.App/managedEnvironments', parameters('name')), '2025-01-01', 'full').identity]"
+                          "value": "[reference('environment', '2025-01-01', 'full').identity]"
                         }
                       }
                     }
@@ -3016,6 +3035,7 @@
                   },
                   "template": {
                     "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "languageVersion": "2.0",
                     "contentVersion": "1.0.0.0",
                     "metadata": {
                       "_generator": {
@@ -3059,14 +3079,14 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       },
                       "clientId": {
                         "type": "string",
                         "metadata": {
                           "description": "Client ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                        "value": "[reference('identity').clientId]"
                       }
                     }
                   }
@@ -3212,6 +3232,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -3338,6 +3359,7 @@
                   },
                   "template": {
                     "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "languageVersion": "2.0",
                     "contentVersion": "1.0.0.0",
                     "metadata": {
                       "_generator": {
@@ -3381,14 +3403,14 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       },
                       "clientId": {
                         "type": "string",
                         "metadata": {
                           "description": "Client ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                        "value": "[reference('identity').clientId]"
                       }
                     }
                   }
@@ -3635,6 +3657,7 @@
                   },
                   "template": {
                     "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    "languageVersion": "2.0",
                     "contentVersion": "1.0.0.0",
                     "metadata": {
                       "_generator": {
@@ -3678,14 +3701,14 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       },
                       "clientId": {
                         "type": "string",
                         "metadata": {
                           "description": "Client ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                        "value": "[reference('identity').clientId]"
                       }
                     }
                   }
@@ -4112,6 +4135,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -4457,6 +4481,7 @@
                     "kind": "added",
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                      "languageVersion": "2.0",
                       "contentVersion": "1.0.0.0",
                       "metadata": {
                         "_generator": {
@@ -4503,7 +4528,7 @@
                             "linkedResourceId": "[parameters('workspaceResourceId')]"
                           },
                           "dependsOn": [
-                            "[resourceId('microsoft.insights/privateLinkScopes', parameters('name'))]"
+                            "privateLinkScope"
                           ]
                         },
                         {
@@ -4514,7 +4539,7 @@
                             "linkedResourceId": "[parameters('appInsightsResourceId')]"
                           },
                           "dependsOn": [
-                            "[resourceId('microsoft.insights/privateLinkScopes', parameters('name'))]"
+                            "privateLinkScope"
                           ]
                         }
                       ],
@@ -4712,6 +4737,7 @@
                     "afterKeys": [
                       "$schema",
                       "contentVersion",
+                      "languageVersion",
                       "metadata",
                       "parameters",
                       "resources",
@@ -4724,6 +4750,8 @@
                           "_generator"
                         ],
                         "afterKeys": [
+                          "_EXPERIMENTAL_FEATURES_ENABLED",
+                          "_EXPERIMENTAL_WARNING",
                           "_generator"
                         ],
                         "changes": {
@@ -4768,7 +4796,7 @@
                               "metadata": {
                                 "description": "Client ID of the identity."
                               },
-                              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                              "value": "[reference('identity').clientId]"
                             }
                           }
                         }
@@ -4922,6 +4950,7 @@
                     "afterKeys": [
                       "$schema",
                       "contentVersion",
+                      "languageVersion",
                       "metadata",
                       "parameters",
                       "resources",
@@ -4934,6 +4963,8 @@
                           "_generator"
                         ],
                         "afterKeys": [
+                          "_EXPERIMENTAL_FEATURES_ENABLED",
+                          "_EXPERIMENTAL_WARNING",
                           "_generator"
                         ],
                         "changes": {
@@ -4978,7 +5009,7 @@
                               "metadata": {
                                 "description": "Client ID of the identity."
                               },
-                              "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').clientId]"
+                              "value": "[reference('identity').clientId]"
                             }
                           }
                         }

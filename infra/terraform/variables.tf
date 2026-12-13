@@ -280,6 +280,31 @@ variable "privateEndpointLocation" {
   type    = string
   default = ""
 }
+variable "privateEndpointNames" {
+  type     = map(string)
+  default  = {}
+  nullable = false
+  validation {
+    condition = alltrue([
+      for key in keys(var.privateEndpointNames) : contains([
+        "postgresql", "durableTask", "storage", "cosmos", "search", "keyVault",
+        "appConfig", "containerApps", "acr", "speech", "ampls", "foundrySearch",
+        "foundryStorage", "foundry", "foundryCosmos", "foundryKeyVault",
+      ], key)
+    ])
+    error_message = "privateEndpointNames contains an unsupported key. Use a documented private endpoint logical key."
+  }
+  validation {
+    condition = alltrue([
+      for name in values(var.privateEndpointNames) :
+      name == "" || (
+        length(name) >= 2 && length(name) <= 64 &&
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}[A-Za-z0-9_]$", name))
+      )
+    ])
+    error_message = "Private endpoint names must be empty or 2-64 ASCII characters, starting with a letter or digit and ending with a letter, digit, or underscore."
+  }
+}
 variable "privateEndpointResourceGroupName" {
   type    = string
   default = ""

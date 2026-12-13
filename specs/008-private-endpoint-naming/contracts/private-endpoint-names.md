@@ -22,10 +22,12 @@ flags and prerequisites continue to determine which endpoints are created.
 
 ## Supported Keys
 
-Use the current logical inventory in [data-model.md](../data-model.md).
-The implementation must reconcile this inventory against both providers and
-all pinned Bicep AVM modules before shipping. Unknown keys are errors, not
-silently ignored input.
+Use the 16-key inventory in [data-model.md](../data-model.md), which maps each
+Terraform endpoint collection entry to its Bicep creation path. The stable
+`foundrySearch` key also covers Bicep's internal `aiFoundrySearch` entry.
+Pinned AVM interfaces support explicit names for the AVM-owned Foundry Cosmos
+and Key Vault endpoints. Keep their existing AVM creation paths and defaults.
+Unknown keys are errors, not silently ignored input.
 
 ## Resolution
 
@@ -48,15 +50,17 @@ Source: [Azure resource naming rules](https://learn.microsoft.com/en-us/azure/az
 
 ## Derived Network Interface Names
 
-Preserve the current `customNetworkInterfaceName` derivation for each endpoint.
-The central Bicep and Terraform declarations currently use `nic-` followed by
-the effective endpoint name. Reconcile service-module and pinned AVM behavior
-before implementation. Where a custom NIC name is explicitly derived, validate
-the resulting `Microsoft.Network/networkInterfaces` name and uniqueness in
-the endpoint resource group's scope. Azure allows 1-80 characters, the same
-alphanumeric, underscore, period and hyphen character set, an alphanumeric
-first character, and an alphanumeric or underscore last character. The current
-`nic-` derivation is 6-68 characters for valid endpoint names.
+Preserve the current provider-specific `customNetworkInterfaceName` behavior.
+Terraform derives `nic-<effective endpoint name>` for both endpoint
+collections. Bicep derives that name for application endpoints, PostgreSQL,
+AMPLS and Foundry Search. Bicep's AVM-owned Foundry account, storage, Cosmos
+and Key Vault endpoints do not set a custom NIC name and retain their AVM/Azure
+default. Where a custom NIC name is explicitly derived, validate the resulting
+`Microsoft.Network/networkInterfaces` name and uniqueness in the endpoint
+resource group's scope. Azure allows 1-80 characters, the same alphanumeric,
+underscore, period and hyphen character set, an alphanumeric first character,
+and an alphanumeric or underscore last character. The current `nic-`
+derivation is 6-68 characters for valid endpoint names.
 
 ## Outputs and Previews
 

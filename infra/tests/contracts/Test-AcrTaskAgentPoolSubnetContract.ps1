@@ -302,7 +302,7 @@ try {
     Test-Equal 'Effective route-table selection preserves BYO passthrough and deterministic managed ID' `
         ([string]$subnetGraph.variables._effectiveRouteTableId) "[if(variables('_hasExistingRouteTable'), parameters('hubIntegrationExistingRouteTableResourceId'), if(variables('_createRouteTable'), resourceId(variables('_networkResourceGroupName'), 'Microsoft.Network/routeTables', format('{0}{1}', variables('_1.abbrs').networking.routeTable, parameters('resourceToken'))), ''))]"
 
-    $children = @($subnets.properties.template.resources)
+    $children = @(Get-ScopedResourceValues $subnets.properties.template.resources)
     Test-Equal 'Subnet orchestrator retains exactly three child deployment declarations' $children.Count 3
     foreach ($child in $children) {
         Test-Equal "Child $($child.name) is a scoped deployment" `
@@ -326,14 +326,12 @@ try {
     Test-Equal 'Subnet child targets a named VNet/subnet, not a whole VNet' `
         $subnetChild.properties.parameters.name.value "[format('{0}/{1}', parameters('vnetName'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name)]"
     Test-Set 'Subnet child waits for its cross-scope NSG' $subnetChild.dependsOn @(
-        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('subscriptionId'), parameters('resourceGroupName')), 'Microsoft.Resources/deployments', format('{0}{1}-{2}', parameters('prefix'), parameters('vnetName'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name))]"
+        "[format('nsgsM[{0}]', range(0, length(parameters('subnets')))[copyIndex()])]"
     )
     $excluded = @($subnets.properties.template.variables.invalidNsgSubnets)
     Test-Equal 'Generic NSG exclusions retain reserved service subnets including Basic management' `
         $excluded @('AzureFirewallSubnet', 'AppGatewaySubnet', 'AzureBastionSubnet', 'GatewaySubnet', 'AzureFirewallManagementSubnet')
-    $selection = @'
-[if(not(empty(coalesce(tryGet(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]], 'networkSecurityGroupResourceId'), ''))), createObject('value', string(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].networkSecurityGroupResourceId)), if(and(parameters('deployNsgs'), not(contains(variables('invalidNsgSubnets'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name))), createObject('value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('subscriptionId'), parameters('resourceGroupName')), 'Microsoft.Resources/deployments', format('{0}{1}-{2}', parameters('prefix'), parameters('vnetName'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name)), '2025-04-01').outputs.id.value), createObject('value', '')))]
-'@
+    $selection = "[if(not(empty(coalesce(tryGet(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]], 'networkSecurityGroupResourceId'), ''))), createObject('value', string(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].networkSecurityGroupResourceId)), if(and(parameters('deployNsgs'), not(contains(variables('invalidNsgSubnets'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name))), createObject('value', reference(format('nsgsM[{0}]', range(0, length(parameters('subnets')))[copyIndex()])).outputs.id.value), createObject('value', '')))]"
     Test-Equal '#168 explicit NSG selection precedes the unchanged generic fallback' `
         $subnetChild.properties.parameters.networkSecurityGroupId $selection
     Test-Equal '#168 dedicated Bastion NSG stays gated on Bastion and NSGs' `
@@ -365,7 +363,7 @@ try {
             Test-Equal "#168 $($case.Name)" $selected $case.Expected
         }
     }
-    $subnetResources = @($subnetChild.properties.template.resources)
+    $subnetResources = @(Get-ScopedResourceValues $subnetChild.properties.template.resources)
     Test-Equal 'Child template contains only one subnet resource' $subnetResources.Count 1
     if ($subnetResources.Count -eq 1) {
         $resource = $subnetResources[0]

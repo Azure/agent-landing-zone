@@ -41,8 +41,8 @@ try {
     Contains $t.variables._postgreSqlBasic @('deployPostgreSql', '_networkIsolation') 'Basic gate.'
     Contains $t.resources.containerAppsPostgreSqlNat.condition @('_postgreSqlBasic') 'Dedicated NAT gate.'
     $nat = $t.resources.containerAppsPostgreSqlNat.properties.template
-    $gateway = @($nat.resources | Where-Object type -eq 'Microsoft.Network/natGateways')[0]
-    $publicIp = @($nat.resources | Where-Object type -eq 'Microsoft.Network/publicIPAddresses')[0]
+    $gateway = $nat.resources.natGateway
+    $publicIp = $nat.resources.publicIp
     Assert ($gateway.sku.name -ceq 'Standard') 'Standard NAT.'
     Assert ($publicIp.sku.name -ceq 'Standard') 'Standard public IP.'
     Assert ($publicIp.properties.publicIPAddressVersion -ceq 'IPv4') 'IPv4 public IP.'
@@ -84,7 +84,7 @@ try {
         Assert ($null -eq $t.outputs.$name) "Bicep PG key must be adapter-owned: $name"
     }
     Contains $t.outputs.VNET_RESOURCE_ID.value @('_acaVnetIntegration', 'existingVnetResourceId', 'virtualNetwork') 'Adapter can locate the effective Basic/isolated VNet.'
-    Contains $nat.outputs.publicIpAddress.value @('publicIpName', 'ipAddress') 'Actual egress IP remains available inside foundation.'
+    Assert ($nat.outputs.publicIpAddress.value -ceq "[reference('publicIp').ipAddress]") 'Actual egress IP remains available inside foundation.'
     # Check both tracked seeds, including explicit typed ranges with no env alias.
     foreach ($file in @((Join-Path $PSScriptRoot '../../../main.parameters.json'), (Join-Path $PSScriptRoot '../../bicep/main.parameters.json'))) {
         $seed = (Get-Content $file -Raw | ConvertFrom-Json -Depth 100).parameters
