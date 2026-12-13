@@ -234,13 +234,13 @@ module consumer 'nsg-mod.bicep' = {
     $expectedPgNatId = "resourceId(variables('_networkResourceGroupName'), 'Microsoft.Network/natGateways', format('{0}aca-postgresql-{1}', variables('_1.abbrs').networking.natGateway, parameters('resourceToken')))"
 
     Assert-Equal 'bastionNsg module scope and name match deterministic resourceId' `
-        @($t.resources.bastionNsg.subscriptionId, $t.resources.bastionNsg.resourceGroup, $t.resources.bastionNsg.properties.parameters.name.value, $t.resources.bastionNsg.properties.template.resources[0].type) `
+        @($t.resources.bastionNsg.subscriptionId, $t.resources.bastionNsg.resourceGroup, $t.resources.bastionNsg.properties.parameters.name.value, $t.resources.bastionNsg.properties.template.resources.bastionNsg.type) `
         @($null, "[variables('_networkResourceGroupName')]", "[format('nsg-{0}-{1}', variables('resourceNames').vnetName, parameters('azureBastionSubnetName'))]", 'Microsoft.Network/networkSecurityGroups')
     Assert-Equal 'appGwNsg module scope and name match deterministic resourceId' `
-        @($t.resources.appGwNsg.subscriptionId, $t.resources.appGwNsg.resourceGroup, $t.resources.appGwNsg.properties.parameters.name.value, $t.resources.appGwNsg.properties.template.resources[0].type) `
+        @($t.resources.appGwNsg.subscriptionId, $t.resources.appGwNsg.resourceGroup, $t.resources.appGwNsg.properties.parameters.name.value, $t.resources.appGwNsg.properties.template.resources.appGwNsg.type) `
         @($null, "[variables('_networkResourceGroupName')]", "[format('nsg-{0}-{1}', variables('resourceNames').vnetName, parameters('azureAppGatewaySubnetName'))]", 'Microsoft.Network/networkSecurityGroups')
     Assert-Equal 'aiGatewayNsg module cross-sub/RG scope and name match deterministic resourceId' `
-        @($t.resources.aiGatewayNsg.subscriptionId, $t.resources.aiGatewayNsg.resourceGroup, $t.resources.aiGatewayNsg.properties.parameters.name.value, $t.resources.aiGatewayNsg.properties.template.resources[0].type) `
+        @($t.resources.aiGatewayNsg.subscriptionId, $t.resources.aiGatewayNsg.resourceGroup, $t.resources.aiGatewayNsg.properties.parameters.name.value, $t.resources.aiGatewayNsg.properties.template.resources.nsg.type) `
         @(
             "[if(parameters('useExistingVNet'), variables('varExistingVnetSubscriptionId'), subscription().subscriptionId)]",
             "[if(parameters('useExistingVNet'), variables('varExistingVnetResourceGroupName'), variables('_networkResourceGroupName'))]",
@@ -248,9 +248,9 @@ module consumer 'nsg-mod.bicep' = {
             'Microsoft.Network/networkSecurityGroups'
         )
     Assert-Equal 'routeTable module scope and name match deterministic resourceId' `
-        @($t.resources.routeTable.subscriptionId, $t.resources.routeTable.resourceGroup, $t.resources.routeTable.properties.parameters.name.value, $t.resources.routeTable.properties.template.resources[0].type) `
+        @($t.resources.routeTable.subscriptionId, $t.resources.routeTable.resourceGroup, $t.resources.routeTable.properties.parameters.name.value, $t.resources.routeTable.properties.template.resources.routeTable.type) `
         @($null, "[variables('_networkResourceGroupName')]", "[format('{0}{1}', variables('_1.abbrs').networking.routeTable, parameters('resourceToken'))]", 'Microsoft.Network/routeTables')
-    $natTypes = @($t.resources.natGateway.properties.template.resources | ForEach-Object { $_.type })
+    $natTypes = @(Get-ScopedResourceValues $t.resources.natGateway.properties.template.resources | ForEach-Object { $_.type })
     Assert-True 'natGateway module deploys Microsoft.Network/natGateways' ($natTypes -contains 'Microsoft.Network/natGateways')
     Assert-Equal 'natGateway module scope and name match deterministic resourceId' `
         @($t.resources.natGateway.subscriptionId, $t.resources.natGateway.resourceGroup, $t.resources.natGateway.properties.parameters.name.value) `

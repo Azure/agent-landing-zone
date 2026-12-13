@@ -10,6 +10,13 @@ function ConvertTo-PortableGraph {
     param($Value, [string]$Path = '')
     if ($Value -is [string]) { return $Value.Replace("`r`n", "`n") }
     if ($Value -is [System.Collections.IDictionary]) {
+        if ($Path -ceq '/resources' -or $Path.EndsWith('/template/resources')) {
+            $result = [System.Collections.Generic.List[object]]::new()
+            foreach ($key in $Value.Keys) {
+                $result.Add((ConvertTo-PortableGraph $Value[$key] "$Path/$key"))
+            }
+            return ,$result.ToArray()
+        }
         $result = [ordered]@{}
         [string[]]$keys = @($Value.Keys)
         [Array]::Sort($keys, [StringComparer]::Ordinal)
@@ -21,7 +28,9 @@ function ConvertTo-PortableGraph {
     }
     if ($Value -is [System.Collections.IEnumerable]) {
         $result = [System.Collections.Generic.List[object]]::new()
-        foreach ($item in $Value) { $result.Add((ConvertTo-PortableGraph $item $Path)) }
+        $isResourceCollection = $Path -ceq '/resources' -or $Path.EndsWith('/template/resources')
+        $itemPath = if ($isResourceCollection) { "$Path/[]" } else { $Path }
+        foreach ($item in $Value) { $result.Add((ConvertTo-PortableGraph $item $itemPath)) }
         return ,$result.ToArray()
     }
     return $Value
@@ -103,15 +112,38 @@ param project = $($expressions.capabilityHost)
     & az bicep build --file $projectFile --outfile (Join-Path $scratch 'project.json') --only-show-errors
     if ($LASTEXITCODE -ne 0) { throw 'Project-module compilation failed.' }
     $compiled = Get-Content -LiteralPath (Join-Path $scratch 'project.json') -Raw | ConvertFrom-Json -AsHashtable
+    $resourceSymbols = @($compiled.resources.Keys | Sort-Object -CaseSensitive)
+    $expectedResourceSymbols = @(
+        'accountCapabilityHost',
+        'aiSearch',
+        'aiSearchConnectionResource',
+        'aiSearchRoleAssignments',
+        'capabilityHost',
+        'cosmosDb',
+        'cosmosDbConnectionResource',
+        'cosmosDbRoleAssignments',
+        'cosmosDbSqlRoleAssignments',
+        'foundryAccount',
+        'project',
+        'projectLock',
+        'storageAccount',
+        'storageAccountConnectionResource',
+        'storageAccountContainerRoleAssignments',
+        'storageAccountRoleAssignments'
+    )
+    if ((ConvertTo-Json -InputObject $resourceSymbols -Compress) -cne
+        (ConvertTo-Json -InputObject $expectedResourceSymbols -Compress)) {
+        throw 'Project module resource symbolic names changed.'
+    }
     $compiled.resources.accountCapabilityHost.name = 'HOST_NAME_EXPRESSION'
     $compiled.resources.capabilityHost.name = 'HOST_NAME_EXPRESSION'
     $baseline = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'foundry-capability-host-graph.baseline.json') -Raw | ConvertFrom-Json -AsHashtable
     foreach ($section in @('resources', 'outputs', 'variables')) {
-        $portable = ConvertTo-PortableGraph $compiled[$section]
+        $portable = ConvertTo-PortableGraph $compiled[$section] "/$section"
         $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $portable -Compress -Depth 100))
         $actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         if ($actual -cne $baseline.portable[$section]) {
-            throw "Unexpected project $section graph drift beyond the two approved name expressions."
+            throw "Unexpected project $section graph drift beyond the two approved name expressions: expected $($baseline.portable[$section]), got $actual."
         }
         $checks++
     }

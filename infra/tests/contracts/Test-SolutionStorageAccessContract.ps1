@@ -76,23 +76,60 @@ function Assert-Contract {
     if (-not $Condition) { throw "CONTRACT: $Message" }
 }
 
+function Get-CanonicalResourceCollection {
+    param(
+        [Parameter(Mandatory)] $Resources,
+        [Parameter(Mandatory)] [string]$Path,
+        [switch]$PreserveGeneratorMetadata
+    )
+    $items = if ($Resources -is [System.Collections.IDictionary]) {
+        @($Resources.Values)
+    } elseif ($Resources -is [pscustomobject]) {
+        @($Resources.PSObject.Properties | ForEach-Object Value)
+    } else {
+        @($Resources)
+    }
+    $canonicalItems = foreach ($item in $items) {
+        ConvertTo-Canonical $item -PreserveGeneratorMetadata:$PreserveGeneratorMetadata -Path "$Path/[]"
+    }
+    return ,@($canonicalItems)
+}
+
 function ConvertTo-Canonical {
-    param([AllowNull()]$Value, [switch]$PreserveGeneratorMetadata)
+    param(
+        [AllowNull()]$Value,
+        [switch]$PreserveGeneratorMetadata,
+        [string]$Path = ''
+    )
     if ($null -eq $Value) { return $null }
-    if ($Value -is [string]) { return $Value.Replace("`r`n", "`n").Replace("`r", "`n") }
+    if ($Value -is [string]) {
+        if ($Path.EndsWith('/languageVersion') -and $Value -ceq '2.1-experimental') {
+            return '2.0'
+        }
+        return $Value.Replace("`r`n", "`n").Replace("`r", "`n")
+    }
     if ($Value -is [System.Collections.IDictionary]) {
         $result = [ordered]@{}
         [string[]]$keys = @($Value.Keys)
         [Array]::Sort($keys, [StringComparer]::Ordinal)
         foreach ($key in $keys) {
-            if ($key -ceq '_generator' -and -not $PreserveGeneratorMetadata) { continue }
-            $result[$key] = ConvertTo-Canonical $Value[$key] -PreserveGeneratorMetadata:($PreserveGeneratorMetadata -or $key -cin @('_manifest', '$fxv#0'))
+            if ($key -clike '_EXPERIMENTAL_*' -or ($key -ceq '_generator' -and -not $PreserveGeneratorMetadata)) { continue }
+            if ($key -ceq 'resources' -and $Path.EndsWith('/template')) {
+                $result[$key] = Get-CanonicalResourceCollection -Resources $Value[$key] -Path "$Path/resources" `
+                    -PreserveGeneratorMetadata:$PreserveGeneratorMetadata
+            } else {
+                $result[$key] = ConvertTo-Canonical $Value[$key] `
+                    -PreserveGeneratorMetadata:($PreserveGeneratorMetadata -or $key -cin @('_manifest', '$fxv#0')) `
+                    -Path "$Path/$key"
+            }
         }
         return $result
     }
     if ($Value -is [System.Collections.IEnumerable]) {
         $result = [System.Collections.Generic.List[object]]::new()
-        foreach ($item in $Value) { $result.Add((ConvertTo-Canonical $item -PreserveGeneratorMetadata:$PreserveGeneratorMetadata)) }
+        foreach ($item in $Value) {
+            $result.Add((ConvertTo-Canonical $item -PreserveGeneratorMetadata:$PreserveGeneratorMetadata -Path "$Path/[]"))
+        }
         return ,$result.ToArray()
     }
     return $Value

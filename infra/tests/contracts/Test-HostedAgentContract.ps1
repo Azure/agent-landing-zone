@@ -31,21 +31,48 @@ function Add-Pass {
     Write-Host "  [PASS] $Message" -ForegroundColor Green
 }
 
+function Get-CanonicalResourceCollection {
+    param(
+        [Parameter(Mandatory)] $Resources,
+        [Parameter(Mandatory)] [string]$Path
+    )
+    $items = if ($Resources -is [System.Collections.IDictionary]) {
+        @($Resources.Values)
+    } elseif ($Resources -is [pscustomobject]) {
+        @($Resources.PSObject.Properties | ForEach-Object Value)
+    } else {
+        @($Resources)
+    }
+    $canonicalItems = foreach ($item in $items) {
+        ConvertTo-ContractCanonicalValue -Value $item -IgnoreGeneratedMetadata -Path "$Path/[]"
+    }
+    return ,@($canonicalItems)
+}
+
 function ConvertTo-ContractCanonicalValue {
     param(
         [AllowNull()] $Value,
-        [switch]$IgnoreGeneratedMetadata
+        [switch]$IgnoreGeneratedMetadata,
+        [string]$Path = ''
     )
 
     if ($null -eq $Value) { return $null }
     if ($Value -is [string]) {
+        if ($Path.EndsWith('/languageVersion') -and $Value -ceq '2.1-experimental') {
+            return '2.0'
+        }
         return $Value.Replace("`r`n", "`n").Replace("`r", "`n")
     }
     if ($Value -is [System.Collections.IDictionary]) {
         $result = [ordered]@{}
         foreach ($key in $Value.Keys) {
-            if ($IgnoreGeneratedMetadata -and $key -eq '_generator') { continue }
-            $result[$key] = ConvertTo-ContractCanonicalValue -Value $Value[$key] -IgnoreGeneratedMetadata:$IgnoreGeneratedMetadata
+            if ($key -clike '_EXPERIMENTAL_*' -or ($IgnoreGeneratedMetadata -and $key -eq '_generator')) { continue }
+            if ($key -ceq 'resources' -and $Path.EndsWith('/template')) {
+                $result[$key] = Get-CanonicalResourceCollection -Resources $Value[$key] -Path "$Path/resources"
+            } else {
+                $result[$key] = ConvertTo-ContractCanonicalValue -Value $Value[$key] `
+                    -IgnoreGeneratedMetadata:$IgnoreGeneratedMetadata -Path "$Path/$key"
+            }
         }
         return $result
     }
@@ -53,14 +80,20 @@ function ConvertTo-ContractCanonicalValue {
         $result = [ordered]@{}
         foreach ($property in $Value.PSObject.Properties) {
             if ($IgnoreGeneratedMetadata -and $property.Name -eq '_generator') { continue }
-            $result[$property.Name] = ConvertTo-ContractCanonicalValue -Value $property.Value -IgnoreGeneratedMetadata:$IgnoreGeneratedMetadata
+            if ($property.Name -ceq 'resources' -and $Path.EndsWith('/template')) {
+                $result[$property.Name] = Get-CanonicalResourceCollection -Resources $property.Value -Path "$Path/resources"
+            } else {
+                $result[$property.Name] = ConvertTo-ContractCanonicalValue -Value $property.Value `
+                    -IgnoreGeneratedMetadata:$IgnoreGeneratedMetadata -Path "$Path/$($property.Name)"
+            }
         }
         return $result
     }
     if ($Value -is [System.Collections.IEnumerable]) {
         $result = [System.Collections.Generic.List[object]]::new()
         foreach ($item in $Value) {
-            $result.Add((ConvertTo-ContractCanonicalValue -Value $item -IgnoreGeneratedMetadata:$IgnoreGeneratedMetadata))
+            $result.Add((ConvertTo-ContractCanonicalValue -Value $item `
+                -IgnoreGeneratedMetadata:$IgnoreGeneratedMetadata -Path "$Path/[]"))
         }
         return ,$result.ToArray()
     }
@@ -73,12 +106,9 @@ function Get-ObjectHash {
         [switch]$NormalizeGeneratedContent
     )
 
-    if ($NormalizeGeneratedContent) {
-        # Deeply nested AVM templates contain compiler hashes derived from source
-        # line endings. Remove those non-deploying fields and normalize newlines
-        # so Windows and Linux compare the same semantic resource definition.
-        $Value = ConvertTo-ContractCanonicalValue -Value $Value -IgnoreGeneratedMetadata
-    }
+    # Normalize compiler-only language versions and symbolic resource maps.
+    # Generated metadata is removed only for entries whose fixture permits it.
+    $Value = ConvertTo-ContractCanonicalValue -Value $Value -IgnoreGeneratedMetadata:$NormalizeGeneratedContent
     $json = $Value | ConvertTo-Json -Depth 100 -Compress
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
     $sha = [System.Security.Cryptography.SHA256]::Create()

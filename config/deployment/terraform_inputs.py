@@ -47,7 +47,9 @@ from config.appdefinition.loader import DEFINITION_ENV, load_selected_definition
 from config.deployment.app_settings import _PLACEHOLDER, substitute_values as _substitute
 from config.deployment.composition import DeploymentTopologyError, is_truthy, resolve_mode
 from config.deployment.existing_images import apply_existing_images, discover_existing_images
-from config.deployment.input_types import INPUT_TYPES, NULLABLE_BOOLEANS
+from config.deployment.input_types import (
+    INPUT_TYPES, NULLABLE_BOOLEANS, resolve_private_endpoint_names,
+)
 from config.deployment.resolution import resolve_parameters
 from config.deployment.resource_groups import (
     ResourceGroupError, _legacy_deployed, _run_azd, resolve_resource_groups,
@@ -144,6 +146,12 @@ def compose_inputs(
     unknown = source.keys() - INPUT_TYPES.keys() - {"aiFoundryLocation"}
     if unknown:
         raise ValueError("Unknown infrastructure input names; compare the product configuration with the foundation interface.")
+    source = {
+        **source,
+        "privateEndpointNames": resolve_private_endpoint_names(
+            source.get("privateEndpointNames"), environment,
+        ),
+    }
     # An unset placeholder without a default is omitted, as azd omits empty
     # Bicep parameters, so Terraform applies its declared default. A value
     # explicitly set to an empty string is still validated and rejected.

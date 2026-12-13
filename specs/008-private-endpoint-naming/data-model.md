@@ -35,10 +35,12 @@ deployment configuration and is not persisted as application data.
 
 ## Derived Network Interface Name
 
-The current central Bicep and Terraform endpoint declarations set the custom
-NIC name to `nic-` followed by the effective endpoint name. Preserve existing
-provider-specific derivations for other endpoints after reconciling the pinned
-AVM interfaces.
+Terraform sets the custom NIC name to `nic-` followed by the effective
+endpoint name for both endpoint collections. Bicep's standalone and central
+endpoint modules derive the same name for application endpoints, PostgreSQL,
+AMPLS and Foundry Search. Bicep's AVM-owned Foundry account, storage, Cosmos
+and Key Vault endpoints do not set a custom NIC name, so preserve the AVM/Azure
+default for those endpoints.
 
 | Field | Constraint |
 | --- | --- |
@@ -53,28 +55,35 @@ the same prefix is used.
 
 ### Logical key inventory
 
-These are the current Terraform logical keys. The implementation phase must
-reconcile every key against Bicep resources and the pinned AVM interfaces
-before accepting this inventory as complete.
+The 16 stable keys below reconcile the Terraform endpoint collections with
+every accelerator-owned Bicep endpoint, including service-module-owned
+endpoints. Bicep calls its dedicated Foundry Search endpoint `aiFoundrySearch`
+internally; the public key remains `foundrySearch` in both providers.
 
-| Key | Current logical endpoint |
-| --- | --- |
-| `postgresql` | Application PostgreSQL |
-| `durableTask` | Durable Task Scheduler |
-| `storage` | Application storage blob |
-| `cosmos` | Application Cosmos DB |
-| `search` | Application AI Search |
-| `keyVault` | Application Key Vault |
-| `appConfig` | App Configuration |
-| `containerApps` | Container Apps environment |
-| `acr` | Application Container Registry |
-| `speech` | Speech service |
-| `ampls` | Azure Monitor Private Link Scope |
-| `foundrySearch` | Foundry Search |
-| `foundryStorage` | Foundry storage blob |
-| `foundry` | Foundry account |
-| `foundryCosmos` | Foundry Cosmos DB |
-| `foundryKeyVault` | Foundry Key Vault |
+| Key | Bicep owner and current name source | Terraform owner |
+| --- | --- | --- |
+| `postgresql` | Standalone endpoint module; `pe-<PostgreSQL name>` | `network_application_endpoint_specs` |
+| `durableTask` | Central endpoint aggregator; `pe-dts-<resource token>` | `network_application_endpoint_specs` |
+| `storage` | Central endpoint aggregator; `pe-<storage name>` | `network_application_endpoint_specs` |
+| `cosmos` | Central endpoint aggregator; `pe-<Cosmos name>` | `network_application_endpoint_specs` |
+| `search` | Central endpoint aggregator; `pe-<application Search name>` | `network_application_endpoint_specs` |
+| `keyVault` | Central endpoint aggregator; `pe-<Key Vault name>` | `network_application_endpoint_specs` |
+| `appConfig` | Central endpoint aggregator; `pe-<App Configuration name>` | `network_application_endpoint_specs` |
+| `containerApps` | Central endpoint aggregator; `pe-<Container Apps environment name>` | `network_application_endpoint_specs` |
+| `acr` | Central endpoint aggregator; `pe-<registry name>` | `network_application_endpoint_specs` |
+| `speech` | Central endpoint aggregator; `pe-<Speech name>` | `network_application_endpoint_specs` |
+| `ampls` | Standalone endpoint module; `pe-<AMPLS abbreviation><resource token>` | `network_application_endpoint_specs` |
+| `foundrySearch` | Central endpoint aggregator for `searchServiceAIFoundry`; `pe-<Foundry Search name>` | `network_foundry_endpoint_specs` |
+| `foundryStorage` | Storage helper AVM input explicitly names `pe-<storage name>-blob` | `network_foundry_endpoint_specs` |
+| `foundry` | Foundry account AVM endpoint; `pep-<account name>-account` | `network_foundry_endpoint_specs` |
+| `foundryCosmos` | Cosmos AVM endpoint default `pep-<account name>-Sql-0` | `network_foundry_endpoint_specs` |
+| `foundryKeyVault` | Key Vault AVM endpoint default `pep-<vault name>-vault-0` | `network_foundry_endpoint_specs` |
+
+The pinned Bicep AVM interfaces accept an explicit `privateEndpoints[].name`
+for the Foundry Cosmos and Key Vault endpoints. The Foundry Search service and
+Foundry storage helper are created through their existing central/helper
+paths, so no duplicate endpoint is introduced. Foundry Cosmos and Key Vault
+retain their AVM-generated names when an override is absent or empty.
 
 ## Validation Rules
 

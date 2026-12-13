@@ -13,6 +13,12 @@ claim live Azure parity.
 
 ## Input Scenarios
 
+Set one or more stable logical keys to Azure Private Endpoint names:
+
+```powershell
+azd env set AZURE_PRIVATE_ENDPOINT_NAMES '{"storage":"pe-data-storage","foundry":"pe-ai-account"}'
+```
+
 For each provider and supported endpoint:
 
 1. Omit `AZURE_PRIVATE_ENDPOINT_NAMES`. Confirm the generated endpoint name
@@ -28,6 +34,11 @@ For each provider and supported endpoint:
    and unique when the endpoint name is overridden.
 6. Confirm that documentation marks custom-name changes for an already
    provisioned endpoint as unsupported.
+
+The map only applies when endpoints are created. Do not change the configured
+name of an endpoint that already exists. Terraform can replace that endpoint,
+while Bicep incremental deployment can create a second endpoint and leave the
+old one in place.
 
 ## Python Contract Tests
 

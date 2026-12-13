@@ -36,6 +36,9 @@ try {
     & az bicep build --file $MainFile --outfile $compiledFile
     if ($LASTEXITCODE -ne 0) { throw 'Bicep compilation failed.' }
     $t = Get-Content $compiledFile -Raw | ConvertFrom-Json -AsHashtable -Depth 100
+    . (Join-Path $PSScriptRoot 'ScopedResourceGroupNormalization.ps1')
+    $t = ConvertTo-PreCustomerManagedRoutingGraph $t
+    $t = ConvertTo-PrePrivateEndpointNamesGraph $t
     Assert-Equal $t.'$schema' 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#' 'Root remains resource-group scoped.'
     foreach ($area in @('application', 'network')) {
         Assert-Equal $t.parameters."${area}ResourceGroupName".type 'string' "$area parameter type"
@@ -181,9 +184,10 @@ try {
     }
 
     # Foundry's resource wrappers propagate endpoint scope all the way into AVM.
-    # The wrapper uses an array-form template; the inner composition is symbolic.
+    # Symbolic resource maps are introduced by the assertions language version.
     $wrapper = $t.resources.aiFoundry.properties.template
-    $foundryDeployment = @($wrapper.resources | Where-Object { $_.properties.parameters.ContainsKey('baseName') })[0]
+    $wrapperResources = @(Get-ScopedResourceValues $wrapper.resources)
+    $foundryDeployment = @($wrapperResources | Where-Object { $_.properties.parameters.ContainsKey('baseName') })[0]
     $foundry = $foundryDeployment.properties.template
     foreach ($symbol in @('keyVault', 'aiSearch', 'storageAccount', 'cosmosDb')) {
         Assert-Equal $foundry.resources.$symbol.properties.parameters.privateEndpointResourceGroupResourceId.value "[parameters('privateEndpointResourceGroupResourceId')]" "$symbol embedded PE scope"

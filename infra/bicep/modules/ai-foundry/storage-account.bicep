@@ -58,6 +58,9 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Region for the private endpoint.')
 param privateEndpointLocation string = location
 
+@description('Optional initial-creation-only custom name for the blob private endpoint.')
+param privateEndpointName string = ''
+
 @description('Optional. Private DNS zone resource ID for the blob private endpoint (privatelink.blob.<suffix>).')
 param blobPrivateDnsZoneResourceId string = ''
 
@@ -96,7 +99,7 @@ module storageAccount 'br/public:avm/res/storage/storage-account:0.26.2' = {
     privateEndpoints: !empty(privateEndpointSubnetResourceId)
       ? [
           union({
-            name: 'pe-${name}-blob'
+            name: empty(privateEndpointName) ? 'pe-${name}-blob' : privateEndpointName
             service: 'blob'
             subnetResourceId: privateEndpointSubnetResourceId
             resourceGroupResourceId: privateEndpointResourceGroupResourceId

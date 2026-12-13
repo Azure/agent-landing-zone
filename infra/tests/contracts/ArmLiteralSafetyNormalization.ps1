@@ -39,9 +39,110 @@ function Get-ArmLiteralSafetyProjection {
     }
 }
 
+function ConvertTo-PrePrivateEndpointNamesGraph {
+    param([Parameter(Mandatory)] $Template)
+
+    $parameter = [ordered]@{
+        type         = 'object'
+        defaultValue = [ordered]@{}
+        metadata     = [ordered]@{
+            description = 'Optional private endpoint names keyed by the stable logical endpoint identifiers.'
+        }
+    }
+    Assert-ScopedValue $Template.parameters.privateEndpointNames $parameter '/parameters/privateEndpointNames'
+
+    $baseVariableKeys = (Get-CapabilityHostNamesProjection).changes.variables.afterKeys
+    $privateEndpointVariableKeys = @(
+        '_effectivePostgreSqlPrivateEndpointName',
+        '_effectiveAmplsPrivateEndpointName',
+        '_privateEndpointNamesForContract',
+        '_uniquePrivateEndpointNames',
+        '_supportedPrivateEndpointNameKeys',
+        '_unsupportedPrivateEndpointNameKeys',
+        '_uniqueCustomNetworkInterfaceNames'
+    )
+    $privateEndpointCopyNames = @(
+        '_normalizedPrivateEndpointNames',
+        '_customNetworkInterfaceNamesForContract',
+        '_normalizedCustomNetworkInterfaceNames'
+    )
+    $expectedKeys = @($baseVariableKeys + $privateEndpointVariableKeys | Sort-Object -CaseSensitive)
+    $actualKeys = @($Template.variables.Keys | Sort-Object -CaseSensitive)
+    Assert-ScopedValue $actualKeys $expectedKeys '/variables/membership'
+    foreach ($key in $privateEndpointVariableKeys) {
+        $null = $Template.variables.Remove($key)
+    }
+    Assert-ScopedValue $Template.asserts.privateEndpointNamesUseSupportedKeys `
+        "[empty(variables('_unsupportedPrivateEndpointNameKeys'))]" `
+        '/asserts/privateEndpointNamesUseSupportedKeys'
+    $null = $Template.asserts.Remove('privateEndpointNamesUseSupportedKeys')
+
+    $copyLoops = @($Template.variables.copy)
+    $featureCopyNames = @($copyLoops | Where-Object { $privateEndpointCopyNames -ccontains $_.name } | ForEach-Object name)
+    Assert-ScopedValue @($featureCopyNames | Sort-Object -CaseSensitive) `
+        @($privateEndpointCopyNames | Sort-Object -CaseSensitive) '/variables/copy/membership'
+    $Template.variables.copy = @(
+        $copyLoops | Where-Object { $privateEndpointCopyNames -cnotcontains $_.name }
+    )
+
+    $endpointRule = (Get-NativePlatformProjection).changes.resources.changes.privateEndpoints.
+        changes.properties.changes.parameters.changes.endpoints.changes.value
+    $endpointValue = $Template.resources.privateEndpoints.properties.parameters.endpoints.value
+    $endpointDigest = Get-PostgreSqlDigest $endpointValue
+    if ($endpointDigest -cne '7fdf068a23bfd02de7e5cd220f896a1a8d7b5e9f0a1e7521f6d9aeb39aaf7ded') {
+        throw 'SCOPED: unreviewed private endpoint name expression.'
+    }
+    foreach ($key in @('durableTask', 'storage', 'cosmos', 'search', 'foundrySearch', 'keyVault', 'appConfig', 'containerApps', 'acr', 'speech')) {
+        $prefix = "if(empty(tryGet(parameters('privateEndpointNames'), '$key')), "
+        $suffix = ", string(tryGet(parameters('privateEndpointNames'), '$key')))"
+        if ([regex]::Matches($endpointValue, [regex]::Escape($prefix)).Count -ne 1 -or
+            [regex]::Matches($endpointValue, [regex]::Escape($suffix)).Count -ne 1) {
+            throw "SCOPED: unreviewed private endpoint name wrapper for '$key'."
+        }
+        $start = $endpointValue.IndexOf($prefix, [StringComparison]::Ordinal)
+        $fallbackStart = $start + $prefix.Length
+        $end = $endpointValue.IndexOf($suffix, $fallbackStart, [StringComparison]::Ordinal)
+        if ($end -lt $fallbackStart) {
+            throw "SCOPED: invalid private endpoint name wrapper for '$key'."
+        }
+        $endpointValue = $endpointValue.Substring(0, $start) +
+            $endpointValue.Substring($fallbackStart, $end - $fallbackStart) +
+            $endpointValue.Substring($end + $suffix.Length)
+    }
+    $postgreSqlEndpointRule = Get-PostgreSqlDelta | Where-Object path -CEQ '/resources/privateEndpoints/properties/parameters/endpoints/value'
+    if ((Get-PostgreSqlDigest $endpointValue) -cne $postgreSqlEndpointRule.after) {
+        throw 'SCOPED: endpoint name inverse did not preserve the reviewed PostgreSQL delta.'
+    }
+    $Template.resources.privateEndpoints.properties.parameters.endpoints.value = $endpointValue
+
+    $postgreSqlName = "[if(empty(tryGet(parameters('privateEndpointNames'), 'postgresql')), createObject('value', format('{0}{1}', variables('_1.abbrs').networking.privateEndpoint, variables('resourceNames').postgreSqlServerName)), createObject('value', string(tryGet(parameters('privateEndpointNames'), 'postgresql'))))]"
+    Assert-ScopedValue $Template.resources.postgreSqlPrivateEndpoint.properties.parameters.name `
+        $postgreSqlName '/resources/postgreSqlPrivateEndpoint/properties/parameters/name'
+    $Template.resources.postgreSqlPrivateEndpoint.properties.parameters.name = `
+        "[createObject('value', format('{0}{1}', variables('_1.abbrs').networking.privateEndpoint, variables('resourceNames').postgreSqlServerName))]"
+
+    $amplsName = "[if(empty(tryGet(parameters('privateEndpointNames'), 'ampls')), createObject('value', format('{0}{1}{2}', variables('_1.abbrs').networking.privateEndpoint, variables('_1.abbrs').networking.privateLinkScope, parameters('resourceToken'))), createObject('value', string(tryGet(parameters('privateEndpointNames'), 'ampls'))))]"
+    Assert-ScopedValue $Template.resources.privateEndpointPrivateLinkScope.properties.parameters.name `
+        $amplsName '/resources/privateEndpointPrivateLinkScope/properties/parameters/name'
+    $Template.resources.privateEndpointPrivateLinkScope.properties.parameters.name = `
+        "[format('{0}{1}{2}', variables('_1.abbrs').networking.privateEndpoint, variables('_1.abbrs').networking.privateLinkScope, parameters('resourceToken'))]"
+
+    $storageName = "[string(coalesce(tryGet(parameters('privateEndpointNames'), 'foundryStorage'), ''))]"
+    Assert-ScopedValue $Template.resources.aiFoundryStorageAccount.properties.parameters.privateEndpointName `
+        @{ value = $storageName } '/resources/aiFoundryStorageAccount/properties/parameters/privateEndpointName'
+    $null = $Template.resources.aiFoundryStorageAccount.properties.parameters.Remove('privateEndpointName')
+
+    Assert-ScopedValue $Template.resources.aiFoundry.properties.parameters.privateEndpointNames `
+        @{ value = "[parameters('privateEndpointNames')]" } '/resources/aiFoundry/properties/parameters/privateEndpointNames'
+    $null = $Template.resources.aiFoundry.properties.parameters.Remove('privateEndpointNames')
+
+    return $Template
+}
+
 function ConvertTo-PreArmLiteralSafetyGraph {
     param([Parameter(Mandatory)] $Template)
     $copy = ConvertTo-PreCustomerManagedRoutingGraph $Template
+    $copy = ConvertTo-PrePrivateEndpointNamesGraph $copy
     $copy = Invoke-ScopedProjection $copy (Get-CapabilityHostNamesProjection)
     $rule = Get-ArmLiteralSafetyProjection
 
