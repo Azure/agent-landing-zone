@@ -36,6 +36,7 @@
 
     "networkIsolation":                    { "value": "${NETWORK_ISOLATION}" },
     "allowedIpRanges":                     { "value": [] },
+    "privateEndpointNames":                { "value": {} },
     "privateEndpointLocation":             { "value": "${AZURE_PE_LOCATION=}" },
     "privateEndpointResourceGroupName":    { "value": "${AZURE_PE_RESOURCE_GROUP_NAME=}" },
     "vnetAddressPrefixes":                 { "value": ["192.168.0.0/21"] },

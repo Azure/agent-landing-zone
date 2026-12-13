@@ -157,6 +157,7 @@
                 "template": {
                   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                   "contentVersion": "1.0.0.0",
+                  "languageVersion": "2.0",
                   "metadata": {
                     "_generator": {
                       "name": "bicep",
@@ -216,7 +217,7 @@
                       "name": "[format('{0}/{1}', parameters('name'), parameters('taskHubName'))]",
                       "properties": {},
                       "dependsOn": [
-                        "[resourceId('Microsoft.DurableTask/schedulers', parameters('name'))]"
+                        "scheduler"
                       ]
                     }
                   ],
@@ -225,7 +226,7 @@
                       "type": "object",
                       "value": {
                         "resourceId": "[resourceId('Microsoft.DurableTask/schedulers', parameters('name'))]",
-                        "endpoint": "[reference(resourceId('Microsoft.DurableTask/schedulers', parameters('name')), '2026-02-01').endpoint]",
+                        "endpoint": "[reference('scheduler').endpoint]",
                         "taskHubName": "[parameters('taskHubName')]",
                         "taskHubResourceId": "[resourceId('Microsoft.DurableTask/schedulers/taskHubs', parameters('name'), parameters('taskHubName'))]"
                       }

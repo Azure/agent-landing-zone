@@ -49,6 +49,32 @@ function Assert-True {
     }
 }
 
+function Get-ResourceEntries {
+    param([Parameter(Mandatory)] $Resources)
+
+    $entries = [System.Collections.Generic.List[object]]::new()
+    if ($Resources -is [array]) {
+        foreach ($resource in $Resources) {
+            $entries.Add([pscustomobject]@{ SymbolicName = $null; Resource = $resource })
+        }
+    }
+    elseif ($Resources -is [System.Collections.IDictionary]) {
+        foreach ($symbolicName in $Resources.Keys) {
+            $entries.Add([pscustomobject]@{ SymbolicName = $symbolicName; Resource = $Resources[$symbolicName] })
+        }
+    }
+    elseif ($Resources -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($property in $Resources.PSObject.Properties) {
+            $entries.Add([pscustomobject]@{ SymbolicName = $property.Name; Resource = $property.Value })
+        }
+    }
+    else {
+        throw "Unexpected compiled resource collection type: $($Resources.GetType().FullName)."
+    }
+
+    return ,$entries.ToArray()
+}
+
 Write-Host 'Cosmos DB deployment-name contract' -ForegroundColor Cyan
 
 try {
@@ -99,16 +125,19 @@ try {
         -Message 'Cosmos DB account AVM deployment remains present'
 
     $accountResources = $accountDeployment.properties.template.resources
-    $accountSqlDeployments = if ($accountResources -is [array]) {
-        @($accountResources | Where-Object {
-            $_.type -like 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases*' -or
-            ($_.type -eq 'Microsoft.Resources/deployments' -and $_.copy.name -ceq 'databaseAccount_sqlDatabases')
-        })
-    }
-    else { @($accountResources.databaseAccount_sqlDatabases | Where-Object { $null -ne $_ }) }
-    $localAccountOnly = $accountResources -is [array] -and
-        $accountResources.Count -eq 1 -and
-        $accountResources[0].type -ceq 'Microsoft.DocumentDB/databaseAccounts' -and
+    $accountResourceEntries = @(Get-ResourceEntries $accountResources)
+    $accountSqlDeployments = @(
+        $accountResourceEntries |
+            Where-Object {
+                $_.Resource.type -like 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases*' -or
+                ($_.Resource.type -eq 'Microsoft.Resources/deployments' -and
+                    ($_.SymbolicName -ceq 'databaseAccount_sqlDatabases' -or
+                        $_.Resource.copy.name -ceq 'databaseAccount_sqlDatabases'))
+            } |
+            ForEach-Object { $_.Resource }
+    )
+    $localAccountOnly = $accountResourceEntries.Count -eq 1 -and
+        $accountResourceEntries[0].Resource.type -ceq 'Microsoft.DocumentDB/databaseAccounts' -and
         $null -eq $accountDeployment.properties.template.parameters.sqlDatabases
     Assert-True `
         -Condition (

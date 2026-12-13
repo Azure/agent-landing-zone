@@ -348,6 +348,8 @@ def save(values):
 
 command, *args = sys.argv[1:]
 values = json.loads(snapshot.read_text(encoding="utf-8"))
+private_endpoint_names = {"storage": "pe-storage-custom"}
+private_endpoint_names_json = json.dumps(private_endpoint_names)
 if command == "azd":
     if args[:2] == ["env", "get-values"]:
         assert "--output" in args and "json" in args
@@ -427,6 +429,8 @@ elif module == "config.deployment.terraform_inputs":
     assert argument("--environment") == "-"
     assert Path(argument("--app-definition")) == root / "app-definition.json"
     incoming = json.load(sys.stdin)
+    assert values["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
+    assert incoming["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
     assert incoming["ORCHESTRATION_HOST"] == "container_apps"
     assert incoming["APPLICATION_MODE"] == "conversational"
     assert incoming["AZURE_FIREWALL_SKU"] == "Basic"
@@ -455,6 +459,8 @@ elif module == "config.deployment.terraform_inputs":
 elif module == "config.deployment.composition":
     record("inputs")
     assert provider == "bicep"
+    assert values["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
+    assert os.environ["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
     assert Path(argument("--input")) == root / "main.parameters.json"
     assert Path(argument("--output")) == diagnostic
     if failure == "inputs":
@@ -527,6 +533,7 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
     literal = "${UNEXPANDED} $(not-a-command) 'quoted'\nnext"
     (tmp_path / "environment.json").write_text(json.dumps({
         "AZURE_ENV_NAME": "offline", "HOOK_LITERAL": literal,
+        "AZURE_PRIVATE_ENDPOINT_NAMES": json.dumps({"storage": "pe-storage-custom"}),
         "ARM_ENVIRONMENT": "AzureCloud", "PREFLIGHT_SKIP": "false",
         "AGENTLZ_REGIONAL_PREFLIGHT_SKIP": "false",
         "AZURE_SKIP_NETWORK_ISOLATION_WARNING": "true",

@@ -112,12 +112,24 @@ def comparable(value, isolated):
 
 
 def compare(after, before, isolated, path=""):
+    if path.endswith("/languageVersion") and {after, before} == {"2.0", "2.1-experimental"}:
+        return
     if after == before:
         return
+    if path.endswith("/template/resources"):
+        if isinstance(after, dict):
+            after = list(after.values())
+        if isinstance(before, dict):
+            before = list(before.values())
+        if isinstance(after, list) and isinstance(before, list):
+            after = sorted(after, key=lambda value: json.dumps(value, sort_keys=True))
+            before = sorted(before, key=lambda value: json.dumps(value, sort_keys=True))
     if isinstance(after, dict) and isinstance(before, dict):
-        assert set(after) == set(before), f"Membership changed at {path}"
-        for key in after:
-            if key != "_generator":
+        after_keys = {key for key in after if key != "_generator" and not key.startswith("_EXPERIMENTAL_")}
+        before_keys = {key for key in before if key != "_generator" and not key.startswith("_EXPERIMENTAL_")}
+        assert after_keys == before_keys, f"Membership changed at {path}"
+        for key in after_keys:
+            if key != "_generator" and not key.startswith("_EXPERIMENTAL_"):
                 compare(after[key], before[key], isolated, f"{path}/{key}")
     elif isinstance(after, list) and isinstance(before, list):
         assert len(after) == len(before), f"Array membership changed at {path}"

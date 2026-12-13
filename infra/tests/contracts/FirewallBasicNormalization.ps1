@@ -12,7 +12,7 @@ function Get-FirewallBasicProjection {
             $key = $parts[$i]
             if (-not $node.changes.Contains($key)) {
                 $node.changes[$key] = if ($parts[$i + 1] -match '^\d+$') {
-                    @{ kind = 'array'; count = 3; changes = @{} } # Existing BYO wrapper's three deployments.
+                    @{ kind = 'array'; count = 3; symbolicNames = @('virtualNetwork', 'nsgsM', 'subnetsM'); changes = @{} }
                 } else { @{ kind = 'object'; changes = @{} } }
             }
             $node = $node.changes[$key]

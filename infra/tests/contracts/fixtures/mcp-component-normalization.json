@@ -253,7 +253,8 @@
           "vmImagePublisher",
           "vmImageOffer",
           "vmImageVersion",
-          "storageAccountContainersList"
+          "storageAccountContainersList",
+          "privateEndpointNames"
         ],
         "afterKeys": [
           "environmentName",
@@ -362,6 +363,7 @@
           "deployCosmosDb",
           "enableCosmosVectorSearch",
           "cosmosAccountCapabilities",
+          "privateEndpointNames",
           "deployContainerApps",
           "deployContainerRegistry",
           "deployContainerEnv",

@@ -36,6 +36,9 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Region for private endpoints; may differ from the service region.')
 param privateEndpointLocation string = location
 
+@description('Optional private endpoint names keyed by the stable logical endpoint identifiers.')
+param privateEndpointNames object = {}
+
 @description('Required. AI Foundry account configuration.')
 param aiFoundryConfiguration object
 
@@ -78,6 +81,7 @@ module aiFoundryAvm './foundry/main.bicep' = {
     privateEndpointSubnetResourceId: privateEndpointSubnetResourceId
     privateEndpointResourceGroupResourceId: privateEndpointResourceGroupResourceId
     privateEndpointLocation: privateEndpointLocation
+    privateEndpointNames: privateEndpointNames
     aiFoundryConfiguration: aiFoundryConfiguration
     aiModelDeployments: aiModelDeployments
     aiSearchConfiguration: aiSearchConfiguration

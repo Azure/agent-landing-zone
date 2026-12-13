@@ -146,6 +146,12 @@ function Get-PrivateMonitoringTraceRbacProjection {
                                 }
                                 resources      = @(
                                     [ordered]@{
+                                        existing    = $true
+                                        type        = 'Microsoft.Insights/components'
+                                        apiVersion  = '2020-02-02'
+                                        name        = "[parameters('appInsightsName')]"
+                                    },
+                                    [ordered]@{
                                         type       = 'Microsoft.Authorization/roleAssignments'
                                         apiVersion = '2022-04-01'
                                         scope      = "[resourceId('Microsoft.Insights/components', parameters('appInsightsName'))]"
@@ -213,6 +219,12 @@ function Get-PrivateMonitoringTraceRbacProjection {
                                 }
                                 resources      = @(
                                     [ordered]@{
+                                        existing    = $true
+                                        type        = 'Microsoft.OperationalInsights/workspaces'
+                                        apiVersion  = '2023-09-01'
+                                        name        = "[parameters('workspaceName')]"
+                                    },
+                                    [ordered]@{
                                         type       = 'Microsoft.Authorization/roleAssignments'
                                         apiVersion = '2022-04-01'
                                         scope      = "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
@@ -246,6 +258,11 @@ function Get-PrivateMonitoringTraceRbacProjection {
         }
         dependsOn  = @('aiFoundry', 'appInsights', 'logAnalytics', 'traceEvaluationValidation')
     }
+
+    $traceValidationResource.properties.template.languageVersion = '2.1-experimental'
+    $traceRolesResource.properties.template.languageVersion = '2.1-experimental'
+    $traceRolesResource.properties.template.resources[0].properties.template.languageVersion = '2.1-experimental'
+    $traceRolesResource.properties.template.resources[1].properties.template.languageVersion = '2.1-experimental'
 
     return @{
         kind    = 'object'
@@ -317,12 +334,24 @@ function Get-PrivateMonitoringTraceRbacProjection {
                 kind    = 'object'
                 changes = @{
                     traceEvaluationValidation           = @{
-                        kind  = 'added'
-                        after = $traceValidationResource
+                        kind           = 'added'
+                        after          = $traceValidationResource
+                        resourceSymbols = @()
                     }
                     assignProjectTraceEvaluationRoles   = @{
-                        kind  = 'added'
-                        after = $traceRolesResource
+                        kind                  = 'added'
+                        after                 = $traceRolesResource
+                        resourceSymbols       = @('appInsightsTraceRoles', 'logAnalyticsTraceRoles')
+                        nestedResourceSymbols = @(
+                            @{
+                                symbolicName = 'appInsightsTraceRoles'
+                                names        = @('appInsights', 'readerAssignment', 'privilegedAssignment')
+                            },
+                            @{
+                                symbolicName = 'logAnalyticsTraceRoles'
+                                names        = @('workspace', 'dataReaderAssignment', 'privilegedAssignment')
+                            }
+                        )
                     }
                 }
             }

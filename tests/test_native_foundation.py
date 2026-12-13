@@ -27,7 +27,12 @@ def test_real_scheduler_hub_outputs_and_network_gates_in_compiled_foundation(com
     module = modules["durableTask"]
     assert module["condition"] == "[parameters('deployDurableTaskScheduler')]"
     template = module["properties"]["template"]
-    scheduler, hub = template["resources"]
+    resources = template["resources"]
+    if isinstance(resources, dict):
+        assert set(resources) == {"scheduler", "hub"}
+        scheduler, hub = resources["scheduler"], resources["hub"]
+    else:
+        scheduler, hub = resources
     assert scheduler["type"] == "Microsoft.DurableTask/schedulers"
     assert hub["type"] == "Microsoft.DurableTask/schedulers/taskHubs"
     assert scheduler["apiVersion"] == hub["apiVersion"] == "2026-02-01"
