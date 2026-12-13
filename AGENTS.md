@@ -189,7 +189,8 @@ board status and move it to `In progress` if needed. Move the issue to
 A draft implementation pull request does not trigger `In Review`. Spec-only
 and ADR-only pull requests do not trigger `In Review`, whether draft, ready,
 or merged. Keep the issue in `In progress` unless an implementation pull
-request is ready for review.
+request is ready for review. After all implementation pull requests merge,
+the issue stays in `In progress` until completion.
 
 The agent must confirm the resulting status and explicitly report any failure
 to read, update, or verify it. Do not wait for board sync to make these

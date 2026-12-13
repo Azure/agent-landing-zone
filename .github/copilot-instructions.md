@@ -27,6 +27,7 @@ All work must follow the branching, versioning, and changelog rules defined belo
 - Only an implementation pull request ready for review moves the issue to
   `In Review`. A spec-only or ADR-only pull request keeps the issue in
   `In progress` unless an implementation pull request is ready for review.
+  Merged-only implementation work stays in `In progress` until completion.
 - If no issue is associated with the work, do not invent one, require its
   creation or add an `Issue: none` declaration. Do not copy unrelated issue
   references from another pull request.
