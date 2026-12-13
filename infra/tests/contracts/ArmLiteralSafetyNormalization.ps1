@@ -124,8 +124,9 @@ function ConvertTo-PrePrivateEndpointNamesGraph {
     $amplsName = "[if(empty(tryGet(parameters('privateEndpointNames'), 'ampls')), createObject('value', format('{0}{1}{2}', variables('_1.abbrs').networking.privateEndpoint, variables('_1.abbrs').networking.privateLinkScope, parameters('resourceToken'))), createObject('value', string(tryGet(parameters('privateEndpointNames'), 'ampls'))))]"
     Assert-ScopedValue $Template.resources.privateEndpointPrivateLinkScope.properties.parameters.name `
         $amplsName '/resources/privateEndpointPrivateLinkScope/properties/parameters/name'
-    $Template.resources.privateEndpointPrivateLinkScope.properties.parameters.name = `
-        "[format('{0}{1}{2}', variables('_1.abbrs').networking.privateEndpoint, variables('_1.abbrs').networking.privateLinkScope, parameters('resourceToken'))]"
+    $Template.resources.privateEndpointPrivateLinkScope.properties.parameters.name = @{
+        value = "[format('{0}{1}{2}', variables('_1.abbrs').networking.privateEndpoint, variables('_1.abbrs').networking.privateLinkScope, parameters('resourceToken'))]"
+    }
 
     $storageName = "[string(coalesce(tryGet(parameters('privateEndpointNames'), 'foundryStorage'), ''))]"
     Assert-ScopedValue $Template.resources.aiFoundryStorageAccount.properties.parameters.privateEndpointName `
@@ -135,6 +136,15 @@ function ConvertTo-PrePrivateEndpointNamesGraph {
     Assert-ScopedValue $Template.resources.aiFoundry.properties.parameters.privateEndpointNames `
         @{ value = "[parameters('privateEndpointNames')]" } '/resources/aiFoundry/properties/parameters/privateEndpointNames'
     $null = $Template.resources.aiFoundry.properties.parameters.Remove('privateEndpointNames')
+
+    $foundry = $Template.resources.aiFoundry.properties.template.resources.aiFoundryAvm.properties.template.resources
+    $foundryFallback = "format('pep-{0}-account', reference('foundryAccount').outputs.name.value)"
+    $foundryName = "[if(empty(tryGet(parameters('privateEndpointNames'), 'foundry')), createObject('value', $foundryFallback), createObject('value', string(tryGet(parameters('privateEndpointNames'), 'foundry'))))]"
+    foreach ($symbol in 'foundryAccountPrivateEndpoint', 'foundryAccountPrivateEndpointWithoutDns') {
+        $parameters = $foundry[$symbol].properties.parameters
+        Assert-ScopedValue $parameters.name $foundryName "/resources/aiFoundry/aiFoundryAvm/$symbol/parameters/name"
+        $parameters.name = @{ value = "[$foundryFallback]" }
+    }
 
     return $Template
 }

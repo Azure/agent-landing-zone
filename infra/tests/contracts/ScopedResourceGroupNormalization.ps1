@@ -72,15 +72,31 @@ function Invoke-ScopedProjection {
             return ,$Rule.before
         }
         'array' {
+            if ($Rule.Contains('existingResources') -and $Value -isnot [System.Collections.IDictionary]) {
+                throw "SCOPED: expected symbolic resource collection at $Path."
+            }
             if ($Value -is [System.Collections.IDictionary] -and $Rule.Contains('symbolicNames')) {
                 $symbolicNames = @($Rule.symbolicNames)
-                Assert-ScopedValue @($Value.Keys | Sort-Object -CaseSensitive) `
-                    @($symbolicNames | Sort-Object -CaseSensitive) "$Path/membership"
+                if ($Rule.Contains('existingResources')) {
+                    Assert-ScopedValue @($Value.Keys) $symbolicNames "$Path/membership"
+                } else {
+                    Assert-ScopedValue @($Value.Keys | Sort-Object -CaseSensitive) `
+                        @($symbolicNames | Sort-Object -CaseSensitive) "$Path/membership"
+                }
                 $resourceItems = [System.Collections.Generic.List[object]]::new()
                 foreach ($symbol in $symbolicNames) {
                     $resource = $Value[$symbol]
+                    if ($Rule.Contains('existingResources') -and $Rule.existingResources.Contains($symbol)) {
+                        Assert-ScopedValue $resource $Rule.existingResources[$symbol] "$Path/$symbol"
+                        continue
+                    }
                     if ($resource -is [System.Collections.IDictionary] -and
-                        $resource.Contains('existing') -and $resource.existing) { continue }
+                        $resource.Contains('existing') -and $resource.existing) {
+                        if ($Rule.Contains('existingResources')) {
+                            throw "SCOPED: unexpected existing resource at $Path/$symbol."
+                        }
+                        continue
+                    }
                     $resourceItems.Add($resource)
                 }
                 $items = $resourceItems.ToArray()
@@ -395,6 +411,11 @@ function ConvertTo-HistoricalFoundationGraph {
     $manifestRule.changes.ailz_tag.before = $foundation.ailz_tag
     $selected = [ordered]@{ resources = $copy.resources; variables = $copy.variables; outputs = $copy.outputs }
     $historical = Invoke-ScopedProjection $selected $fixture.projection
+    # Restore the independently compiled pre-assertion representation so the
+    # Hosted Agent and Storage contracts can keep their original fingerprints.
+    $compilerDelta = Get-Content (Join-Path $PSScriptRoot 'fixtures\bicep-assertion-emission-normalization.json') -Raw |
+        ConvertFrom-Json -AsHashtable -Depth 100
+    $historical.resources = Invoke-ScopedProjection $historical.resources $compilerDelta.projection '/resources'
     foreach ($key in $selected.Keys) { $copy[$key] = $historical[$key] }
     # Keep the new root input through earlier projections that pin current
     # parameter membership, then omit it from the historical foundation graph.

@@ -1,0 +1,2591 @@
+{
+  "description": "Exact compiler-emission inverse after historical deployment projections. Non-metadata deltas are verified against clean develop d0979d8 built with Bicep 0.42.1 with and without a no-op assertion. Original resource fingerprints remain unchanged.",
+  "projection": {
+    "kind": "object",
+    "changes": {
+      "componentFlagValidation": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "17236560530074512515",
+                            "after": "1909727192112041760"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 0,
+                    "symbolicNames": [],
+                    "existingResources": {},
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "bastionNsg": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "10472791255054352",
+                            "after": "5722638431128339567"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "bastionNsg"
+                    ],
+                    "existingResources": {},
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "appGwNsg": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "1216615039766214555",
+                            "after": "14768970482706468122"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "appGwNsg"
+                    ],
+                    "existingResources": {},
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "virtualNetworkSubnets": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 3,
+                    "changes": {
+                      "1": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "template": {
+                                "kind": "object",
+                                "changes": {
+                                  "languageVersion": {
+                                    "kind": "added",
+                                    "after": "2.1-experimental"
+                                  },
+                                  "metadata": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "_EXPERIMENTAL_WARNING": {
+                                        "kind": "added",
+                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                      },
+                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                        "kind": "added",
+                                        "after": [
+                                          "Asserts"
+                                        ]
+                                      },
+                                      "_generator": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "templateHash": {
+                                            "kind": "changed",
+                                            "before": "18029058743442534749",
+                                            "after": "4901822556668940356"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "resources": {
+                                    "kind": "array",
+                                    "count": 1,
+                                    "symbolicNames": [
+                                      "nsgsM"
+                                    ],
+                                    "existingResources": {},
+                                    "changes": {}
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "2": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "parameters": {
+                                "kind": "object",
+                                "changes": {
+                                  "networkSecurityGroupId": {
+                                    "kind": "changed",
+                                    "before": "[if(not(empty(coalesce(tryGet(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]], 'networkSecurityGroupResourceId'), ''))), createObject('value', string(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].networkSecurityGroupResourceId)), if(and(parameters('deployNsgs'), not(contains(variables('invalidNsgSubnets'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name))), createObject('value', reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('subscriptionId'), parameters('resourceGroupName')), 'Microsoft.Resources/deployments', format('{0}{1}-{2}', parameters('prefix'), parameters('vnetName'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name)), '2025-04-01').outputs.id.value), createObject('value', '')))]",
+                                    "after": "[if(not(empty(coalesce(tryGet(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]], 'networkSecurityGroupResourceId'), ''))), createObject('value', string(parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].networkSecurityGroupResourceId)), if(and(parameters('deployNsgs'), not(contains(variables('invalidNsgSubnets'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name))), createObject('value', reference(format('nsgsM[{0}]', range(0, length(parameters('subnets')))[copyIndex()])).outputs.id.value), createObject('value', '')))]"
+                                  }
+                                }
+                              },
+                              "template": {
+                                "kind": "object",
+                                "changes": {
+                                  "languageVersion": {
+                                    "kind": "added",
+                                    "after": "2.1-experimental"
+                                  },
+                                  "metadata": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "_EXPERIMENTAL_WARNING": {
+                                        "kind": "added",
+                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                      },
+                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                        "kind": "added",
+                                        "after": [
+                                          "Asserts"
+                                        ]
+                                      },
+                                      "_generator": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "templateHash": {
+                                            "kind": "changed",
+                                            "before": "14276737395517544381",
+                                            "after": "6283884993581206032"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('subscriptionId'), parameters('resourceGroupName')), 'Microsoft.Resources/deployments', format('{0}{1}-{2}', parameters('prefix'), parameters('vnetName'), parameters('subnets')[range(0, length(parameters('subnets')))[copyIndex()]].name))]"
+                            ],
+                            "after": [
+                              "[format('nsgsM[{0}]', range(0, length(parameters('subnets')))[copyIndex()])]"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "firewall": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignTestVmRoles": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignCosmosDBCosmosDbBuiltInDataContributorTestVm": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "13778615639634482646",
+                            "after": "12152931307988851899"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "cosmosAccount",
+                      "containerRoleAssignmentUserContainer"
+                    ],
+                    "existingResources": {
+                      "cosmosAccount": {
+                        "existing": true,
+                        "type": "Microsoft.DocumentDB/databaseAccounts",
+                        "apiVersion": "2021-04-15",
+                        "name": "[parameters('cosmosDbAccountName')]"
+                      }
+                    },
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "privateDnsZones": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "privateEndpoints": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundryStorageAccount": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundry": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 2,
+                    "changes": {
+                      "0": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "template": {
+                                "kind": "object",
+                                "changes": {
+                                  "languageVersion": {
+                                    "kind": "changed",
+                                    "before": "2.0",
+                                    "after": "2.1-experimental"
+                                  },
+                                  "metadata": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "_EXPERIMENTAL_WARNING": {
+                                        "kind": "added",
+                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                      },
+                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                        "kind": "added",
+                                        "after": [
+                                          "Asserts"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "resources": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "foundryAccount": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "properties": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "template": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "languageVersion": {
+                                                    "kind": "changed",
+                                                    "before": "2.0",
+                                                    "after": "2.1-experimental"
+                                                  },
+                                                  "metadata": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "_EXPERIMENTAL_WARNING": {
+                                                        "kind": "added",
+                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                      },
+                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                        "kind": "added",
+                                                        "after": [
+                                                          "Asserts"
+                                                        ]
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "keyVault": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "properties": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "template": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "languageVersion": {
+                                                    "kind": "changed",
+                                                    "before": "2.0",
+                                                    "after": "2.1-experimental"
+                                                  },
+                                                  "metadata": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "_EXPERIMENTAL_WARNING": {
+                                                        "kind": "added",
+                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                      },
+                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                        "kind": "added",
+                                                        "after": [
+                                                          "Asserts"
+                                                        ]
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "aiSearch": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "properties": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "template": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "languageVersion": {
+                                                    "kind": "changed",
+                                                    "before": "2.0",
+                                                    "after": "2.1-experimental"
+                                                  },
+                                                  "metadata": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "_EXPERIMENTAL_WARNING": {
+                                                        "kind": "added",
+                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                      },
+                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                        "kind": "added",
+                                                        "after": [
+                                                          "Asserts"
+                                                        ]
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "storageAccount": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "properties": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "template": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "languageVersion": {
+                                                    "kind": "changed",
+                                                    "before": "2.0",
+                                                    "after": "2.1-experimental"
+                                                  },
+                                                  "metadata": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "_EXPERIMENTAL_WARNING": {
+                                                        "kind": "added",
+                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                      },
+                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                        "kind": "added",
+                                                        "after": [
+                                                          "Asserts"
+                                                        ]
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "cosmosDb": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "properties": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "template": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "languageVersion": {
+                                                    "kind": "changed",
+                                                    "before": "2.0",
+                                                    "after": "2.1-experimental"
+                                                  },
+                                                  "metadata": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "_EXPERIMENTAL_WARNING": {
+                                                        "kind": "added",
+                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                      },
+                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                        "kind": "added",
+                                                        "after": [
+                                                          "Asserts"
+                                                        ]
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "foundryProject": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "properties": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "template": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "languageVersion": {
+                                                    "kind": "changed",
+                                                    "before": "2.0",
+                                                    "after": "2.1-experimental"
+                                                  },
+                                                  "metadata": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "_EXPERIMENTAL_WARNING": {
+                                                        "kind": "added",
+                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                      },
+                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                        "kind": "added",
+                                                        "after": [
+                                                          "Asserts"
+                                                        ]
+                                                      }
+                                                    }
+                                                  },
+                                                  "resources": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "cosmosDbRoleAssignments": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "properties": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "template": {
+                                                                "kind": "object",
+                                                                "changes": {
+                                                                  "languageVersion": {
+                                                                    "kind": "added",
+                                                                    "after": "2.1-experimental"
+                                                                  },
+                                                                  "metadata": {
+                                                                    "kind": "object",
+                                                                    "changes": {
+                                                                      "_EXPERIMENTAL_WARNING": {
+                                                                        "kind": "added",
+                                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                                      },
+                                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                                        "kind": "added",
+                                                                        "after": [
+                                                                          "Asserts"
+                                                                        ]
+                                                                      },
+                                                                      "_generator": {
+                                                                        "kind": "object",
+                                                                        "changes": {
+                                                                          "templateHash": {
+                                                                            "kind": "changed",
+                                                                            "before": "15379001796842702797",
+                                                                            "after": "15815529263992209252"
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "resources": {
+                                                                    "kind": "array",
+                                                                    "count": 1,
+                                                                    "symbolicNames": [
+                                                                      "cosmosDb",
+                                                                      "cosmosDBOperatorRole",
+                                                                      "cosmosDBOperatorRoleAssignment"
+                                                                    ],
+                                                                    "existingResources": {
+                                                                      "cosmosDb": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.DocumentDB/databaseAccounts",
+                                                                        "apiVersion": "2025-04-15",
+                                                                        "name": "[parameters('cosmosDbName')]"
+                                                                      },
+                                                                      "cosmosDBOperatorRole": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.Authorization/roleDefinitions",
+                                                                        "apiVersion": "2022-04-01",
+                                                                        "name": "230815da-be43-4aae-9cb4-875f7bd000aa"
+                                                                      }
+                                                                    },
+                                                                    "changes": {}
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "storageAccountRoleAssignments": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "properties": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "template": {
+                                                                "kind": "object",
+                                                                "changes": {
+                                                                  "languageVersion": {
+                                                                    "kind": "added",
+                                                                    "after": "2.1-experimental"
+                                                                  },
+                                                                  "metadata": {
+                                                                    "kind": "object",
+                                                                    "changes": {
+                                                                      "_EXPERIMENTAL_WARNING": {
+                                                                        "kind": "added",
+                                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                                      },
+                                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                                        "kind": "added",
+                                                                        "after": [
+                                                                          "Asserts"
+                                                                        ]
+                                                                      },
+                                                                      "_generator": {
+                                                                        "kind": "object",
+                                                                        "changes": {
+                                                                          "templateHash": {
+                                                                            "kind": "changed",
+                                                                            "before": "1306363036412563357",
+                                                                            "after": "542752482780474402"
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "resources": {
+                                                                    "kind": "array",
+                                                                    "count": 1,
+                                                                    "symbolicNames": [
+                                                                      "storageAccount",
+                                                                      "blobStorageContributorRole",
+                                                                      "storageAccountBlobContributorRoleAssignment"
+                                                                    ],
+                                                                    "existingResources": {
+                                                                      "storageAccount": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.Storage/storageAccounts",
+                                                                        "apiVersion": "2025-01-01",
+                                                                        "name": "[parameters('storageAccountName')]"
+                                                                      },
+                                                                      "blobStorageContributorRole": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.Authorization/roleDefinitions",
+                                                                        "apiVersion": "2022-04-01",
+                                                                        "name": "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+                                                                      }
+                                                                    },
+                                                                    "changes": {}
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "aiSearchRoleAssignments": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "properties": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "template": {
+                                                                "kind": "object",
+                                                                "changes": {
+                                                                  "languageVersion": {
+                                                                    "kind": "added",
+                                                                    "after": "2.1-experimental"
+                                                                  },
+                                                                  "metadata": {
+                                                                    "kind": "object",
+                                                                    "changes": {
+                                                                      "_EXPERIMENTAL_WARNING": {
+                                                                        "kind": "added",
+                                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                                      },
+                                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                                        "kind": "added",
+                                                                        "after": [
+                                                                          "Asserts"
+                                                                        ]
+                                                                      },
+                                                                      "_generator": {
+                                                                        "kind": "object",
+                                                                        "changes": {
+                                                                          "templateHash": {
+                                                                            "kind": "changed",
+                                                                            "before": "14387581484372336820",
+                                                                            "after": "17570826043407864760"
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "resources": {
+                                                                    "kind": "array",
+                                                                    "count": 2,
+                                                                    "symbolicNames": [
+                                                                      "aiSearch",
+                                                                      "indexDataContributorRole",
+                                                                      "searchIndexDataContributorRoleAssignment",
+                                                                      "searchServiceContributorRole",
+                                                                      "searchServiceContributorRoleAssignment"
+                                                                    ],
+                                                                    "existingResources": {
+                                                                      "aiSearch": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.Search/searchServices",
+                                                                        "apiVersion": "2025-05-01",
+                                                                        "name": "[parameters('aiSearchName')]"
+                                                                      },
+                                                                      "indexDataContributorRole": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.Authorization/roleDefinitions",
+                                                                        "apiVersion": "2022-04-01",
+                                                                        "name": "8ebe5a00-799e-43f5-93ac-243d3dce84a7"
+                                                                      },
+                                                                      "searchServiceContributorRole": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.Authorization/roleDefinitions",
+                                                                        "apiVersion": "2022-04-01",
+                                                                        "name": "7ca78c08-252a-4471-8644-bb5ff32d4ba0"
+                                                                      }
+                                                                    },
+                                                                    "changes": {}
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "cosmosDbSqlRoleAssignments": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "properties": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "template": {
+                                                                "kind": "object",
+                                                                "changes": {
+                                                                  "languageVersion": {
+                                                                    "kind": "added",
+                                                                    "after": "2.1-experimental"
+                                                                  },
+                                                                  "metadata": {
+                                                                    "kind": "object",
+                                                                    "changes": {
+                                                                      "_EXPERIMENTAL_WARNING": {
+                                                                        "kind": "added",
+                                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                                      },
+                                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                                        "kind": "added",
+                                                                        "after": [
+                                                                          "Asserts"
+                                                                        ]
+                                                                      },
+                                                                      "_generator": {
+                                                                        "kind": "object",
+                                                                        "changes": {
+                                                                          "templateHash": {
+                                                                            "kind": "changed",
+                                                                            "before": "9940877179953686141",
+                                                                            "after": "8327907262914494758"
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  },
+                                                                  "resources": {
+                                                                    "kind": "array",
+                                                                    "count": 1,
+                                                                    "symbolicNames": [
+                                                                      "cosmosDb",
+                                                                      "cosmosDataRoleAssignment"
+                                                                    ],
+                                                                    "existingResources": {
+                                                                      "cosmosDb": {
+                                                                        "existing": true,
+                                                                        "type": "Microsoft.DocumentDB/databaseAccounts",
+                                                                        "apiVersion": "2025-04-15",
+                                                                        "name": "[parameters('cosmosDbName')]"
+                                                                      }
+                                                                    },
+                                                                    "changes": {}
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "storageAccountContainerRoleAssignments": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "properties": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "template": {
+                                                                "kind": "object",
+                                                                "changes": {
+                                                                  "languageVersion": {
+                                                                    "kind": "added",
+                                                                    "after": "2.1-experimental"
+                                                                  },
+                                                                  "metadata": {
+                                                                    "kind": "object",
+                                                                    "changes": {
+                                                                      "_EXPERIMENTAL_WARNING": {
+                                                                        "kind": "added",
+                                                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                                                      },
+                                                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                                                        "kind": "added",
+                                                                        "after": [
+                                                                          "Asserts"
+                                                                        ]
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "1": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "parameters": {
+                                "kind": "object",
+                                "changes": {
+                                  "accountName": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "value": {
+                                        "kind": "changed",
+                                        "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.aiServicesName.value]",
+                                        "after": "[reference('aiFoundryAvm').outputs.aiServicesName.value]"
+                                      }
+                                    }
+                                  },
+                                  "projectName": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "value": {
+                                        "kind": "changed",
+                                        "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.aiProjectName.value]",
+                                        "after": "[reference('aiFoundryAvm').outputs.aiProjectName.value]"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "template": {
+                                "kind": "object",
+                                "changes": {
+                                  "languageVersion": {
+                                    "kind": "added",
+                                    "after": "2.1-experimental"
+                                  },
+                                  "metadata": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "_EXPERIMENTAL_WARNING": {
+                                        "kind": "added",
+                                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                                      },
+                                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                                        "kind": "added",
+                                        "after": [
+                                          "Asserts"
+                                        ]
+                                      },
+                                      "_generator": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "templateHash": {
+                                            "kind": "changed",
+                                            "before": "10392542127835982240",
+                                            "after": "14119394469144375525"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "resources": {
+                                    "kind": "array",
+                                    "count": 0,
+                                    "symbolicNames": [
+                                      "aiProject"
+                                    ],
+                                    "existingResources": {
+                                      "aiProject": {
+                                        "existing": true,
+                                        "type": "Microsoft.CognitiveServices/accounts/projects",
+                                        "apiVersion": "2025-09-01",
+                                        "name": "[format('{0}/{1}', parameters('accountName'), parameters('projectName'))]"
+                                      }
+                                    },
+                                    "changes": {}
+                                  },
+                                  "outputs": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "principalId": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "value": {
+                                            "kind": "changed",
+                                            "before": "[reference(resourceId('Microsoft.CognitiveServices/accounts/projects', split(format('{0}/{1}', parameters('accountName'), parameters('projectName')), '/')[0], split(format('{0}/{1}', parameters('accountName'), parameters('projectName')), '/')[1]), '2025-09-01', 'full').identity.principalId]",
+                                            "after": "[reference('aiProject', '2025-09-01', 'full').identity.principalId]"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName')))]"
+                            ],
+                            "after": [
+                              "aiFoundryAvm"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "outputs": {
+                    "kind": "object",
+                    "changes": {
+                      "aiServicesName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.aiServicesName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.aiServicesName.value]"
+                          }
+                        }
+                      },
+                      "aiProjectName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.aiProjectName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.aiProjectName.value]"
+                          }
+                        }
+                      },
+                      "aiSearchName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.aiSearchName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.aiSearchName.value]"
+                          }
+                        }
+                      },
+                      "cosmosAccountName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.cosmosAccountName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.cosmosAccountName.value]"
+                          }
+                        }
+                      },
+                      "keyVaultName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.keyVaultName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.keyVaultName.value]"
+                          }
+                        }
+                      },
+                      "storageAccountName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.storageAccountName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.storageAccountName.value]"
+                          }
+                        }
+                      },
+                      "resourceGroupName": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.resourceGroupName.value]",
+                            "after": "[reference('aiFoundryAvm').outputs.resourceGroupName.value]"
+                          }
+                        }
+                      },
+                      "aiProjectPrincipalId": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Resources/deployments', format('getProjectPrincipalId-{0}', parameters('baseName'))), '2025-04-01').outputs.principalId.value]",
+                            "after": "[reference('getProjectPrincipalId').outputs.principalId.value]"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "bingSearchConnection": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "2411047484443143068",
+                            "after": "10153422885400553735"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 2,
+                    "symbolicNames": [
+                      "account_name_resource",
+                      "existingBing",
+                      "bingAccount",
+                      "bing_search_account_connection"
+                    ],
+                    "existingResources": {
+                      "account_name_resource": {
+                        "existing": true,
+                        "type": "Microsoft.CognitiveServices/accounts",
+                        "apiVersion": "2025-06-01",
+                        "name": "[parameters('accountName')]"
+                      },
+                      "existingBing": {
+                        "condition": "[variables('varIsReuse')]",
+                        "existing": true,
+                        "type": "Microsoft.Bing/accounts",
+                        "apiVersion": "2025-05-01-preview",
+                        "subscriptionId": "[variables('varExSub')]",
+                        "resourceGroup": "[variables('varExRg')]",
+                        "name": "[variables('varExName')]"
+                      }
+                    },
+                    "changes": {
+                      "1": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "target": {
+                                "kind": "changed",
+                                "before": "[if(variables('varIsReuse'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('varExSub'), variables('varExRg')), 'Microsoft.Bing/accounts', variables('varExName')), '2025-05-01-preview').endpoint, reference(resourceId('Microsoft.Bing/accounts', parameters('bingSearchName')), '2025-05-01-preview').endpoint)]",
+                                "after": "[if(variables('varIsReuse'), reference('existingBing').endpoint, reference('bingAccount').endpoint)]"
+                              },
+                              "credentials": {
+                                "kind": "object",
+                                "changes": {
+                                  "key": {
+                                    "kind": "changed",
+                                    "before": "[if(variables('varIsReuse'), listKeys(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('varExSub'), variables('varExRg')), 'Microsoft.Bing/accounts', variables('varExName')), '2025-05-01-preview').key1, listKeys(resourceId('Microsoft.Bing/accounts', parameters('bingSearchName')), '2025-05-01-preview').key1)]",
+                                    "after": "[if(variables('varIsReuse'), listKeys('existingBing', '2025-05-01-preview').key1, listKeys('bingAccount', '2025-05-01-preview').key1)]"
+                                  }
+                                }
+                              },
+                              "metadata": {
+                                "kind": "object",
+                                "changes": {
+                                  "Location": {
+                                    "kind": "changed",
+                                    "before": "[if(variables('varIsReuse'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('varExSub'), variables('varExRg')), 'Microsoft.Bing/accounts', variables('varExName')), '2025-05-01-preview', 'full').location, 'global')]",
+                                    "after": "[if(variables('varIsReuse'), reference('existingBing', '2025-05-01-preview', 'full').location, 'global')]"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[resourceId('Microsoft.Bing/accounts', parameters('bingSearchName'))]"
+                            ],
+                            "after": [
+                              "bingAccount",
+                              "existingBing"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundryBingConnection": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "8895114504836453923",
+                            "after": "4191505717544054521"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 2,
+                    "symbolicNames": [
+                      "account_name_resource",
+                      "bingAccount",
+                      "bing_search_account_connection"
+                    ],
+                    "existingResources": {
+                      "account_name_resource": {
+                        "existing": true,
+                        "type": "Microsoft.CognitiveServices/accounts",
+                        "apiVersion": "2025-06-01",
+                        "name": "[parameters('account_name')]"
+                      }
+                    },
+                    "changes": {
+                      "1": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "target": {
+                                "kind": "changed",
+                                "before": "[reference(resourceId('Microsoft.Bing/accounts', parameters('bingSearchName')), '2025-05-01-preview').endpoint]",
+                                "after": "[reference('bingAccount').endpoint]"
+                              },
+                              "credentials": {
+                                "kind": "object",
+                                "changes": {
+                                  "key": {
+                                    "kind": "changed",
+                                    "before": "[listKeys(resourceId('Microsoft.Bing/accounts', parameters('bingSearchName')), '2025-05-01-preview').key1]",
+                                    "after": "[listKeys('bingAccount', '2025-05-01-preview').key1]"
+                                  }
+                                }
+                              },
+                              "metadata": {
+                                "kind": "object",
+                                "changes": {
+                                  "Location": {
+                                    "kind": "changed",
+                                    "before": "[reference(resourceId('Microsoft.Bing/accounts', parameters('bingSearchName')), '2025-05-01-preview', 'full').location]",
+                                    "after": "[reference('bingAccount', '2025-05-01-preview', 'full').location]"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[resourceId('Microsoft.Bing/accounts', parameters('bingSearchName'))]"
+                            ],
+                            "after": [
+                              "bingAccount"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundryConnectionSearch": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "4127944734531634783",
+                            "after": "2938338818779689187"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "aiFoundry",
+                      "existingSearchService",
+                      "connection"
+                    ],
+                    "existingResources": {
+                      "aiFoundry": {
+                        "existing": true,
+                        "type": "Microsoft.CognitiveServices/accounts",
+                        "apiVersion": "2025-06-01",
+                        "name": "[parameters('aiFoundryName')]"
+                      },
+                      "existingSearchService": {
+                        "existing": true,
+                        "type": "Microsoft.Search/searchServices",
+                        "apiVersion": "2025-02-01-preview",
+                        "name": "[parameters('connectedResourceName')]"
+                      }
+                    },
+                    "changes": {
+                      "0": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "target": {
+                                "kind": "changed",
+                                "before": "[reference(resourceId('Microsoft.Search/searchServices', parameters('connectedResourceName')), '2025-02-01-preview').endpoint]",
+                                "after": "[reference('existingSearchService').endpoint]"
+                              },
+                              "metadata": {
+                                "kind": "object",
+                                "changes": {
+                                  "location": {
+                                    "kind": "changed",
+                                    "before": "[reference(resourceId('Microsoft.Search/searchServices', parameters('connectedResourceName')), '2025-02-01-preview', 'full').location]",
+                                    "after": "[reference('existingSearchService', '2025-02-01-preview', 'full').location]"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "added",
+                            "after": [
+                              "existingSearchService"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundryKnowledgeBaseSearchConnection": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundryConnectionInsights": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "1585787948155578583",
+                            "after": "8349595862944354073"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "aiFoundry",
+                      "existingAppInsights",
+                      "connection"
+                    ],
+                    "existingResources": {
+                      "aiFoundry": {
+                        "existing": true,
+                        "type": "Microsoft.CognitiveServices/accounts",
+                        "apiVersion": "2025-06-01",
+                        "name": "[parameters('aiFoundryName')]"
+                      },
+                      "existingAppInsights": {
+                        "existing": true,
+                        "type": "Microsoft.Insights/components",
+                        "apiVersion": "2020-02-02",
+                        "subscriptionId": "[variables('_aiSubId')]",
+                        "resourceGroup": "[variables('_aiRgName')]",
+                        "name": "[variables('_aiName')]"
+                      }
+                    },
+                    "changes": {
+                      "0": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "credentials": {
+                                "kind": "object",
+                                "changes": {
+                                  "key": {
+                                    "kind": "changed",
+                                    "before": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', variables('_aiSubId'), variables('_aiRgName')), 'Microsoft.Insights/components', variables('_aiName')), '2020-02-02').ConnectionString]",
+                                    "after": "[reference('existingAppInsights').ConnectionString]"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "added",
+                            "after": [
+                              "existingAppInsights"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "aiFoundryConnectionStorage": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "10605210794297485282",
+                            "after": "932899248973216734"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "aiFoundry",
+                      "existingStorage",
+                      "connection"
+                    ],
+                    "existingResources": {
+                      "aiFoundry": {
+                        "existing": true,
+                        "type": "Microsoft.CognitiveServices/accounts",
+                        "apiVersion": "2025-06-01",
+                        "name": "[parameters('aiFoundryName')]"
+                      },
+                      "existingStorage": {
+                        "existing": true,
+                        "type": "Microsoft.Storage/storageAccounts",
+                        "apiVersion": "2024-01-01",
+                        "name": "[parameters('connectedResourceName')]"
+                      }
+                    },
+                    "changes": {
+                      "0": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "target": {
+                                "kind": "changed",
+                                "before": "[reference(resourceId('Microsoft.Storage/storageAccounts', parameters('connectedResourceName')), '2024-01-01').primaryEndpoints.blob]",
+                                "after": "[reference('existingStorage').primaryEndpoints.blob]"
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "added",
+                            "after": [
+                              "existingStorage"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "privateEndpointPrivateLinkScope": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "cosmosSqlDatabase": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "6427819640581363545",
+                            "after": "17659388135056841567"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignExecutorRoles": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignCosmosDBCosmosDbBuiltInDataContributorExecutor": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "13778615639634482646",
+                            "after": "12152931307988851899"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "cosmosAccount",
+                      "containerRoleAssignmentUserContainer"
+                    ],
+                    "existingResources": {
+                      "cosmosAccount": {
+                        "existing": true,
+                        "type": "Microsoft.DocumentDB/databaseAccounts",
+                        "apiVersion": "2021-04-15",
+                        "name": "[parameters('cosmosDbAccountName')]"
+                      }
+                    },
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignContainerAppRoles": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignCrossServiceRoles": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "changed",
+                    "before": "2.0",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "assignCosmosDBCosmosDbBuiltInDataContributorContainerApps": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "13778615639634482646",
+                            "after": "12152931307988851899"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "cosmosAccount",
+                      "containerRoleAssignmentUserContainer"
+                    ],
+                    "existingResources": {
+                      "cosmosAccount": {
+                        "existing": true,
+                        "type": "Microsoft.DocumentDB/databaseAccounts",
+                        "apiVersion": "2021-04-15",
+                        "name": "[parameters('cosmosDbAccountName')]"
+                      }
+                    },
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "containerAppsSettings": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "1879538159592946834",
+                            "after": "6298383018213237894"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 0,
+                    "symbolicNames": [],
+                    "existingResources": {},
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "publicIngressM": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "2442658580463667454",
+                            "after": "6263395862845051135"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 6,
+                    "symbolicNames": [
+                      "agwIdentity",
+                      "publicIp",
+                      "wafPolicy",
+                      "landingZoneKv",
+                      "kvSecretsUserAssignment",
+                      "appGateway",
+                      "agwDiagnostics"
+                    ],
+                    "existingResources": {
+                      "landingZoneKv": {
+                        "condition": "[not(empty(parameters('keyVaultName')))]",
+                        "existing": true,
+                        "type": "Microsoft.KeyVault/vaults",
+                        "apiVersion": "2023-07-01",
+                        "name": "[parameters('keyVaultName')]"
+                      }
+                    },
+                    "changes": {
+                      "3": {
+                        "kind": "object",
+                        "changes": {
+                          "properties": {
+                            "kind": "object",
+                            "changes": {
+                              "principalId": {
+                                "kind": "changed",
+                                "before": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('uaiName')), '2023-01-31').principalId]",
+                                "after": "[reference('agwIdentity').principalId]"
+                              }
+                            }
+                          },
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('uaiName'))]"
+                            ],
+                            "after": [
+                              "agwIdentity"
+                            ]
+                          }
+                        }
+                      },
+                      "4": {
+                        "kind": "object",
+                        "changes": {
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('uaiName'))]",
+                              "[extensionResourceId(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), 'Microsoft.Authorization/roleAssignments', guid(parameters('keyVaultResourceId'), resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('uaiName')), variables('kvSecretsUserRoleId')))]",
+                              "[resourceId('Microsoft.Network/publicIPAddresses', variables('publicIpName'))]",
+                              "[resourceId('Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies', variables('wafPolicyName'))]"
+                            ],
+                            "after": [
+                              "agwIdentity",
+                              "kvSecretsUserAssignment",
+                              "publicIp",
+                              "wafPolicy"
+                            ]
+                          }
+                        }
+                      },
+                      "5": {
+                        "kind": "object",
+                        "changes": {
+                          "dependsOn": {
+                            "kind": "changed",
+                            "before": [
+                              "[resourceId('Microsoft.Network/applicationGateways', variables('gatewayName'))]"
+                            ],
+                            "after": [
+                              "appGateway"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "outputs": {
+                    "kind": "object",
+                    "changes": {
+                      "publicIp": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.Network/publicIPAddresses', variables('publicIpName')), '2024-07-01').ipAddress]",
+                            "after": "[reference('publicIp').ipAddress]"
+                          }
+                        }
+                      },
+                      "identityPrincipalId": {
+                        "kind": "object",
+                        "changes": {
+                          "value": {
+                            "kind": "changed",
+                            "before": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('uaiName')), '2023-01-31').principalId]",
+                            "after": "[reference('agwIdentity').principalId]"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "appConfigKeyVaultPopulate": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "2459498484847223198",
+                            "after": "12677120169328053357"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "store",
+                      "kvResources"
+                    ],
+                    "existingResources": {
+                      "store": {
+                        "existing": true,
+                        "type": "Microsoft.AppConfiguration/configurationStores",
+                        "apiVersion": "2024-05-01",
+                        "name": "[parameters('storeName')]"
+                      }
+                    },
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "cosmosConfigKeyVaultPopulate": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "2459498484847223198",
+                            "after": "12677120169328053357"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "store",
+                      "kvResources"
+                    ],
+                    "existingResources": {
+                      "store": {
+                        "existing": true,
+                        "type": "Microsoft.AppConfiguration/configurationStores",
+                        "apiVersion": "2024-05-01",
+                        "name": "[parameters('storeName')]"
+                      }
+                    },
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "appConfigPopulate": {
+        "kind": "object",
+        "changes": {
+          "properties": {
+            "kind": "object",
+            "changes": {
+              "template": {
+                "kind": "object",
+                "changes": {
+                  "languageVersion": {
+                    "kind": "added",
+                    "after": "2.1-experimental"
+                  },
+                  "metadata": {
+                    "kind": "object",
+                    "changes": {
+                      "_EXPERIMENTAL_WARNING": {
+                        "kind": "added",
+                        "after": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking."
+                      },
+                      "_EXPERIMENTAL_FEATURES_ENABLED": {
+                        "kind": "added",
+                        "after": [
+                          "Asserts"
+                        ]
+                      },
+                      "_generator": {
+                        "kind": "object",
+                        "changes": {
+                          "templateHash": {
+                            "kind": "changed",
+                            "before": "2459498484847223198",
+                            "after": "12677120169328053357"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "resources": {
+                    "kind": "array",
+                    "count": 1,
+                    "symbolicNames": [
+                      "store",
+                      "kvResources"
+                    ],
+                    "existingResources": {
+                      "store": {
+                        "existing": true,
+                        "type": "Microsoft.AppConfiguration/configurationStores",
+                        "apiVersion": "2024-05-01",
+                        "name": "[parameters('storeName')]"
+                      }
+                    },
+                    "changes": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
