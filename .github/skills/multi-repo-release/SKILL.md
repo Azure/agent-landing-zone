@@ -47,7 +47,9 @@ are authoritative.
     one after the other. When both pass it attaches the evidence, adds one
     evidence line per provider under `## Validation` and promotes the release to
     Latest. The `promote` job then moves the `latest` branch used by deployment
-    docs to the promoted tag's commit. "Validated" means the Latest GitHub release.
+    docs to the promoted tag's commit. Board sync can also recognize qualifying
+    recorded revalidation of Latest. Preserve workflow evidence, run links and
+    release-note markers when editing a release. Never invent missing evidence.
 13. If either provider fails, keep the release as a pre-release, analyze the
     evidence artifact, fix on a feature branch from `develop` and cut the next
     patch release the same way. Never promote a release by hand without passing
@@ -57,6 +59,12 @@ are authoritative.
     add the release to `docs/agent-landing-zone/whats-new.md` under its month,
     and add or update a one-line milestone for that month in the site-wide
     `docs/whatisnew.md`, linking to the Agent Landing Zone What's new.
+15. After Board sync runs, check that release-bound issues have a delivery
+    receipt linking the release and implementation PRs. Review reported
+    blockers, missing `Refs` and incomplete or conflicting evidence. For an
+    already completed issue, the sync may add a missing receipt if it can prove
+    delivery without changing the issue's state or board fields. Do not guess
+    a version or claim the standard validation covered feature-specific tests.
 
 Do not publish a tag, release, package, image, or production deployment without
 explicit human approval. Report incompatible pins, missing validation, or
