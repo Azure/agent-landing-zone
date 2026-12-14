@@ -1,5 +1,20 @@
 # Changelog
 
+## [v7.6.0] - 2026-12-07
+
+### Fixed
+
+- Regenerated the issue-triage workflow lock with the repository-pinned `gh-aw` v1.2.2 compiler so its generated setup-action references match the lock metadata and exact action pin.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.6 |
+| agent-app-ui | v3.7.6 |
+| agent-app-orchestrator | v7.2.5 |
+| agent-app-ingestion | v3.1.10 |
+
 ## [v7.5.28] - 2026-12-04
 
 ### Changed
