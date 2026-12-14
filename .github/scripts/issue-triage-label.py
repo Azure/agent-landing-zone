@@ -1,4 +1,4 @@
-"""Apply the Spec Kit decision and update an existing triage comment."""
+"""Apply the Spec Kit decision and update a triage comment, leaving untyped issues unchanged."""
 
 import html
 import json
@@ -208,7 +208,8 @@ def apply(item, endpoint, staged=False, reassess_existing=False):
     if not state["valid"]:
         raise ValueError("the target is not an open issue")
     if not state["issue_type"]:
-        raise ValueError("the issue has no type")
+        print("::warning::The issue has no type. Skipping Spec Kit classification.")
+        return "missing issue type"
     if state["issue_type"].casefold() != item["issue_type"].casefold():
         raise ValueError("the requested type differs from the issue's current type")
     comment = existing_triage_comment(endpoint) if reassess_existing else None

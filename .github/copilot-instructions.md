@@ -11,6 +11,26 @@ All work must follow the branching, versioning, and changelog rules defined belo
 
 ---
 
+## Issue references in Copilot-created pull requests
+
+- Write pull request titles and descriptions in English.
+- When creating or updating a pull request for work associated with existing
+  issues, include a dedicated `Refs` line in the pull request description.
+  Use `Refs #123` for an issue in the same repository and
+  `Refs Azure/agent-landing-zone#123` for a central issue from a component
+  repository. Use a separate line for each issue.
+- Verify the issue exists and is actually addressed by the pull request.
+  Preserve valid existing references when editing the description. A mention
+  only in a comment, commit message or title does not replace the `Refs` line.
+- Use `Refs`, not automatic closing keywords such as `Fixes`, `Closes` or
+  `Resolves`. Board sync handles completion after validated release delivery.
+- If no issue is associated with the work, do not invent one, require its
+  creation or add an `Issue: none` declaration. Do not copy unrelated issue
+  references from another pull request.
+- Before submitting or handing off a pull request, read back its description
+  and confirm the applicable references are present. This is agent guidance,
+  not a merge-blocking requirement for external contributors.
+
 ## Branching Strategy
 
 ### Default Behavior

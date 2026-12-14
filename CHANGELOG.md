@@ -1,19 +1,157 @@
 # Changelog
 
-## [v7.6.0] - 2026-12-07
+## [v7.6.0] - 2026-12-14
 
-### Fixed
+### Added
 
-- Regenerated the issue-triage workflow lock with the repository-pinned `gh-aw` v1.2.2 compiler so its generated setup-action references match the lock metadata and exact action pin.
+- Support additional AI Foundry projects that share the deployment's backing
+  resources while keeping the primary project as the application runtime
+  target.
+- Allow customer-managed private endpoint names through
+  `AZURE_PRIVATE_ENDPOINT_NAMES`, while preserving generated names when no
+  override is supplied.
+- Support customer-managed routing for isolated deployments, with routing,
+  outbound connectivity, DNS, and applicable network security owned by the
+  customer.
+
+### Changed
+
+- Include verified issue references in agent-created pull request descriptions
+  when issues are associated with the work, without requiring issues or adding
+  blocking contributor checks.
+- Regenerate the issue-triage workflow lock with the repository-pinned
+  `gh-aw` compiler.
 
 ### Validation
 
 | Component | Version |
 | --- | --- |
-| agent-app-mcp | v2.0.6 |
-| agent-app-ui | v3.7.6 |
-| agent-app-orchestrator | v7.2.5 |
-| agent-app-ingestion | v3.1.10 |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- Additional project and customer-managed routing deployments require the
+  documented input and ownership constraints. Renaming an existing private
+  endpoint is unsupported because provider lifecycle behavior may replace or
+  leave the previous endpoint in place.
+
+## [v7.5.32] - 2026-12-11
+
+### Fixed
+
+- Release promotion and revalidation now run after a passed paired validation
+  when unused regional fallback jobs are skipped. Cancellation and the
+  successful Bicep and Terraform evidence requirements remain in place.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- No infrastructure or runtime component pin changes. Live validation with both
+  providers is required before promotion.
+
+## [v7.5.31] - 2026-12-10
+
+### Changed
+
+- **Regional validation diagnostics.** Make the region order configurable,
+  defaulting to `westus3`, `swedencentral` and `eastus`. Recognize the known
+  Foundry-wrapped capacity error, report concise sanitized failures, and handle
+  single-provider evidence downloads.
+- **Terraform diagnostics.** Report safe categories for Terraform initialization
+  failures without exposing raw output.
+- Update the Azure Identity dependency from 1.27.0 to 1.27.1 in the configuration
+  and utility environments.
+
+### Fixed
+
+- Skip Spec Kit classification for issues that do not have a type.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- No infrastructure or runtime component pin changes. Live validation with both
+  providers is required before promotion.
+
+## [v7.5.30] - 2026-12-09
+
+### Changed
+
+- **Regional validation fallback.** When the exact managed environment capacity
+  error occurs, validate both providers together in the next approved region.
+  Promotion requires both to pass in the same region.
+- **Copilot issue references.** Include verified issue references in agent-created
+  pull request descriptions when issues are associated with the work, without
+  requiring issues or adding blocking checks for contributors.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+## [v7.5.29] - 2026-12-08
+
+### Changed
+
+- Pin the validated UI `v3.7.7`, Orchestrator `v7.3.0`, Ingestion `v3.1.12`
+  and MCP `v2.0.7` releases. Classic Search now supports `SEARCH_QUERY_TYPE`
+  (default `vector_semantic_hybrid`) and `SEARCH_RETRIEVAL_MODE` (default
+  `always`); the central documentation describes supported values and behavior.
+- Update the platform App Configuration client to 1.10.1, improving Entra ID
+  audience inference for additional endpoint formats. Refresh setup-azd to
+  2.4.1, the shared GitHub Actions setup to 1.4.2, and the issue-triage workflow
+  dependency lock.
+
+### Fixed
+
+- Native chat now reaches the Container Apps Durable worker, shows English text
+  and numbered Search citations, and links only supported authorized document
+  paths. Reasoning-model turns no longer send an unsupported temperature.
+- Classic Search sends a serializable tool with a valid query type and is
+  required when it is the only tool. Cited answers can be persisted by the
+  Durable worker, and Container Apps startup avoids hosted-only dependencies.
+- Ingestion resolves Key Vault references only when a setting is read and
+  omits sensitive configuration identifiers and exception details from
+  resolution warnings.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- No Bicep or Terraform resource changes. The component pins and application
+  definition now select the validated component releases. The Search settings
+  are optional and documented in the central AI Landing Zones documentation.
+  Roll back through the normal release process to `v7.5.28` and its component
+  pins if required.
 
 ## [v7.5.28] - 2026-12-04
 
