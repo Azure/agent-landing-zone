@@ -197,6 +197,14 @@ The agent must confirm the resulting status and explicitly report any failure
 to read, update, or verify it. Do not wait for board sync to make these
 transitions. Board sync remains a reconciliation mechanism.
 
+For release-bound work, preserve the implementation PR's `Refs` line and do
+not use an automatic closing keyword. After delivery, check that the issue has
+a release receipt with the correct release and implementation PRs. Board sync
+can add a missing receipt to an issue already closed as completed when delivery
+is provable, without reopening it or changing its board fields. Report missing
+or conflicting evidence for review instead of guessing a release. Work that
+does not require a release can still be closed manually.
+
 ## Branching, releases, and documentation
 
 The existing repository-specific rules are mandatory and remain in
