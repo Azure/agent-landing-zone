@@ -184,13 +184,14 @@ merges.
 ## Issue board workflow
 
 When starting work on an associated issue, the agent must check its current
-board status and move it to `In progress` if needed. Move the issue to
-`In Review` only when an implementation pull request is ready for review.
-A draft implementation pull request does not trigger `In Review`. Spec-only
-and ADR-only pull requests do not trigger `In Review`, whether draft, ready,
-or merged. Keep the issue in `In progress` unless an implementation pull
-request is ready for review. After all implementation pull requests merge,
-the issue stays in `In progress` until completion.
+board status. Move it to `In progress` if work has started and no implementation
+pull request has been opened. Opening an implementation pull request to
+`develop`, including a draft, moves the issue to `In Review`. Keep it in
+`In Review` after the pull request merges or closes, until the issue closes.
+Never move it back to `In progress` after implementation review begins.
+Spec-only and ADR-only pull requests do not start implementation review.
+Keep their issue in `In progress` unless an implementation pull request has
+already been opened.
 
 The agent must confirm the resulting status and explicitly report any failure
 to read, update, or verify it. Do not wait for board sync to make these
