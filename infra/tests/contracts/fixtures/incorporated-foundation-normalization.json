@@ -361,6 +361,10 @@
                       "resources": {
                         "kind": "array",
                         "count": 2,
+                        "symbolicNames": [
+                          "aiFoundryAvm",
+                          "getProjectPrincipalId"
+                        ],
                         "changes": {
                           "0": {
                             "kind": "object",
@@ -443,6 +447,11 @@
                                                                       "resources": {
                                                                         "kind": "array",
                                                                         "count": 1,
+                                                                        "symbolicNames": [
+                                                                          "storageAccount",
+                                                                          "storageBlobDataOwnerRoleDefinition",
+                                                                          "storageAccountCustomContainerDataOwnerRoleAssignment"
+                                                                        ],
                                                                         "changes": {
                                                                           "0": {
                                                                             "kind": "object",
@@ -703,8 +712,9 @@
                     "kind": "object",
                     "changes": {
                       "languageVersion": {
-                        "kind": "removed",
-                        "before": "2.0"
+                        "kind": "changed",
+                        "before": "2.0",
+                        "after": "2.0"
                       },
                       "metadata": {
                         "kind": "object",
@@ -739,6 +749,8 @@
                           "description"
                         ],
                         "afterKeys": [
+                          "_EXPERIMENTAL_WARNING",
+                          "_EXPERIMENTAL_FEATURES_ENABLED",
                           "_generator"
                         ]
                       },
@@ -5011,7 +5023,7 @@
                               "value": {
                                 "kind": "changed",
                                 "before": "[reference('databaseAccount').documentEndpoint]",
-                                "after": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', parameters('name')), '2024-11-15').documentEndpoint]"
+                                "after": "[reference('databaseAccount').documentEndpoint]"
                               }
                             },
                             "beforeKeys": [
@@ -5165,6 +5177,7 @@
                     "afterKeys": [
                       "$schema",
                       "contentVersion",
+                      "languageVersion",
                       "metadata",
                       "parameters",
                       "variables",

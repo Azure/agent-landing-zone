@@ -53,7 +53,7 @@ targetScope = 'resourceGroup'
 // ----------------------------------------------------------------------
 import * as const from 'constants/constants.bicep'
 import * as storageTypes from 'constants/storage-types.bicep'
-import { cafTrim, cafNameStem, foundryParentNames, validateCapabilityHostNames } from 'constants/naming.bicep'
+import { cafTrim, cafNameStem, foundryParentNames, validateCapabilityHostNames, additionalFoundryProject, validateAdditionalFoundryProjects } from 'constants/naming.bicep'
 
 // ----------------------------------------------------------------------
 // General Parameters
@@ -215,6 +215,9 @@ param existingPrivateDnsZoneAppInsightsResourceId string?
 
 @description('The Azure region where private endpoints will be created. Defaults to the main deployment location. Use this when your VNet is in a different region than the resources.')
 param privateEndpointLocation string = ''
+
+@description('Optional private endpoint names keyed by the stable logical endpoint identifiers.')
+param privateEndpointNames object = {}
 
 @description('Private endpoint RG override in the workload subscription. When empty, use the existing VNet subscription/RG if sideBySideDeploy is disabled, otherwise the resolved network RG.')
 param privateEndpointResourceGroupName string = ''
@@ -902,6 +905,9 @@ param aiFoundryProjectDisplayName string?
 @description('Optional description for the AI Foundry project. When omitted, the default description is used.')
 param aiFoundryProjectDescription string?
 
+@description('Additional Foundry projects under the same account. Omitted projects are retained.')
+param additionalAiFoundryProjects additionalFoundryProject[] = []
+
 @description('Name of the Storage Account used by AI Foundry for blobs, queues, tables, and files.')
 param aiFoundryStorageAccountName string = replace('${const.abbrs.storage.storageAccount}${const.abbrs.ai.aiFoundry}${resourceToken}', '-', '')
 
@@ -1260,7 +1266,7 @@ var _hasEffectiveAI           = _hasExistingAI || _createAppInsights
 // ----------------------------------------------------------------------
 // Gap 6 — External egress / route table reuse
 // ----------------------------------------------------------------------
-// Three valid configurations are now supported for the spoke 0.0.0.0/0 default route:
+// Isolated egress ownership options:
 //   1. Standalone (deployAzureFirewall=true)                : local FW, local RT, route → local FW IP.
 //   2. AI-LZ-integrated, hub-FW shared                       : deployAzureFirewall=false +
 //                                                             hubIntegrationEgressNextHopIp set → local RT,
@@ -1269,10 +1275,12 @@ var _hasEffectiveAI           = _hasExistingAI || _createAppInsights
 //                                                             no local RT, no local default route. The
 //                                                             platform team's RT is attached to spoke subnets
 //                                                             and is assumed to already define egress routing.
-// Any other combination is invalid and surfaced by the pre-flight script (Gap 9).
+//   4. Existing VNet and unmanaged subnets, with no firewall or external input:
+//      the customer retains routing ownership and the deployment creates no RT.
 var _hasExistingRouteTable = !empty(hubIntegrationExistingRouteTableResourceId ?? '')
 var _hasExternalEgress     = !empty(hubIntegrationEgressNextHopIp ?? '')
 var _localFirewall = _networkIsolation && deployAzureFirewall
+var _customerManagedRouting = _networkIsolation && useExistingVNet && !deploySubnets && !deployAzureFirewall && !_hasExternalEgress && !_hasExistingRouteTable
 // Native callers must make the same explicit ownership/DNS choices as azd.
 // This value feeds subnet selection and the firewall deployment, so invalid
 // intent cannot turn into partial management networking or a fallback SKU.
@@ -1282,11 +1290,11 @@ var _validatedAzureFirewallSku = azureFirewallSku == 'Basic' && enableFirewallDn
     ? fail('Local Azure Firewall Basic is supported only in standalone mode. Use external hub egress with deployAzureFirewall=false or explicitly select Standard.')
     : _networkIsolation && ((_hasExternalEgress && _hasExistingRouteTable) || (deployAzureFirewall && (_hasExternalEgress || _hasExistingRouteTable)))
       ? fail('Select exactly one egress owner: local firewall, external next-hop IP, or existing route table. Local firewall and external routing are mutually exclusive.')
-      : _networkIsolation && !deployAzureFirewall && !_hasExternalEgress && !_hasExistingRouteTable
+      : _networkIsolation && !deployAzureFirewall && !_hasExternalEgress && !_hasExistingRouteTable && !_customerManagedRouting
         ? fail('Network isolation with deployAzureFirewall=false requires an explicit external next-hop IP or existing route table. A hub VNet or deployment mode alone does not configure egress.')
         : azureFirewallSku
 var _basicFirewallManagement = _localFirewall && deploymentMode == 'standalone' && _validatedAzureFirewallSku == 'Basic'
-var _createRouteTable      = _networkIsolation && !_hasExistingRouteTable
+var _createRouteTable      = _networkIsolation && !_hasExistingRouteTable && !_customerManagedRouting
 var _effectiveRouteTableId = _hasExistingRouteTable
   ? hubIntegrationExistingRouteTableResourceId!
   : (_createRouteTable ? resourceId(_networkResourceGroupName, 'Microsoft.Network/routeTables', '${const.abbrs.networking.routeTable}${resourceToken}') : '')
@@ -1324,6 +1332,11 @@ var _capabilityHostNames = validateCapabilityHostNames(
   aiFoundryProjectCapabilityHostName ?? '',
   deployAiFoundry && deployAfProject && deployAAfAgentSvc,
   _networkIsolation && deployAiFoundrySubnet
+)
+var _additionalProjectsValidation = validateAdditionalFoundryProjects(
+  additionalAiFoundryProjects,
+  resourceNames.aiFoundryProjectName,
+  deployAiFoundry && deployAfProject
 )
 var _useExistingAiFoundrySearch = !empty(aiSearchResourceId)
 var _useExistingAiFoundryStorage = !empty(aiFoundryStorageAccountResourceId)
@@ -2214,7 +2227,9 @@ var _dnsZonePostgreSqlId = !empty(existingPrivateDnsZonePostgreSqlResourceId)
 module postgreSqlPrivateEndpoint 'modules/networking/private-endpoint.bicep' = if (deployPostgreSql && _networkIsolation) {
   name: 'postgreSqlPrivateEndpoint'
   params: {
-    name: '${const.abbrs.networking.privateEndpoint}${resourceNames.postgreSqlServerName}'
+    name: empty(privateEndpointNames.?postgresql)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.postgreSqlServerName}'
+      : string(privateEndpointNames.?postgresql)
     location: _peLocation
     tags: _tags
     resourceGroupName: _peResourceGroupName
@@ -2411,7 +2426,7 @@ var _peDnsZoneGroups = {
 var _peList = concat(
   (_networkIsolation && deployDurableTaskScheduler) ? [
     {
-      name: 'pe-dts-${resourceToken}'
+      name: empty(privateEndpointNames.?durableTask) ? 'pe-dts-${resourceToken}' : string(privateEndpointNames.?durableTask)
       subnetResourceId: _applicationPeSubnetId
       privateLinkServiceConnections: [
         {
@@ -2432,7 +2447,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deployStorageAccount) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.storageAccountName}'
+      name: empty(privateEndpointNames.?storage)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.storageAccountName}'
+        : string(privateEndpointNames.?storage)
       privateLinkServiceConnections: [
         {
           name: 'blobConnection${useExistingVNet?'-byon':''}'
@@ -2445,7 +2462,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deployCosmosDb) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.dbAccountName}'
+      name: empty(privateEndpointNames.?cosmos)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.dbAccountName}'
+        : string(privateEndpointNames.?cosmos)
       subnetResourceId: _applicationPeSubnetId
       privateLinkServiceConnections: [
         {
@@ -2459,7 +2478,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deploySearchService) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.searchServiceName}'
+      name: empty(privateEndpointNames.?search)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.searchServiceName}'
+        : string(privateEndpointNames.?search)
       privateLinkServiceConnections: [
         {
           name: 'searchConnection${useExistingVNet?'-byon':''}'
@@ -2472,7 +2493,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && _deployAiFoundrySearch) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.aiFoundrySearchServiceName}'
+      name: empty(privateEndpointNames.?foundrySearch)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.aiFoundrySearchServiceName}'
+        : string(privateEndpointNames.?foundrySearch)
       privateLinkServiceConnections: [
         {
           name: 'searchAIFConnection${useExistingVNet?'-byon':''}'
@@ -2485,7 +2508,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deployKeyVault) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.keyVaultName}'
+      name: empty(privateEndpointNames.?keyVault)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.keyVaultName}'
+        : string(privateEndpointNames.?keyVault)
       subnetResourceId: _applicationPeSubnetId
       privateLinkServiceConnections: [
         {
@@ -2499,7 +2524,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deployAppConfig) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.appConfigName}'
+      name: empty(privateEndpointNames.?appConfig)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.appConfigName}'
+        : string(privateEndpointNames.?appConfig)
       subnetResourceId: _applicationPeSubnetId
       privateLinkServiceConnections: [
         {
@@ -2513,7 +2540,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deployContainerEnv) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.containerEnvName}'
+      name: empty(privateEndpointNames.?containerApps)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.containerEnvName}'
+        : string(privateEndpointNames.?containerApps)
       subnetResourceId: _applicationPeSubnetId
       privateLinkServiceConnections: [
         {
@@ -2527,7 +2556,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deployContainerRegistry) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.containerRegistryName}'
+      name: empty(privateEndpointNames.?acr)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.containerRegistryName}'
+        : string(privateEndpointNames.?acr)
       subnetResourceId: _applicationPeSubnetId
       privateLinkServiceConnections: [
         {
@@ -2541,7 +2572,9 @@ var _peList = concat(
   ] : [],
   (_networkIsolation && deploySpeechService) ? [
     {
-      name: '${const.abbrs.networking.privateEndpoint}${resourceNames.speechServiceName}'
+      name: empty(privateEndpointNames.?speech)
+        ? '${const.abbrs.networking.privateEndpoint}${resourceNames.speechServiceName}'
+        : string(privateEndpointNames.?speech)
       privateLinkServiceConnections: [
         {
           name: 'speechConnection${useExistingVNet?'-byon':''}'
@@ -2553,6 +2586,122 @@ var _peList = concat(
     }
   ] : []
 )
+
+// All accelerator-owned endpoints use the configured private endpoint
+// resource group. Include only endpoints whose existing gates create them.
+var _effectivePostgreSqlPrivateEndpointName = empty(privateEndpointNames.?postgresql)
+  ? '${const.abbrs.networking.privateEndpoint}${resourceNames.postgreSqlServerName}'
+  : string(privateEndpointNames.?postgresql)
+var _effectiveAmplsPrivateEndpointName = empty(privateEndpointNames.?ampls)
+  ? '${const.abbrs.networking.privateEndpoint}${const.abbrs.networking.privateLinkScope}${resourceToken}'
+  : string(privateEndpointNames.?ampls)
+var _privateEndpointNamesForContract = concat(
+  (_networkIsolation && deployDurableTaskScheduler) ? [
+    empty(privateEndpointNames.?durableTask) ? 'pe-dts-${resourceToken}' : string(privateEndpointNames.?durableTask)
+  ] : [],
+  (_networkIsolation && deployStorageAccount) ? [
+    empty(privateEndpointNames.?storage)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.storageAccountName}'
+      : string(privateEndpointNames.?storage)
+  ] : [],
+  (_networkIsolation && deployCosmosDb) ? [
+    empty(privateEndpointNames.?cosmos)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.dbAccountName}'
+      : string(privateEndpointNames.?cosmos)
+  ] : [],
+  (_networkIsolation && deploySearchService) ? [
+    empty(privateEndpointNames.?search)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.searchServiceName}'
+      : string(privateEndpointNames.?search)
+  ] : [],
+  (_networkIsolation && _deployAiFoundrySearch) ? [
+    empty(privateEndpointNames.?foundrySearch)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.aiFoundrySearchServiceName}'
+      : string(privateEndpointNames.?foundrySearch)
+  ] : [],
+  (_networkIsolation && deployKeyVault) ? [
+    empty(privateEndpointNames.?keyVault)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.keyVaultName}'
+      : string(privateEndpointNames.?keyVault)
+  ] : [],
+  (_networkIsolation && deployAppConfig) ? [
+    empty(privateEndpointNames.?appConfig)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.appConfigName}'
+      : string(privateEndpointNames.?appConfig)
+  ] : [],
+  (_networkIsolation && deployContainerEnv) ? [
+    empty(privateEndpointNames.?containerApps)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.containerEnvName}'
+      : string(privateEndpointNames.?containerApps)
+  ] : [],
+  (_networkIsolation && deployContainerRegistry) ? [
+    empty(privateEndpointNames.?acr)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.containerRegistryName}'
+      : string(privateEndpointNames.?acr)
+  ] : [],
+  (_networkIsolation && deploySpeechService) ? [
+    empty(privateEndpointNames.?speech)
+      ? '${const.abbrs.networking.privateEndpoint}${resourceNames.speechServiceName}'
+      : string(privateEndpointNames.?speech)
+  ] : [],
+  (_networkIsolation && deployPostgreSql) ? [
+    _effectivePostgreSqlPrivateEndpointName
+  ] : [],
+  _deployAmpls ? [
+    _effectiveAmplsPrivateEndpointName
+  ] : [],
+  (_networkIsolation && _deployAiFoundryStorage) ? [
+    empty(privateEndpointNames.?foundryStorage)
+      ? 'pe-${resourceNames.aiFoundryStorageAccountName}-blob'
+      : string(privateEndpointNames.?foundryStorage)
+  ] : [],
+  (_networkIsolation && _capabilityHostNames.valid && deployAiFoundry) ? [
+    empty(privateEndpointNames.?foundry)
+      ? 'pep-${resourceNames.aiFoundryAccountName}-account'
+      : string(privateEndpointNames.?foundry)
+  ] : [],
+  (_networkIsolation && _capabilityHostNames.valid && _deployAiFoundryAgentService && !_useExistingAiFoundryCosmos) ? [
+    empty(privateEndpointNames.?foundryCosmos)
+      ? 'pep-${resourceNames.aiFoundryCosmosDbName}-Sql-0'
+      : string(privateEndpointNames.?foundryCosmos)
+  ] : [],
+  (_networkIsolation && _capabilityHostNames.valid && _deployAiFoundryAgentService && empty(keyVaultResourceId)) ? [
+    empty(privateEndpointNames.?foundryKeyVault)
+      ? 'pep-${const.abbrs.security.keyVault}ai-${resourceToken}-vault-0'
+      : string(privateEndpointNames.?foundryKeyVault)
+  ] : []
+)
+var _normalizedPrivateEndpointNames = [for name in _privateEndpointNamesForContract: toLower(name)]
+var _uniquePrivateEndpointNames = union(_normalizedPrivateEndpointNames, [])
+
+var _supportedPrivateEndpointNameKeys = [
+  'postgresql'
+  'durableTask'
+  'storage'
+  'cosmos'
+  'search'
+  'keyVault'
+  'appConfig'
+  'containerApps'
+  'acr'
+  'speech'
+  'ampls'
+  'foundrySearch'
+  'foundryStorage'
+  'foundry'
+  'foundryCosmos'
+  'foundryKeyVault'
+]
+var _unsupportedPrivateEndpointNameKeys = filter(items(privateEndpointNames), item => !contains(_supportedPrivateEndpointNameKeys, item.key))
+
+assert privateEndpointNamesUseSupportedKeys = empty(_unsupportedPrivateEndpointNameKeys)
+assert privateEndpointNamesAreUnique = length(_normalizedPrivateEndpointNames) == length(_uniquePrivateEndpointNames)
+
+var _customNetworkInterfaceNamesForContract = [for name in _privateEndpointNamesForContract: 'nic-${name}']
+var _normalizedCustomNetworkInterfaceNames = [for name in _customNetworkInterfaceNamesForContract: toLower(name)]
+var _uniqueCustomNetworkInterfaceNames = union(_normalizedCustomNetworkInterfaceNames, [])
+
+assert customNetworkInterfaceNamesAreUnique = length(_normalizedCustomNetworkInterfaceNames) == length(_uniqueCustomNetworkInterfaceNames)
 
 module privateEndpoints 'modules/networking/private-endpoints.bicep' = if (_networkIsolation) {
   name: 'dep-private-endpoints'
@@ -2646,6 +2795,7 @@ module aiFoundryStorageAccount 'modules/ai-foundry/storage-account.bicep' = if (
     privateEndpointSubnetResourceId: _networkIsolation ? _peSubnetId : ''
     privateEndpointResourceGroupResourceId: _peResourceGroupResourceId
     privateEndpointLocation: _peLocation
+    privateEndpointName: string(privateEndpointNames.?foundryStorage ?? '')
     blobPrivateDnsZoneResourceId: (_networkIsolation && !policyManagedPrivateDns) ? _dnsZoneBlobId : ''
   }
   dependsOn: [
@@ -2668,7 +2818,7 @@ module aiFoundryStorageAccount 'modules/ai-foundry/storage-account.bicep' = if (
 
 
 // 16.1 AI Foundry Configuration
-module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid ? deployAiFoundry : false) {
+module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid && _additionalProjectsValidation.valid ? deployAiFoundry : false) {
   scope: resourceGroup(_foundryResourceGroupName)
   name: 'aiFoundryDeployment'
   params: {
@@ -2693,6 +2843,7 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.vali
     privateEndpointSubnetResourceId: _networkIsolation ? _peSubnetId : ''
     privateEndpointResourceGroupResourceId: _peResourceGroupResourceId
     privateEndpointLocation: _peLocation
+    privateEndpointNames: privateEndpointNames
 
     aiFoundryConfiguration: {
       accountName: resourceNames.aiFoundryAccountName
@@ -2713,6 +2864,8 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.vali
           }
         : null
     }
+
+    additionalAiFoundryProjects: additionalAiFoundryProjects
 
     aiModelDeployments: _deploymentMetadataModels
 
@@ -2958,7 +3111,9 @@ module privateLinkScope 'modules/application/monitor-private-link-scope.bicep' =
 module privateEndpointPrivateLinkScope 'modules/networking/private-endpoint.bicep' = if (_deployAmpls) {
   name: 'privatelink-scope-private-endpoint'
   params: {
-    name: '${const.abbrs.networking.privateEndpoint}${const.abbrs.networking.privateLinkScope}${resourceToken}'
+    name: empty(privateEndpointNames.?ampls)
+      ? '${const.abbrs.networking.privateEndpoint}${const.abbrs.networking.privateLinkScope}${resourceToken}'
+      : string(privateEndpointNames.?ampls)
     location: _peLocation
     resourceGroupName: _peResourceGroupName
     subscriptionId: _peSubscriptionId
@@ -4597,6 +4752,7 @@ output DEPLOYMENT_METADATA object = {
     }
     foundryProject: {
       status: deployAiFoundry && deployAfProject ? 'managed' : 'disabled'
+      additionalProjects: deployAiFoundry && deployAfProject ? aiFoundry!.outputs.additionalProjects : []
       resource: deployAiFoundry && deployAfProject ? {
         resourceId: aiFoundryProjectResourceId
         name: aiFoundry!.outputs.aiProjectName

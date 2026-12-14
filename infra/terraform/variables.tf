@@ -280,6 +280,31 @@ variable "privateEndpointLocation" {
   type    = string
   default = ""
 }
+variable "privateEndpointNames" {
+  type     = map(string)
+  default  = {}
+  nullable = false
+  validation {
+    condition = alltrue([
+      for key in keys(var.privateEndpointNames) : contains([
+        "postgresql", "durableTask", "storage", "cosmos", "search", "keyVault",
+        "appConfig", "containerApps", "acr", "speech", "ampls", "foundrySearch",
+        "foundryStorage", "foundry", "foundryCosmos", "foundryKeyVault",
+      ], key)
+    ])
+    error_message = "privateEndpointNames contains an unsupported key. Use a documented private endpoint logical key."
+  }
+  validation {
+    condition = alltrue([
+      for name in values(var.privateEndpointNames) :
+      name == "" || (
+        length(name) >= 2 && length(name) <= 64 &&
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}[A-Za-z0-9_]$", name))
+      )
+    ])
+    error_message = "Private endpoint names must be empty or 2-64 ASCII characters, starting with a letter or digit and ending with a letter, digit, or underscore."
+  }
+}
 variable "privateEndpointResourceGroupName" {
   type    = string
   default = ""
@@ -1227,6 +1252,46 @@ variable "aiFoundryProjectDisplayName" {
 variable "aiFoundryProjectDescription" {
   type    = string
   default = null
+}
+variable "additionalAiFoundryProjects" {
+  description = "Additional Foundry projects under the same account. Omitted projects are retained."
+  # A typed object would discard unknown keys and coerce values before
+  # validation. Validate the original value to preserve the published schema.
+  type    = any
+  default = []
+
+  validation {
+    condition = try(
+      startswith(jsonencode(var.additionalAiFoundryProjects), "[") &&
+      alltrue([for project in var.additionalAiFoundryProjects :
+        startswith(jsonencode(project), "{") &&
+        length(setsubtract(toset(keys(project)), toset(["name", "displayName", "description"]))) == 0 &&
+        contains(keys(project), "name") &&
+        startswith(jsonencode(project.name), "\"") &&
+        alltrue([for field in ["displayName", "description"] :
+          contains(keys(project), field) ? startswith(jsonencode(project[field]), "\"") : true
+        ])
+      ]),
+      false
+    )
+    error_message = "additionalAiFoundryProjects must be an array of objects with a required string name and optional string displayName and description. Null values and other fields are not allowed."
+  }
+  validation {
+    condition     = try(alltrue([for project in var.additionalAiFoundryProjects : can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$", project.name))]), false)
+    error_message = "Additional Foundry project names must be 2-64 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit."
+  }
+  validation {
+    condition     = try(length(distinct([for project in var.additionalAiFoundryProjects : lower(project.name)])) == length(var.additionalAiFoundryProjects), false)
+    error_message = "Additional Foundry project names must be unique ignoring case."
+  }
+  validation {
+    condition     = try(!contains([for project in var.additionalAiFoundryProjects : lower(project.name)], lower(local.resource_names.aiFoundryProjectName)), false)
+    error_message = "An additional Foundry project name cannot match the primary project name."
+  }
+  validation {
+    condition     = try(length(var.additionalAiFoundryProjects) == 0 || (var.deployAiFoundry && var.deployAfProject), false)
+    error_message = "Additional Foundry projects require an enabled Foundry account and primary project."
+  }
 }
 variable "aiFoundryStorageAccountName" {
   type    = string

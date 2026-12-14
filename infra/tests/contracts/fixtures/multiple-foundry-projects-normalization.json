@@ -1,0 +1,1314 @@
+{
+  "projection": {
+    "kind": "object",
+    "changes": {
+      "definitions": {
+        "kind": "object",
+        "changes": {
+          "additionalFoundryProject": {
+            "kind": "added",
+            "after": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 64
+                },
+                "displayName": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "description": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "additionalProperties": false,
+              "metadata": {
+                "__bicep_imported_from!": {
+                  "sourceTemplate": "constants/naming.bicep"
+                }
+              }
+            }
+          }
+        }
+      },
+      "functions": {
+        "kind": "array",
+        "count": 2,
+        "changes": {
+          "0": {
+            "kind": "object",
+            "changes": {
+              "members": {
+                "kind": "object",
+                "changes": {
+                  "validateAdditionalFoundryProjects": {
+                    "kind": "added",
+                    "after": {
+                      "parameters": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/definitions/additionalFoundryProject"
+                          },
+                          "name": "projects"
+                        },
+                        {
+                          "type": "string",
+                          "name": "primary"
+                        },
+                        {
+                          "type": "bool",
+                          "name": "enabled"
+                        }
+                      ],
+                      "output": {
+                        "type": "object",
+                        "value": "[if(and(not(empty(parameters('projects'))), not(parameters('enabled'))), fail('additionalAiFoundryProjects requires an enabled Foundry account and primary project.'), if(not(empty(filter(parameters('projects'), lambda('project', not(_4.validAdditionalFoundryProjectName(lambdaVariables('project').name)))))), fail('additionalAiFoundryProjects names must be 2-64 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit.'), if(not(empty(filter(parameters('projects'), lambda('project', or(and(contains(lambdaVariables('project'), 'displayName'), equals(tryGet(lambdaVariables('project'), 'displayName'), null())), and(contains(lambdaVariables('project'), 'description'), equals(tryGet(lambdaVariables('project'), 'description'), null()))))))), fail('additionalAiFoundryProjects displayName and description must be strings when provided.'), if(or(not(equals(length(union(map(parameters('projects'), lambda('project', toLower(lambdaVariables('project').name))), map(parameters('projects'), lambda('project', toLower(lambdaVariables('project').name))))), length(parameters('projects')))), contains(map(parameters('projects'), lambda('project', toLower(lambdaVariables('project').name))), toLower(parameters('primary')))), fail('additionalAiFoundryProjects names must be unique and must not match the primary project name, ignoring case.'), createObject('valid', true())))))]"
+                      },
+                      "metadata": {
+                        "__bicep_imported_from!": {
+                          "sourceTemplate": "constants/naming.bicep"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "1": {
+            "kind": "object",
+            "changes": {
+              "members": {
+                "kind": "object",
+                "changes": {
+                  "validAdditionalFoundryProjectName": {
+                    "kind": "added",
+                    "after": {
+                      "parameters": [
+                        {
+                          "type": "string",
+                          "name": "name"
+                        }
+                      ],
+                      "output": {
+                        "type": "bool",
+                        "value": "[if(and(greaterOrEquals(length(parameters('name')), 2), lessOrEquals(length(parameters('name')), 64)), and(contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', substring(parameters('name'), 0, 1)), empty(filter(range(0, length(parameters('name'))), lambda('i', not(contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-', substring(parameters('name'), lambdaVariables('i'), 1))))))), false())]"
+                      },
+                      "metadata": {
+                        "__bicep_imported_from!": {
+                          "sourceTemplate": "constants/naming.bicep"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "outputs": {
+        "kind": "object",
+        "changes": {
+          "DEPLOYMENT_METADATA": {
+            "kind": "object",
+            "changes": {
+              "value": {
+                "kind": "object",
+                "changes": {
+                  "resources": {
+                    "kind": "object",
+                    "changes": {
+                      "foundryProject": {
+                        "kind": "object",
+                        "changes": {
+                          "additionalProjects": {
+                            "kind": "added",
+                            "after": "[if(and(parameters('deployAiFoundry'), parameters('deployAfProject')), reference('aiFoundry').outputs.additionalProjects.value, createArray())]"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": {
+        "kind": "object",
+        "changes": {
+          "additionalAiFoundryProjects": {
+            "kind": "added",
+            "after": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/additionalFoundryProject"
+              },
+              "defaultValue": [],
+              "metadata": {
+                "description": "Additional Foundry projects under the same account. Omitted projects are retained."
+              }
+            }
+          }
+        }
+      },
+      "resources": {
+        "kind": "object",
+        "changes": {
+          "aiFoundry": {
+            "kind": "object",
+            "changes": {
+              "condition": {
+                "kind": "changed",
+                "before": "[if(variables('_capabilityHostNames').valid, parameters('deployAiFoundry'), false())]",
+                "after": "[if(and(variables('_capabilityHostNames').valid, variables('_additionalProjectsValidation').valid), parameters('deployAiFoundry'), false())]"
+              },
+              "properties": {
+                "kind": "object",
+                "changes": {
+                  "parameters": {
+                    "kind": "object",
+                    "changes": {
+                      "additionalAiFoundryProjects": {
+                        "kind": "added",
+                        "after": {
+                          "value": "[parameters('additionalAiFoundryProjects')]"
+                        }
+                      }
+                    }
+                  },
+                  "template": {
+                    "kind": "object",
+                    "changes": {
+                      "outputs": {
+                        "kind": "object",
+                        "changes": {
+                          "additionalProjects": {
+                            "kind": "added",
+                            "after": {
+                              "type": "array",
+                              "metadata": {
+                                "description": "Details of additional projects in the current configuration."
+                              },
+                              "value": "[reference('aiFoundryAvm').outputs.additionalProjects.value]"
+                            }
+                          }
+                        }
+                      },
+                      "parameters": {
+                        "kind": "object",
+                        "changes": {
+                          "additionalAiFoundryProjects": {
+                            "kind": "added",
+                            "after": {
+                              "type": "array",
+                              "defaultValue": [],
+                              "metadata": {
+                                "description": "Additional projects to create under the Foundry account."
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "resources": {
+                        "kind": "object",
+                        "changes": {
+                          "aiFoundryAvm": {
+                            "kind": "object",
+                            "changes": {
+                              "properties": {
+                                "kind": "object",
+                                "changes": {
+                                  "parameters": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "additionalAiFoundryProjects": {
+                                        "kind": "added",
+                                        "after": {
+                                          "value": "[parameters('additionalAiFoundryProjects')]"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "template": {
+                                    "kind": "object",
+                                    "changes": {
+                                      "outputs": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "additionalProjects": {
+                                            "kind": "added",
+                                            "after": {
+                                              "type": "array",
+                                              "metadata": {
+                                                "description": "Details of additional projects in the current configuration."
+                                              },
+                                              "copy": {
+                                                "count": "[length(parameters('additionalAiFoundryProjects'))]",
+                                                "input": {
+                                                  "name": "[parameters('additionalAiFoundryProjects')[copyIndex()].name]",
+                                                  "resourceId": "[reference(format('additionalFoundryProjects[{0}]', copyIndex())).outputs.resourceId.value]",
+                                                  "endpoint": "[format('https://{0}.services.ai.azure.com/api/projects/{1}', reference('foundryAccount').outputs.name.value, parameters('additionalAiFoundryProjects')[copyIndex()].name)]",
+                                                  "principalId": "[reference(format('additionalFoundryProjects[{0}]', copyIndex())).outputs.principalId.value]"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "parameters": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "additionalAiFoundryProjects": {
+                                            "kind": "added",
+                                            "after": {
+                                              "type": "array",
+                                              "defaultValue": [],
+                                              "metadata": {
+                                                "description": "Additional projects to create under the Foundry account."
+                                              }
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "resources": {
+                                        "kind": "object",
+                                        "changes": {
+                                          "additionalFoundryProjects": {
+                                            "kind": "added",
+                                            "after": {
+                                              "copy": {
+                                                "name": "additionalFoundryProjects",
+                                                "count": "[length(parameters('additionalAiFoundryProjects'))]",
+                                                "mode": "serial",
+                                                "batchSize": 1
+                                              },
+                                              "type": "Microsoft.Resources/deployments",
+                                              "apiVersion": "2025-04-01",
+                                              "name": "[format('module.additional-project.{0}', uniqueString(toLower(parameters('additionalAiFoundryProjects')[copyIndex()].name)))]",
+                                              "properties": {
+                                                "expressionEvaluationOptions": {
+                                                  "scope": "inner"
+                                                },
+                                                "mode": "Incremental",
+                                                "parameters": {
+                                                  "name": {
+                                                    "value": "[parameters('additionalAiFoundryProjects')[copyIndex()].name]"
+                                                  },
+                                                  "displayName": {
+                                                    "value": "[tryGet(parameters('additionalAiFoundryProjects')[copyIndex()], 'displayName')]"
+                                                  },
+                                                  "desc": {
+                                                    "value": "[tryGet(parameters('additionalAiFoundryProjects')[copyIndex()], 'description')]"
+                                                  },
+                                                  "isAdditionalProject": {
+                                                    "value": true
+                                                  },
+                                                  "accountName": {
+                                                    "value": "[reference('foundryAccount').outputs.name.value]"
+                                                  },
+                                                  "location": {
+                                                    "value": "[reference('foundryAccount').outputs.location.value]"
+                                                  },
+                                                  "createAccountCapabilityHost": {
+                                                    "value": false
+                                                  },
+                                                  "createProjectCapabilityHost": {
+                                                    "value": "[variables('createCapabilityHosts')]"
+                                                  },
+                                                  "projectCapabilityHostName": {
+                                                    "value": "[format('chagent{0}', replace(parameters('additionalAiFoundryProjects')[copyIndex()].name, '.', '_'))]"
+                                                  },
+                                                  "storageAccountConnection": "[if(parameters('includeAssociatedResources'), createObject('value', createObject('resourceName', reference('storageAccount').outputs.name.value, 'subscriptionId', reference('storageAccount').outputs.subscriptionId.value, 'resourceGroupName', reference('storageAccount').outputs.resourceGroupName.value)), createObject('value', null()))]",
+                                                  "aiSearchConnection": "[if(parameters('includeAssociatedResources'), createObject('value', createObject('resourceName', reference('aiSearch').outputs.name.value, 'subscriptionId', reference('aiSearch').outputs.subscriptionId.value, 'resourceGroupName', reference('aiSearch').outputs.resourceGroupName.value)), createObject('value', null()))]",
+                                                  "cosmosDbConnection": "[if(parameters('includeAssociatedResources'), createObject('value', createObject('resourceName', reference('cosmosDb').outputs.name.value, 'subscriptionId', reference('cosmosDb').outputs.subscriptionId.value, 'resourceGroupName', reference('cosmosDb').outputs.resourceGroupName.value)), createObject('value', null()))]",
+                                                  "tags": {
+                                                    "value": "[union(parameters('tags'), createObject('agent-lz-managed', 'additional-foundry-project'))]"
+                                                  },
+                                                  "lock": {
+                                                    "value": "[parameters('lock')]"
+                                                  }
+                                                },
+                                                "template": {
+                                                  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                                                  "languageVersion": "2.1-experimental",
+                                                  "contentVersion": "1.0.0.0",
+                                                  "metadata": {
+                                                    "_EXPERIMENTAL_WARNING": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking.",
+                                                    "_EXPERIMENTAL_FEATURES_ENABLED": [
+                                                      "Asserts"
+                                                    ],
+                                                    "_generator": {
+                                                      "name": "bicep",
+                                                      "version": "0.42.1.51946",
+                                                      "templateHash": "9071186824973239489"
+                                                    },
+                                                    "name": "AI Foundry Project",
+                                                    "description": "Creates an AI Foundry project and any associated Azure service connections."
+                                                  },
+                                                  "definitions": {
+                                                    "azureConnectionType": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "name": {
+                                                          "type": "string",
+                                                          "nullable": true,
+                                                          "metadata": {
+                                                            "description": "Optional. The name of the project connection. Will default to the resource name if not provided."
+                                                          }
+                                                        },
+                                                        "resourceName": {
+                                                          "type": "string",
+                                                          "metadata": {
+                                                            "description": "Required. The resource name of the Azure resource for the connection."
+                                                          }
+                                                        },
+                                                        "subscriptionId": {
+                                                          "type": "string",
+                                                          "metadata": {
+                                                            "description": "Required. The subscription ID of the resource."
+                                                          }
+                                                        },
+                                                        "resourceGroupName": {
+                                                          "type": "string",
+                                                          "metadata": {
+                                                            "description": "Required. The resource group name of the resource."
+                                                          }
+                                                        }
+                                                      },
+                                                      "metadata": {
+                                                        "__bicep_export!": true,
+                                                        "description": "Type representing values to create an Azure connection to an AI Foundry project."
+                                                      }
+                                                    },
+                                                    "lockType": {
+                                                      "type": "object",
+                                                      "properties": {
+                                                        "name": {
+                                                          "type": "string",
+                                                          "nullable": true,
+                                                          "metadata": {
+                                                            "description": "Optional. Specify the name of lock."
+                                                          }
+                                                        },
+                                                        "kind": {
+                                                          "type": "string",
+                                                          "allowedValues": [
+                                                            "CanNotDelete",
+                                                            "None",
+                                                            "ReadOnly"
+                                                          ],
+                                                          "nullable": true,
+                                                          "metadata": {
+                                                            "description": "Optional. Specify the type of lock."
+                                                          }
+                                                        },
+                                                        "notes": {
+                                                          "type": "string",
+                                                          "nullable": true,
+                                                          "metadata": {
+                                                            "description": "Optional. Specify the notes of the lock."
+                                                          }
+                                                        }
+                                                      },
+                                                      "metadata": {
+                                                        "description": "An AVM-aligned type for a lock.",
+                                                        "__bicep_imported_from!": {
+                                                          "sourceTemplate": "br:mcr.microsoft.com/bicep/avm/utl/types/avm-common-types:0.6.1"
+                                                        }
+                                                      }
+                                                    }
+                                                  },
+                                                  "parameters": {
+                                                    "name": {
+                                                      "type": "string",
+                                                      "minLength": 2,
+                                                      "maxLength": 64,
+                                                      "metadata": {
+                                                        "description": "Required. The name of the AI Foundry project."
+                                                      }
+                                                    },
+                                                    "displayName": {
+                                                      "type": "string",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional. The display name of the AI Foundry project."
+                                                      }
+                                                    },
+                                                    "desc": {
+                                                      "type": "string",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional. The description of the AI Foundry project."
+                                                      }
+                                                    },
+                                                    "isAdditionalProject": {
+                                                      "type": "bool",
+                                                      "defaultValue": false,
+                                                      "metadata": {
+                                                        "description": "Whether this project is an additional accelerator-managed project."
+                                                      }
+                                                    },
+                                                    "location": {
+                                                      "type": "string",
+                                                      "defaultValue": "[resourceGroup().location]",
+                                                      "metadata": {
+                                                        "description": "Optional. Specifies the location for all the Azure resources."
+                                                      }
+                                                    },
+                                                    "accountName": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Required. Name of the existing parent Foundry Account resource."
+                                                      }
+                                                    },
+                                                    "createAccountCapabilityHost": {
+                                                      "type": "bool",
+                                                      "metadata": {
+                                                        "description": "Required. Whether to create the capability host for the Foundry account. Requires associated resource connections to be provided."
+                                                      }
+                                                    },
+                                                    "createProjectCapabilityHost": {
+                                                      "type": "bool",
+                                                      "metadata": {
+                                                        "description": "Required. Whether to create the capability host for the Foundry project. Requires associated resource connections to be provided."
+                                                      }
+                                                    },
+                                                    "accountCapabilityHostName": {
+                                                      "type": "string",
+                                                      "defaultValue": "",
+                                                      "maxLength": 255
+                                                    },
+                                                    "projectCapabilityHostName": {
+                                                      "type": "string",
+                                                      "defaultValue": "",
+                                                      "maxLength": 255
+                                                    },
+                                                    "cosmosDbConnection": {
+                                                      "$ref": "#/definitions/azureConnectionType",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional. Azure Cosmos DB connection for the project."
+                                                      }
+                                                    },
+                                                    "aiSearchConnection": {
+                                                      "$ref": "#/definitions/azureConnectionType",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional. Azure Cognitive Search connection for the project."
+                                                      }
+                                                    },
+                                                    "storageAccountConnection": {
+                                                      "$ref": "#/definitions/azureConnectionType",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional. Storage Account connection for the project."
+                                                      }
+                                                    },
+                                                    "lock": {
+                                                      "$ref": "#/definitions/lockType",
+                                                      "nullable": true,
+                                                      "metadata": {
+                                                        "description": "Optional. The lock settings of the service."
+                                                      }
+                                                    },
+                                                    "tags": {
+                                                      "type": "object",
+                                                      "metadata": {
+                                                        "__bicep_resource_derived_type!": {
+                                                          "source": "Microsoft.Resources/resourceGroups@2025-04-01#properties/tags"
+                                                        },
+                                                        "description": "Optional. Tags to be applied to the resources."
+                                                      },
+                                                      "defaultValue": {}
+                                                    }
+                                                  },
+                                                  "variables": {
+                                                    "createProjectCapabilityHostInternal": "[and(and(and(parameters('createProjectCapabilityHost'), not(empty(parameters('cosmosDbConnection')))), not(empty(parameters('aiSearchConnection')))), not(empty(parameters('storageAccountConnection'))))]",
+                                                    "createAccountCapabilityHostInternal": "[and(and(and(parameters('createAccountCapabilityHost'), not(empty(parameters('cosmosDbConnection')))), not(empty(parameters('aiSearchConnection')))), not(empty(parameters('storageAccountConnection'))))]"
+                                                  },
+                                                  "resources": {
+                                                    "foundryAccount": {
+                                                      "existing": true,
+                                                      "type": "Microsoft.CognitiveServices/accounts",
+                                                      "apiVersion": "2025-06-01",
+                                                      "name": "[parameters('accountName')]"
+                                                    },
+                                                    "storageAccount": {
+                                                      "condition": "[not(empty(parameters('storageAccountConnection')))]",
+                                                      "existing": true,
+                                                      "type": "Microsoft.Storage/storageAccounts",
+                                                      "apiVersion": "2025-01-01",
+                                                      "subscriptionId": "[parameters('storageAccountConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('storageAccountConnection').resourceGroupName]",
+                                                      "name": "[parameters('storageAccountConnection').resourceName]"
+                                                    },
+                                                    "aiSearch": {
+                                                      "condition": "[not(empty(parameters('aiSearchConnection')))]",
+                                                      "existing": true,
+                                                      "type": "Microsoft.Search/searchServices",
+                                                      "apiVersion": "2025-05-01",
+                                                      "subscriptionId": "[parameters('aiSearchConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('aiSearchConnection').resourceGroupName]",
+                                                      "name": "[parameters('aiSearchConnection').resourceName]"
+                                                    },
+                                                    "cosmosDb": {
+                                                      "condition": "[not(empty(parameters('cosmosDbConnection')))]",
+                                                      "existing": true,
+                                                      "type": "Microsoft.DocumentDB/databaseAccounts",
+                                                      "apiVersion": "2025-04-15",
+                                                      "subscriptionId": "[parameters('cosmosDbConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('cosmosDbConnection').resourceGroupName]",
+                                                      "name": "[parameters('cosmosDbConnection').resourceName]"
+                                                    },
+                                                    "project": {
+                                                      "type": "Microsoft.CognitiveServices/accounts/projects",
+                                                      "apiVersion": "2025-07-01-preview",
+                                                      "name": "[format('{0}/{1}', parameters('accountName'), parameters('name'))]",
+                                                      "location": "[parameters('location')]",
+                                                      "identity": {
+                                                        "type": "SystemAssigned"
+                                                      },
+                                                      "properties": {
+                                                        "displayName": "[if(parameters('isAdditionalProject'), coalesce(parameters('displayName'), parameters('name')), if(not(empty(parameters('displayName'))), parameters('displayName'), parameters('name')))]",
+                                                        "description": "[if(parameters('isAdditionalProject'), coalesce(parameters('desc'), parameters('name')), if(not(empty(parameters('desc'))), parameters('desc'), parameters('name')))]"
+                                                      },
+                                                      "tags": "[parameters('tags')]"
+                                                    },
+                                                    "cosmosDbConnectionResource": {
+                                                      "condition": "[not(empty(parameters('cosmosDbConnection')))]",
+                                                      "type": "Microsoft.CognitiveServices/accounts/projects/connections",
+                                                      "apiVersion": "2025-07-01-preview",
+                                                      "name": "[format('{0}/{1}/{2}', parameters('accountName'), parameters('name'), parameters('cosmosDbConnection').resourceName)]",
+                                                      "properties": {
+                                                        "category": "CosmosDB",
+                                                        "target": "[reference('cosmosDb').documentEndpoint]",
+                                                        "authType": "AAD",
+                                                        "metadata": {
+                                                          "ApiType": "Azure",
+                                                          "ResourceId": "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('cosmosDbConnection').subscriptionId, parameters('cosmosDbConnection').resourceGroupName), 'Microsoft.DocumentDB/databaseAccounts', parameters('cosmosDbConnection').resourceName)]",
+                                                          "location": "[reference('cosmosDb', '2025-04-15', 'full').location]"
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "cosmosDb",
+                                                        "cosmosDbRoleAssignments",
+                                                        "project"
+                                                      ]
+                                                    },
+                                                    "storageAccountConnectionResource": {
+                                                      "condition": "[not(empty(parameters('storageAccountConnection')))]",
+                                                      "type": "Microsoft.CognitiveServices/accounts/projects/connections",
+                                                      "apiVersion": "2025-07-01-preview",
+                                                      "name": "[format('{0}/{1}/{2}', parameters('accountName'), parameters('name'), parameters('storageAccountConnection').resourceName)]",
+                                                      "properties": {
+                                                        "category": "AzureStorageAccount",
+                                                        "target": "[reference('storageAccount').primaryEndpoints.blob]",
+                                                        "authType": "AAD",
+                                                        "metadata": {
+                                                          "ApiType": "Azure",
+                                                          "ResourceId": "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('storageAccountConnection').subscriptionId, parameters('storageAccountConnection').resourceGroupName), 'Microsoft.Storage/storageAccounts', parameters('storageAccountConnection').resourceName)]",
+                                                          "location": "[reference('storageAccount', '2025-01-01', 'full').location]"
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "cosmosDbConnectionResource",
+                                                        "project",
+                                                        "storageAccount",
+                                                        "storageAccountRoleAssignments"
+                                                      ]
+                                                    },
+                                                    "aiSearchConnectionResource": {
+                                                      "condition": "[not(empty(parameters('aiSearchConnection')))]",
+                                                      "type": "Microsoft.CognitiveServices/accounts/projects/connections",
+                                                      "apiVersion": "2025-07-01-preview",
+                                                      "name": "[format('{0}/{1}/{2}', parameters('accountName'), parameters('name'), parameters('aiSearchConnection').resourceName)]",
+                                                      "properties": {
+                                                        "category": "CognitiveSearch",
+                                                        "target": "[format('https://{0}.search.windows.net/', parameters('aiSearchConnection').resourceName)]",
+                                                        "authType": "AAD",
+                                                        "metadata": {
+                                                          "ApiType": "Azure",
+                                                          "ResourceId": "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', parameters('aiSearchConnection').subscriptionId, parameters('aiSearchConnection').resourceGroupName), 'Microsoft.Search/searchServices', parameters('aiSearchConnection').resourceName)]",
+                                                          "location": "[reference('aiSearch', '2025-05-01', 'full').location]"
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "aiSearch",
+                                                        "aiSearchRoleAssignments",
+                                                        "cosmosDbConnectionResource",
+                                                        "project",
+                                                        "storageAccountConnectionResource"
+                                                      ]
+                                                    },
+                                                    "accountCapabilityHost": {
+                                                      "condition": "[variables('createAccountCapabilityHostInternal')]",
+                                                      "type": "Microsoft.CognitiveServices/accounts/capabilityHosts",
+                                                      "apiVersion": "2025-07-01-preview",
+                                                      "name": "[format('{0}/{1}', parameters('accountName'), if(empty(parameters('accountCapabilityHostName')), format('chagent{0}', replace(parameters('accountName'), '-', '')), parameters('accountCapabilityHostName')))]",
+                                                      "properties": {
+                                                        "capabilityHostKind": "Agents",
+                                                        "tags": "[parameters('tags')]"
+                                                      },
+                                                      "dependsOn": [
+                                                        "aiSearchConnectionResource",
+                                                        "cosmosDbConnectionResource",
+                                                        "project",
+                                                        "storageAccountConnectionResource"
+                                                      ]
+                                                    },
+                                                    "capabilityHost": {
+                                                      "condition": "[variables('createProjectCapabilityHostInternal')]",
+                                                      "type": "Microsoft.CognitiveServices/accounts/projects/capabilityHosts",
+                                                      "apiVersion": "2025-07-01-preview",
+                                                      "name": "[format('{0}/{1}/{2}', parameters('accountName'), parameters('name'), if(empty(parameters('projectCapabilityHostName')), format('chagent{0}', replace(parameters('name'), '-', '')), parameters('projectCapabilityHostName')))]",
+                                                      "properties": "[union(createObject('threadStorageConnections', createArray(format('{0}', parameters('cosmosDbConnection').resourceName)), 'vectorStoreConnections', createArray(format('{0}', parameters('aiSearchConnection').resourceName)), 'storageConnections', createArray(format('{0}', parameters('storageAccountConnection').resourceName))), if(parameters('isAdditionalProject'), createObject(), createObject('capabilityHostKind', 'Agents', 'tags', parameters('tags'))))]",
+                                                      "dependsOn": [
+                                                        "accountCapabilityHost",
+                                                        "aiSearchConnectionResource",
+                                                        "cosmosDbConnectionResource",
+                                                        "project",
+                                                        "storageAccountConnectionResource"
+                                                      ]
+                                                    },
+                                                    "projectLock": {
+                                                      "condition": "[and(not(empty(coalesce(parameters('lock'), createObject()))), not(equals(tryGet(parameters('lock'), 'kind'), 'None')))]",
+                                                      "type": "Microsoft.Authorization/locks",
+                                                      "apiVersion": "2020-05-01",
+                                                      "scope": "[resourceId('Microsoft.CognitiveServices/accounts/projects', parameters('accountName'), parameters('name'))]",
+                                                      "name": "[coalesce(tryGet(parameters('lock'), 'name'), format('lock-{0}', parameters('name')))]",
+                                                      "properties": {
+                                                        "level": "[coalesce(tryGet(parameters('lock'), 'kind'), '')]",
+                                                        "notes": "[coalesce(tryGet(parameters('lock'), 'notes'), if(equals(tryGet(parameters('lock'), 'kind'), 'CanNotDelete'), 'Cannot delete resource or child resources.', 'Cannot delete or modify the resource or child resources.'))]"
+                                                      },
+                                                      "dependsOn": [
+                                                        "capabilityHost",
+                                                        "project"
+                                                      ]
+                                                    },
+                                                    "cosmosDbRoleAssignments": {
+                                                      "condition": "[not(empty(parameters('cosmosDbConnection')))]",
+                                                      "type": "Microsoft.Resources/deployments",
+                                                      "apiVersion": "2025-04-01",
+                                                      "name": "[take(format('module.project.role-assign.cosmosDb.{0}', parameters('name')), 64)]",
+                                                      "subscriptionId": "[parameters('cosmosDbConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('cosmosDbConnection').resourceGroupName]",
+                                                      "properties": {
+                                                        "expressionEvaluationOptions": {
+                                                          "scope": "inner"
+                                                        },
+                                                        "mode": "Incremental",
+                                                        "parameters": {
+                                                          "cosmosDbName": {
+                                                            "value": "[parameters('cosmosDbConnection').resourceName]"
+                                                          },
+                                                          "projectIdentityPrincipalId": {
+                                                            "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                          }
+                                                        },
+                                                        "template": {
+                                                          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                                                          "languageVersion": "2.1-experimental",
+                                                          "contentVersion": "1.0.0.0",
+                                                          "metadata": {
+                                                            "_EXPERIMENTAL_WARNING": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking.",
+                                                            "_EXPERIMENTAL_FEATURES_ENABLED": [
+                                                              "Asserts"
+                                                            ],
+                                                            "_generator": {
+                                                              "name": "bicep",
+                                                              "version": "0.42.1.51946",
+                                                              "templateHash": "15815529263992209252"
+                                                            }
+                                                          },
+                                                          "parameters": {
+                                                            "cosmosDbName": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The name of the Cosmos DB account."
+                                                              }
+                                                            },
+                                                            "projectIdentityPrincipalId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The principal ID of the project identity."
+                                                              }
+                                                            }
+                                                          },
+                                                          "resources": {
+                                                            "cosmosDb": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.DocumentDB/databaseAccounts",
+                                                              "apiVersion": "2025-04-15",
+                                                              "name": "[parameters('cosmosDbName')]"
+                                                            },
+                                                            "cosmosDBOperatorRole": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Authorization/roleDefinitions",
+                                                              "apiVersion": "2022-04-01",
+                                                              "name": "230815da-be43-4aae-9cb4-875f7bd000aa"
+                                                            },
+                                                            "cosmosDBOperatorRoleAssignment": {
+                                                              "type": "Microsoft.Authorization/roleAssignments",
+                                                              "apiVersion": "2022-04-01",
+                                                              "scope": "[resourceId('Microsoft.DocumentDB/databaseAccounts', parameters('cosmosDbName'))]",
+                                                              "name": "[guid(parameters('projectIdentityPrincipalId'), resourceId('Microsoft.Authorization/roleDefinitions', '230815da-be43-4aae-9cb4-875f7bd000aa'), resourceId('Microsoft.DocumentDB/databaseAccounts', parameters('cosmosDbName')))]",
+                                                              "properties": {
+                                                                "principalId": "[parameters('projectIdentityPrincipalId')]",
+                                                                "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', '230815da-be43-4aae-9cb4-875f7bd000aa')]",
+                                                                "principalType": "ServicePrincipal"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "project"
+                                                      ]
+                                                    },
+                                                    "storageAccountRoleAssignments": {
+                                                      "condition": "[not(empty(parameters('storageAccountConnection')))]",
+                                                      "type": "Microsoft.Resources/deployments",
+                                                      "apiVersion": "2025-04-01",
+                                                      "name": "[take(format('module.project.role-assign.storageAccount.{0}', parameters('name')), 64)]",
+                                                      "subscriptionId": "[parameters('storageAccountConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('storageAccountConnection').resourceGroupName]",
+                                                      "properties": {
+                                                        "expressionEvaluationOptions": {
+                                                          "scope": "inner"
+                                                        },
+                                                        "mode": "Incremental",
+                                                        "parameters": {
+                                                          "storageAccountName": {
+                                                            "value": "[parameters('storageAccountConnection').resourceName]"
+                                                          },
+                                                          "projectIdentityPrincipalId": {
+                                                            "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                          }
+                                                        },
+                                                        "template": {
+                                                          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                                                          "languageVersion": "2.1-experimental",
+                                                          "contentVersion": "1.0.0.0",
+                                                          "metadata": {
+                                                            "_EXPERIMENTAL_WARNING": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking.",
+                                                            "_EXPERIMENTAL_FEATURES_ENABLED": [
+                                                              "Asserts"
+                                                            ],
+                                                            "_generator": {
+                                                              "name": "bicep",
+                                                              "version": "0.42.1.51946",
+                                                              "templateHash": "542752482780474402"
+                                                            }
+                                                          },
+                                                          "parameters": {
+                                                            "storageAccountName": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The name of the storage account."
+                                                              }
+                                                            },
+                                                            "projectIdentityPrincipalId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The principal ID of the project identity."
+                                                              }
+                                                            }
+                                                          },
+                                                          "resources": {
+                                                            "storageAccount": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Storage/storageAccounts",
+                                                              "apiVersion": "2025-01-01",
+                                                              "name": "[parameters('storageAccountName')]"
+                                                            },
+                                                            "blobStorageContributorRole": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Authorization/roleDefinitions",
+                                                              "apiVersion": "2022-04-01",
+                                                              "name": "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+                                                            },
+                                                            "storageAccountBlobContributorRoleAssignment": {
+                                                              "type": "Microsoft.Authorization/roleAssignments",
+                                                              "apiVersion": "2022-04-01",
+                                                              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+                                                              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'), parameters('storageAccountName'), parameters('projectIdentityPrincipalId'))]",
+                                                              "properties": {
+                                                                "principalId": "[parameters('projectIdentityPrincipalId')]",
+                                                                "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+                                                                "principalType": "ServicePrincipal"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "project"
+                                                      ]
+                                                    },
+                                                    "aiSearchRoleAssignments": {
+                                                      "condition": "[not(empty(parameters('aiSearchConnection')))]",
+                                                      "type": "Microsoft.Resources/deployments",
+                                                      "apiVersion": "2025-04-01",
+                                                      "name": "[take(format('module.project.role-assign.aiSearch.{0}', parameters('name')), 64)]",
+                                                      "subscriptionId": "[parameters('aiSearchConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('aiSearchConnection').resourceGroupName]",
+                                                      "properties": {
+                                                        "expressionEvaluationOptions": {
+                                                          "scope": "inner"
+                                                        },
+                                                        "mode": "Incremental",
+                                                        "parameters": {
+                                                          "aiSearchName": {
+                                                            "value": "[parameters('aiSearchConnection').resourceName]"
+                                                          },
+                                                          "projectIdentityPrincipalId": {
+                                                            "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                          }
+                                                        },
+                                                        "template": {
+                                                          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                                                          "languageVersion": "2.1-experimental",
+                                                          "contentVersion": "1.0.0.0",
+                                                          "metadata": {
+                                                            "_EXPERIMENTAL_WARNING": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking.",
+                                                            "_EXPERIMENTAL_FEATURES_ENABLED": [
+                                                              "Asserts"
+                                                            ],
+                                                            "_generator": {
+                                                              "name": "bicep",
+                                                              "version": "0.42.1.51946",
+                                                              "templateHash": "17570826043407864760"
+                                                            }
+                                                          },
+                                                          "parameters": {
+                                                            "aiSearchName": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The name of the AI Search resource."
+                                                              }
+                                                            },
+                                                            "projectIdentityPrincipalId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The principal ID of the project identity."
+                                                              }
+                                                            }
+                                                          },
+                                                          "resources": {
+                                                            "aiSearch": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Search/searchServices",
+                                                              "apiVersion": "2025-05-01",
+                                                              "name": "[parameters('aiSearchName')]"
+                                                            },
+                                                            "indexDataContributorRole": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Authorization/roleDefinitions",
+                                                              "apiVersion": "2022-04-01",
+                                                              "name": "8ebe5a00-799e-43f5-93ac-243d3dce84a7"
+                                                            },
+                                                            "searchIndexDataContributorRoleAssignment": {
+                                                              "type": "Microsoft.Authorization/roleAssignments",
+                                                              "apiVersion": "2022-04-01",
+                                                              "scope": "[resourceId('Microsoft.Search/searchServices', parameters('aiSearchName'))]",
+                                                              "name": "[guid(parameters('projectIdentityPrincipalId'), resourceId('Microsoft.Authorization/roleDefinitions', '8ebe5a00-799e-43f5-93ac-243d3dce84a7'), resourceId('Microsoft.Search/searchServices', parameters('aiSearchName')))]",
+                                                              "properties": {
+                                                                "principalId": "[parameters('projectIdentityPrincipalId')]",
+                                                                "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', '8ebe5a00-799e-43f5-93ac-243d3dce84a7')]",
+                                                                "principalType": "ServicePrincipal"
+                                                              }
+                                                            },
+                                                            "searchServiceContributorRole": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Authorization/roleDefinitions",
+                                                              "apiVersion": "2022-04-01",
+                                                              "name": "7ca78c08-252a-4471-8644-bb5ff32d4ba0"
+                                                            },
+                                                            "searchServiceContributorRoleAssignment": {
+                                                              "type": "Microsoft.Authorization/roleAssignments",
+                                                              "apiVersion": "2022-04-01",
+                                                              "scope": "[resourceId('Microsoft.Search/searchServices', parameters('aiSearchName'))]",
+                                                              "name": "[guid(parameters('projectIdentityPrincipalId'), resourceId('Microsoft.Authorization/roleDefinitions', '7ca78c08-252a-4471-8644-bb5ff32d4ba0'), resourceId('Microsoft.Search/searchServices', parameters('aiSearchName')))]",
+                                                              "properties": {
+                                                                "principalId": "[parameters('projectIdentityPrincipalId')]",
+                                                                "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', '7ca78c08-252a-4471-8644-bb5ff32d4ba0')]",
+                                                                "principalType": "ServicePrincipal"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "project"
+                                                      ]
+                                                    },
+                                                    "cosmosDbSqlRoleAssignments": {
+                                                      "condition": "[and(not(empty(parameters('cosmosDbConnection'))), variables('createProjectCapabilityHostInternal'))]",
+                                                      "type": "Microsoft.Resources/deployments",
+                                                      "apiVersion": "2025-04-01",
+                                                      "name": "[take(format('module.project.role-assign.cosmosDbDataPlane.{0}', parameters('name')), 64)]",
+                                                      "subscriptionId": "[parameters('cosmosDbConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('cosmosDbConnection').resourceGroupName]",
+                                                      "properties": {
+                                                        "expressionEvaluationOptions": {
+                                                          "scope": "inner"
+                                                        },
+                                                        "mode": "Incremental",
+                                                        "parameters": {
+                                                          "cosmosDbName": {
+                                                            "value": "[parameters('cosmosDbConnection').resourceName]"
+                                                          },
+                                                          "projectIdentityPrincipalId": {
+                                                            "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                          },
+                                                          "projectWorkspaceId": {
+                                                            "value": "[format('{0}-{1}-{2}-{3}-{4}', if(greaterOrEquals(length(reference('project').internalId), 8), substring(reference('project').internalId, 0, 8), ''), if(greaterOrEquals(length(reference('project').internalId), 12), substring(reference('project').internalId, 8, 4), ''), if(greaterOrEquals(length(reference('project').internalId), 16), substring(reference('project').internalId, 12, 4), ''), if(greaterOrEquals(length(reference('project').internalId), 20), substring(reference('project').internalId, 16, 4), ''), if(greaterOrEquals(length(reference('project').internalId), 32), substring(reference('project').internalId, 20, 12), ''))]"
+                                                          }
+                                                        },
+                                                        "template": {
+                                                          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                                                          "languageVersion": "2.1-experimental",
+                                                          "contentVersion": "1.0.0.0",
+                                                          "metadata": {
+                                                            "_EXPERIMENTAL_WARNING": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking.",
+                                                            "_EXPERIMENTAL_FEATURES_ENABLED": [
+                                                              "Asserts"
+                                                            ],
+                                                            "_generator": {
+                                                              "name": "bicep",
+                                                              "version": "0.42.1.51946",
+                                                              "templateHash": "8327907262914494758"
+                                                            }
+                                                          },
+                                                          "parameters": {
+                                                            "cosmosDbName": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The name of the Cosmos DB account."
+                                                              }
+                                                            },
+                                                            "projectIdentityPrincipalId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The principal ID of the project identity."
+                                                              }
+                                                            },
+                                                            "projectWorkspaceId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The project workspace ID."
+                                                              }
+                                                            }
+                                                          },
+                                                          "variables": {
+                                                            "foundryCapabilityHostDbName": "enterprise_memory",
+                                                            "cosmosDefaultSqlRoleDefinitionId": "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlRoleDefinitions', parameters('cosmosDbName'), '00000000-0000-0000-0000-000000000002')]",
+                                                            "foundryCapabilityHostDbScope": "[format('{0}/dbs/{1}', resourceId('Microsoft.DocumentDB/databaseAccounts', parameters('cosmosDbName')), variables('foundryCapabilityHostDbName'))]"
+                                                          },
+                                                          "resources": {
+                                                            "cosmosDb": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.DocumentDB/databaseAccounts",
+                                                              "apiVersion": "2025-04-15",
+                                                              "name": "[parameters('cosmosDbName')]"
+                                                            },
+                                                            "cosmosDataRoleAssignment": {
+                                                              "type": "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments",
+                                                              "apiVersion": "2025-04-15",
+                                                              "name": "[format('{0}/{1}', parameters('cosmosDbName'), guid(variables('cosmosDefaultSqlRoleDefinitionId'), parameters('projectIdentityPrincipalId'), variables('foundryCapabilityHostDbScope'), parameters('projectWorkspaceId')))]",
+                                                              "properties": {
+                                                                "principalId": "[parameters('projectIdentityPrincipalId')]",
+                                                                "roleDefinitionId": "[variables('cosmosDefaultSqlRoleDefinitionId')]",
+                                                                "scope": "[variables('foundryCapabilityHostDbScope')]"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "capabilityHost",
+                                                        "cosmosDbRoleAssignments",
+                                                        "project"
+                                                      ]
+                                                    },
+                                                    "storageAccountContainerRoleAssignments": {
+                                                      "condition": "[and(not(empty(parameters('storageAccountConnection'))), variables('createProjectCapabilityHostInternal'))]",
+                                                      "type": "Microsoft.Resources/deployments",
+                                                      "apiVersion": "2025-04-01",
+                                                      "name": "[take(format('module.project.role-assign.storageAccountDataPlane.{0}', parameters('name')), 64)]",
+                                                      "subscriptionId": "[parameters('storageAccountConnection').subscriptionId]",
+                                                      "resourceGroup": "[parameters('storageAccountConnection').resourceGroupName]",
+                                                      "properties": {
+                                                        "expressionEvaluationOptions": {
+                                                          "scope": "inner"
+                                                        },
+                                                        "mode": "Incremental",
+                                                        "parameters": {
+                                                          "storageAccountName": {
+                                                            "value": "[parameters('storageAccountConnection').resourceName]"
+                                                          },
+                                                          "projectIdentityPrincipalId": {
+                                                            "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                          },
+                                                          "projectWorkspaceId": {
+                                                            "value": "[format('{0}-{1}-{2}-{3}-{4}', if(greaterOrEquals(length(reference('project').internalId), 8), substring(reference('project').internalId, 0, 8), ''), if(greaterOrEquals(length(reference('project').internalId), 12), substring(reference('project').internalId, 8, 4), ''), if(greaterOrEquals(length(reference('project').internalId), 16), substring(reference('project').internalId, 12, 4), ''), if(greaterOrEquals(length(reference('project').internalId), 20), substring(reference('project').internalId, 16, 4), ''), if(greaterOrEquals(length(reference('project').internalId), 32), substring(reference('project').internalId, 20, 12), ''))]"
+                                                          }
+                                                        },
+                                                        "template": {
+                                                          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                                                          "languageVersion": "2.1-experimental",
+                                                          "contentVersion": "1.0.0.0",
+                                                          "metadata": {
+                                                            "_EXPERIMENTAL_WARNING": "This template uses ARM features that are experimental. Experimental features should be enabled for testing purposes only, as there are no guarantees about the quality or stability of these features. Do not enable these settings for any production usage, or your production environment may be subject to breaking.",
+                                                            "_EXPERIMENTAL_FEATURES_ENABLED": [
+                                                              "Asserts"
+                                                            ],
+                                                            "_generator": {
+                                                              "name": "bicep",
+                                                              "version": "0.42.1.51946",
+                                                              "templateHash": "18264921387255865924"
+                                                            }
+                                                          },
+                                                          "parameters": {
+                                                            "storageAccountName": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The name of the storage account."
+                                                              }
+                                                            },
+                                                            "projectIdentityPrincipalId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The principal ID of the project identity."
+                                                              }
+                                                            },
+                                                            "projectWorkspaceId": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Required. The project workspace ID."
+                                                              }
+                                                            }
+                                                          },
+                                                          "resources": {
+                                                            "storageAccount": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Storage/storageAccounts",
+                                                              "apiVersion": "2025-01-01",
+                                                              "name": "[parameters('storageAccountName')]"
+                                                            },
+                                                            "storageBlobDataOwnerRoleDefinition": {
+                                                              "existing": true,
+                                                              "type": "Microsoft.Authorization/roleDefinitions",
+                                                              "apiVersion": "2022-04-01",
+                                                              "name": "b7e6dc6d-f1e8-4753-8033-0f276bb0955b"
+                                                            },
+                                                            "storageAccountCustomContainerDataOwnerRoleAssignment": {
+                                                              "type": "Microsoft.Authorization/roleAssignments",
+                                                              "apiVersion": "2022-04-01",
+                                                              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+                                                              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'), parameters('storageAccountName'), parameters('projectIdentityPrincipalId'))]",
+                                                              "properties": {
+                                                                "principalId": "[parameters('projectIdentityPrincipalId')]",
+                                                                "roleDefinitionId": "[resourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')]",
+                                                                "principalType": "ServicePrincipal",
+                                                                "conditionVersion": "2.0",
+                                                                "condition": "[replace('      (\r\n        (\r\n          !(ActionMatches{''Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/read''})\r\n          AND  !(ActionMatches{''Microsoft.Storage/storageAccounts/blobServices/containers/blobs/filter/action''})\r\n          AND  !(ActionMatches{''Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/write''})\r\n        )\r\n        OR\r\n        (@Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringStartsWithIgnoreCase ''#projectWorkspaceId#''\r\n        AND @Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringLikeIgnoreCase ''*-azureml-agent'')\r\n      )\r\n      ', '#projectWorkspaceId#', parameters('projectWorkspaceId'))]"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "dependsOn": [
+                                                        "capabilityHost",
+                                                        "cosmosDbSqlRoleAssignments",
+                                                        "project",
+                                                        "storageAccountRoleAssignments"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "outputs": {
+                                                    "resourceGroupName": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Name of the deployed Azure Resource Group."
+                                                      },
+                                                      "value": "[resourceGroup().name]"
+                                                    },
+                                                    "resourceId": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Resource ID of the Project."
+                                                      },
+                                                      "value": "[resourceId('Microsoft.CognitiveServices/accounts/projects', parameters('accountName'), parameters('name'))]"
+                                                    },
+                                                    "principalId": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Principal ID of the project system-assigned identity."
+                                                      },
+                                                      "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                    },
+                                                    "name": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Name of the Project."
+                                                      },
+                                                      "value": "[parameters('name')]"
+                                                    },
+                                                    "displayName": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Display name of the Project."
+                                                      },
+                                                      "value": "[reference('project').displayName]"
+                                                    },
+                                                    "desc": {
+                                                      "type": "string",
+                                                      "metadata": {
+                                                        "description": "Description of the Project."
+                                                      },
+                                                      "value": "[reference('project').description]"
+                                                    }
+                                                  }
+                                                }
+                                              },
+                                              "dependsOn": [
+                                                "aiSearch",
+                                                "cosmosDb",
+                                                "foundryAccount",
+                                                "foundryAccountPrivateEndpoint",
+                                                "foundryAccountPrivateEndpointWithoutDns",
+                                                "foundryProject",
+                                                "storageAccount"
+                                              ]
+                                            }
+                                          },
+                                          "foundryProject": {
+                                            "kind": "object",
+                                            "changes": {
+                                              "properties": {
+                                                "kind": "object",
+                                                "changes": {
+                                                  "template": {
+                                                    "kind": "object",
+                                                    "changes": {
+                                                      "outputs": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "principalId": {
+                                                            "kind": "added",
+                                                            "after": {
+                                                              "type": "string",
+                                                              "metadata": {
+                                                                "description": "Principal ID of the project system-assigned identity."
+                                                              },
+                                                              "value": "[reference('project', '2025-07-01-preview', 'full').identity.principalId]"
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "parameters": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "isAdditionalProject": {
+                                                            "kind": "added",
+                                                            "after": {
+                                                              "type": "bool",
+                                                              "defaultValue": false,
+                                                              "metadata": {
+                                                                "description": "Whether this project is an additional accelerator-managed project."
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      },
+                                                      "resources": {
+                                                        "kind": "object",
+                                                        "changes": {
+                                                          "capabilityHost": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "properties": {
+                                                                "kind": "changed",
+                                                                "before": {
+                                                                  "capabilityHostKind": "Agents",
+                                                                  "threadStorageConnections": [
+                                                                    "[format('{0}', parameters('cosmosDbConnection').resourceName)]"
+                                                                  ],
+                                                                  "vectorStoreConnections": [
+                                                                    "[format('{0}', parameters('aiSearchConnection').resourceName)]"
+                                                                  ],
+                                                                  "storageConnections": [
+                                                                    "[format('{0}', parameters('storageAccountConnection').resourceName)]"
+                                                                  ],
+                                                                  "tags": "[parameters('tags')]"
+                                                                },
+                                                                "after": "[union(createObject('threadStorageConnections', createArray(format('{0}', parameters('cosmosDbConnection').resourceName)), 'vectorStoreConnections', createArray(format('{0}', parameters('aiSearchConnection').resourceName)), 'storageConnections', createArray(format('{0}', parameters('storageAccountConnection').resourceName))), if(parameters('isAdditionalProject'), createObject(), createObject('capabilityHostKind', 'Agents', 'tags', parameters('tags'))))]"
+                                                              }
+                                                            }
+                                                          },
+                                                          "project": {
+                                                            "kind": "object",
+                                                            "changes": {
+                                                              "properties": {
+                                                                "kind": "object",
+                                                                "changes": {
+                                                                  "description": {
+                                                                    "kind": "changed",
+                                                                    "before": "[if(not(empty(parameters('desc'))), parameters('desc'), parameters('name'))]",
+                                                                    "after": "[if(parameters('isAdditionalProject'), coalesce(parameters('desc'), parameters('name')), if(not(empty(parameters('desc'))), parameters('desc'), parameters('name')))]"
+                                                                  },
+                                                                  "displayName": {
+                                                                    "kind": "changed",
+                                                                    "before": "[if(not(empty(parameters('displayName'))), parameters('displayName'), parameters('name'))]",
+                                                                    "after": "[if(parameters('isAdditionalProject'), coalesce(parameters('displayName'), parameters('name')), if(not(empty(parameters('displayName'))), parameters('displayName'), parameters('name')))]"
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "variables": {
+        "kind": "object",
+        "changes": {
+          "_additionalProjectsValidation": {
+            "kind": "added",
+            "after": "[__bicep.validateAdditionalFoundryProjects(parameters('additionalAiFoundryProjects'), variables('resourceNames').aiFoundryProjectName, and(parameters('deployAiFoundry'), parameters('deployAfProject')))]"
+          }
+        }
+      }
+    }
+  }
+}

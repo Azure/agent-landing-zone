@@ -134,6 +134,13 @@ VI of the [constitution](.specify/memory/constitution.md) is authoritative.
 
 ## Validation and evidence
 
+- The Quality gate workflow always reports the required `quality-gate` status.
+  PRs changing only Markdown under `specs/` or `docs/`, or root `README.md`,
+  `CHANGELOG.md` and `CONTRIBUTING.md`, skip infrastructure jobs after a
+  complete diff classification. Routing tests and agentic asset validation
+  still run. Mixed or unknown paths, pushes, merge groups and manual runs
+  retain the full checks for both providers. Do not add workflow-level path
+  filters that could leave the required status pending.
 - Discover the real validation commands in the affected area; do not invent
   commands.
 - Run the narrowest existing tests first and broaden according to risk.
@@ -173,6 +180,30 @@ override their choice. For a spec-driven issue, plan before implementing:
 
 Implementation starts in a separate pull request after the spec pull request
 merges.
+
+## Issue board workflow
+
+When starting work on an associated issue, the agent must check its current
+board status. Move it to `In progress` if work has started and no implementation
+pull request has been opened. Opening an implementation pull request to
+`develop`, including a draft, moves the issue to `In Review`. Keep it in
+`In Review` after the pull request merges or closes, until the issue closes.
+Never move it back to `In progress` after implementation review begins.
+Spec-only and ADR-only pull requests do not start implementation review.
+Keep their issue in `In progress` unless an implementation pull request has
+already been opened.
+
+The agent must confirm the resulting status and explicitly report any failure
+to read, update, or verify it. Do not wait for board sync to make these
+transitions. Board sync remains a reconciliation mechanism.
+
+For release-bound work, preserve the implementation PR's `Refs` line and do
+not use an automatic closing keyword. After delivery, check that the issue has
+a release receipt with the correct release and implementation PRs. Board sync
+can add a missing receipt to an issue already closed as completed when delivery
+is provable, without reopening it or changing its board fields. Report missing
+or conflicting evidence for review instead of guessing a release. Work that
+does not require a release can still be closed manually.
 
 ## Branching, releases, and documentation
 

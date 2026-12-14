@@ -348,6 +348,8 @@ def save(values):
 
 command, *args = sys.argv[1:]
 values = json.loads(snapshot.read_text(encoding="utf-8"))
+private_endpoint_names = {"storage": "pe-storage-custom"}
+private_endpoint_names_json = json.dumps(private_endpoint_names)
 if command == "azd":
     if args[:2] == ["env", "get-values"]:
         assert "--output" in args and "json" in args
@@ -427,6 +429,8 @@ elif module == "config.deployment.terraform_inputs":
     assert argument("--environment") == "-"
     assert Path(argument("--app-definition")) == root / "app-definition.json"
     incoming = json.load(sys.stdin)
+    assert values["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
+    assert incoming["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
     assert incoming["ORCHESTRATION_HOST"] == "container_apps"
     assert incoming["APPLICATION_MODE"] == "conversational"
     assert incoming["AZURE_FIREWALL_SKU"] == "Basic"
@@ -448,19 +452,34 @@ elif module == "config.deployment.terraform_inputs":
     destination.write_text(json.dumps({"literal": incoming["HOOK_LITERAL"]}), encoding="utf-8")
     diagnostic.parent.mkdir(parents=True, exist_ok=True)
     diagnostic.write_text(
-        json.dumps({"parameters": {"location": {"value": "eastus2"}}}), encoding="utf-8")
+        json.dumps({"parameters": {
+            "location": {"value": "eastus2"},
+            "additionalAiFoundryProjects": {"value": [{"name": "sales"}] if failure == "project-bypass" else []},
+        }}), encoding="utf-8")
     values.update(ARM_ENVIRONMENT="public", TF_STATE_SUBSCRIPTION_ID="normalized",
                   HOOK_PREPARED="true")
     save(values)
 elif module == "config.deployment.composition":
     record("inputs")
     assert provider == "bicep"
+    assert values["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
+    assert os.environ["AZURE_PRIVATE_ENDPOINT_NAMES"] == private_endpoint_names_json
     assert Path(argument("--input")) == root / "main.parameters.json"
     assert Path(argument("--output")) == diagnostic
     if failure == "inputs":
         sys.exit(17)
     diagnostic.write_text(
-        json.dumps({"parameters": {"location": {"value": "eastus2"}}}), encoding="utf-8")
+        json.dumps({"parameters": {
+            "location": {"value": "eastus2"},
+            "additionalAiFoundryProjects": {"value": [{"name": "sales"}] if failure == "project-bypass" else []},
+        }}), encoding="utf-8")
+elif module == "config.deployment.foundry_projects":
+    record("foundry-project-guard")
+    assert Path(argument("--input")) == diagnostic and argument("--provider") == provider
+    assert "--guard-only" in args
+    sys.path.insert(0, os.environ["ACTUAL_ROOT"])
+    from config.deployment.foundry_projects import main
+    sys.exit(main(args))
 elif module == "config.deployment.postgresql":
     record("postgresql")
     assert args[0] == "preflight"
@@ -495,11 +514,11 @@ else:
 @pytest.mark.parametrize("shell", ["pwsh", "bash"])
 @pytest.mark.parametrize(("provider", "provider_path", "provider_module", "failure"), [
     ("terraform", "infra/foundation", "foundation", failure)
-    for failure in ("none", "firewall", "inputs", "reload", "postgresql", "capability-hosts", "egress")
+    for failure in ("none", "firewall", "inputs", "reload", "postgresql", "capability-hosts", "egress", "project-bypass", "single-bypass")
 ] + [
     ("bicep", path, module, failure)
     for path, module in (("infra/bicep", "main"), ("custom foundation", "platform"))
-    for failure in ("none", "firewall", "inputs", "postgresql", "capability-hosts", "egress")
+    for failure in ("none", "firewall", "inputs", "postgresql", "capability-hosts", "egress", "project-bypass", "single-bypass")
 ])
 def test_complete_hook_prepares_selected_inputs_and_short_circuits(
     tmp_path, shell, provider, provider_path, provider_module, failure,
@@ -527,7 +546,8 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
     literal = "${UNEXPANDED} $(not-a-command) 'quoted'\nnext"
     (tmp_path / "environment.json").write_text(json.dumps({
         "AZURE_ENV_NAME": "offline", "HOOK_LITERAL": literal,
-        "ARM_ENVIRONMENT": "AzureCloud", "PREFLIGHT_SKIP": "false",
+        "AZURE_PRIVATE_ENDPOINT_NAMES": json.dumps({"storage": "pe-storage-custom"}),
+        "ARM_ENVIRONMENT": "AzureCloud", "PREFLIGHT_SKIP": "true" if failure in ("project-bypass", "single-bypass") else "false",
         "AGENTLZ_REGIONAL_PREFLIGHT_SKIP": "false",
         "AZURE_SKIP_NETWORK_ISOLATION_WARNING": "true",
     }), encoding="utf-8")
@@ -553,6 +573,7 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
     environment = {
         **os.environ, "HOOK_ROOT": str(tmp_path), "HOOK_FAILURE": failure,
         "REAL_PYTHON": sys.executable, "HOOK_DRIVER": str(driver),
+        "ACTUAL_ROOT": str(ROOT),
         "HOOK_PROVIDER": provider, "HOOK_PROVIDER_PATH": provider_path,
         "HOOK_PROVIDER_MODULE": provider_module,
         "HOOK_DIAGNOSTIC": str(tmp_path / (
@@ -586,7 +607,7 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
         command = [shutil.which(shell), str(hook)]
     assert command[0], f"{shell} is required to exercise the shipped hook."
     result = subprocess.run(
-        command, cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=120
+        command, cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=300
     )
     output = result.stdout + result.stderr
     expected = ["selection-validation", "appdefinition", "terraform_groups" if provider == "terraform" else "resource_groups",
@@ -597,15 +618,17 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
         if provider == "terraform":
             expected.append("environment-reload")
         if failure != "reload":
-            expected.append("postgresql")
-            if failure != "postgresql":
+            expected.append("foundry-project-guard")
+            if failure != "project-bypass":
+                expected.append("postgresql")
+            if failure not in ("postgresql", "project-bypass"):
                 expected.append("capability-hosts")
-            if failure not in ("postgresql", "capability-hosts"):
+            if failure not in ("postgresql", "capability-hosts", "project-bypass"):
                 expected.append("egress")
             if failure == "none":
                 expected += ["regional-preflight", "foundation-preflight"]
     assert (tmp_path / "trace").read_text(encoding="utf-8-sig").splitlines() == expected, output
-    assert (result.returncode == 0) == (failure == "none"), output
+    assert (result.returncode == 0) == (failure in ("none", "single-bypass")), output
     if failure == "inputs":
         assert result.returncode == 17, output
     if failure == "none" and provider == "terraform":

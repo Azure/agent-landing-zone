@@ -17,10 +17,15 @@ locals {
   network_dns_rg           = local.network_byo_placement ? local.network_vnet_rg : local.deployment_context.network_rg
   network_firewall         = var.networkIsolation && var.deployAzureFirewall
   network_basic_management = local.network_firewall && var.deploymentMode == "standalone" && var.azureFirewallSku == "Basic"
-  network_route_table      = var.networkIsolation && coalesce(var.hubIntegrationExistingRouteTableResourceId, " ") == " "
-  network_route_id         = local.network_route_table ? module.network_route_table[0].resource_id : coalesce(var.hubIntegrationExistingRouteTableResourceId, " ")
-  network_nat_id           = local.effective_flags.nat ? module.network_nat[0].resource_id : (var.existingNatGatewayResourceId == null ? "" : var.existingNatGatewayResourceId)
-  network_ingress_live     = var.publicIngress.sslCertSecretId != "" && var.publicIngress.frontendHostName != ""
+  network_customer_managed_routing = (
+    var.networkIsolation && var.useExistingVNet && !var.deploySubnets && !var.deployAzureFirewall &&
+    (var.hubIntegrationEgressNextHopIp == null || var.hubIntegrationEgressNextHopIp == "") &&
+    (var.hubIntegrationExistingRouteTableResourceId == null || var.hubIntegrationExistingRouteTableResourceId == "")
+  )
+  network_route_table  = var.networkIsolation && coalesce(var.hubIntegrationExistingRouteTableResourceId, " ") == " " && !local.network_customer_managed_routing
+  network_route_id     = local.network_route_table ? module.network_route_table[0].resource_id : coalesce(var.hubIntegrationExistingRouteTableResourceId, " ")
+  network_nat_id       = local.effective_flags.nat ? module.network_nat[0].resource_id : (var.existingNatGatewayResourceId == null ? "" : var.existingNatGatewayResourceId)
+  network_ingress_live = var.publicIngress.sslCertSecretId != "" && var.publicIngress.frontendHostName != ""
 
   public_access = {
     apply_ip_rules        = length(var.allowedIpRanges) > 0
@@ -252,7 +257,7 @@ resource "terraform_data" "network_contract" {
       error_message = "The managed AI Gateway subnet requires deployNsgs and a /27 or larger prefix."
     }
     precondition {
-      condition     = !var.networkIsolation || var.deployAzureFirewall || trimspace(coalesce(var.hubIntegrationEgressNextHopIp, " ")) != "" || trimspace(coalesce(var.hubIntegrationExistingRouteTableResourceId, " ")) != ""
+      condition     = !var.networkIsolation || var.deployAzureFirewall || local.network_customer_managed_routing || trimspace(coalesce(var.hubIntegrationEgressNextHopIp, " ")) != "" || trimspace(coalesce(var.hubIntegrationExistingRouteTableResourceId, " ")) != ""
       error_message = "Isolated egress requires the local firewall, an external next-hop IP, or an existing route table."
     }
     precondition {
@@ -834,84 +839,84 @@ locals {
   network_application_endpoint_specs = {
     postgresql = {
       enabled    = var.deployPostgreSql, target = var.deployPostgreSql ? module.postgresql[0].resource_id : ""
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.postgreSqlServerName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "postgresql", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.postgreSqlServerName}")
       connection = "postgresqlConnection", subnet = "applicationPe", groups = ["postgresqlServer"], zones = ["PostgreSql"], zone_group = "postgresqlDnsZoneGroup"
     }
     durableTask = {
       enabled    = var.deployDurableTaskScheduler, target = var.deployDurableTaskScheduler ? azapi_resource.durable_scheduler[0].id : ""
-      name       = "pe-dts-${local.resource_token}"
+      name       = coalesce(lookup(var.privateEndpointNames, "durableTask", ""), "pe-dts-${local.resource_token}")
       connection = "durableTaskConnection", subnet = "applicationPe", groups = ["scheduler"], zones = ["DurableTask"], zone_group = "durableTaskDnsZoneGroup"
     }
     storage = {
       enabled    = var.deployStorageAccount, target = local.data_context.storage.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.storageAccountName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "storage", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.storageAccountName}")
       connection = "blobConnection", subnet = "pe", groups = ["blob"], zones = ["Blob"], zone_group = "blobDnsZoneGroup"
     }
     cosmos = {
       enabled    = var.deployCosmosDb, target = local.data_context.cosmos.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.dbAccountName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "cosmos", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.dbAccountName}")
       connection = "cosmosConnection", subnet = "applicationPe", groups = ["Sql"], zones = ["Cosmos"], zone_group = "cosmosDnsZoneGroup"
     }
     search = {
       enabled    = var.deploySearchService, target = local.data_context.search.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.searchServiceName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "search", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.searchServiceName}")
       connection = "searchConnection", subnet = "pe", groups = ["searchService"], zones = ["Search"], zone_group = "searchDnsZoneGroup"
     }
     keyVault = {
       enabled    = var.deployKeyVault, target = local.data_context.key_vault.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.keyVaultName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "keyVault", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.keyVaultName}")
       connection = "kvConnection", subnet = "applicationPe", groups = ["vault"], zones = ["KeyVault"], zone_group = "kvDnsZoneGroup"
     }
     appConfig = {
       enabled    = var.deployAppConfig, target = local.data_context.app_config.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.appConfigName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "appConfig", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.appConfigName}")
       connection = "appConfigConnection", subnet = "applicationPe", groups = ["configurationStores"], zones = ["AppConfig"], zone_group = "appConfigDnsZoneGroup"
     }
     containerApps = {
       enabled    = var.deployContainerEnv, target = local.compute_context.environment_id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.containerEnvName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "containerApps", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.containerEnvName}")
       connection = "ccaConnection", subnet = "applicationPe", groups = ["managedEnvironments"], zones = ["ContainerApps"], zone_group = "ccaDnsZoneGroup"
     }
     acr = {
       enabled    = var.deployContainerRegistry, target = local.registry_context.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.containerRegistryName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "acr", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.containerRegistryName}")
       connection = "${local.resource_names.containerRegistryName}-registry-connection", subnet = "applicationPe", groups = ["registry"], zones = ["Acr"], zone_group = "acrDnsZoneGroup"
     }
     speech = {
       enabled    = var.deploySpeechService, target = local.data_context.speech.id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.speechServiceName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "speech", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.speechServiceName}")
       connection = "speechConnection", subnet = "pe", groups = ["account"], zones = ["CogSvcs"], zone_group = "cogSvcsDnsZoneGroup"
     }
     ampls = {
       enabled    = local.effective_observability.ampls, target = local.effective_observability.ampls ? terraform_data.network_ampls_ready[0].output.ampls_id : ""
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.network_abbreviations.networking.privateLinkScope}${local.resource_token}"
+      name       = coalesce(lookup(var.privateEndpointNames, "ampls", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.network_abbreviations.networking.privateLinkScope}${local.resource_token}")
       connection = "azuremonitor", subnet = "applicationPe", groups = ["azuremonitor"], zones = ["AzureMonitor", "OmsOpsInsights", "OdsOpsInsights", "AzureAutomation"], zone_group = "default"
     }
   }
   network_foundry_endpoint_specs = {
     foundrySearch = {
       enabled    = var.deployAiFoundry && var.deployAAfAgentSvc && var.aiSearchResourceId == "", target = local.foundry_dependencies.search_id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundrySearchServiceName}"
+      name       = coalesce(lookup(var.privateEndpointNames, "foundrySearch", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundrySearchServiceName}")
       connection = "searchAIFConnection", subnet = "pe", groups = ["searchService"], zones = ["Search"], zone_group = "searchDnsZoneGroup"
     }
     foundryStorage = {
       enabled    = var.deployAiFoundry && var.deployAAfAgentSvc && var.aiFoundryStorageAccountResourceId == "", target = local.foundry_dependencies.storage_id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundryStorageAccountName}-blob"
+      name       = coalesce(lookup(var.privateEndpointNames, "foundryStorage", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundryStorageAccountName}-blob")
       connection = "foundryBlobConnection", subnet = "pe", groups = ["blob"], zones = ["Blob"], zone_group = "default"
     }
     foundry = {
       enabled    = var.deployAiFoundry, target = var.deployAiFoundry ? terraform_data.network_foundry_ready[0].output.account_id : ""
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundryAccountName}-account"
+      name       = coalesce(lookup(var.privateEndpointNames, "foundry", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundryAccountName}-account")
       connection = "${local.network_abbreviations.networking.privateEndpoint}${local.resource_names.aiFoundryAccountName}-account", subnet = "pe", groups = ["account"], zones = ["CogSvcs", "OpenAi", "AiServices"], zone_group = "default"
     }
     foundryCosmos = {
       enabled    = var.deployAiFoundry && var.deployAAfAgentSvc && var.aiFoundryCosmosDBAccountResourceId == "", target = local.foundry_dependencies.cosmos_id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.foundry_dependencies.cosmos_name}-sql"
+      name       = coalesce(lookup(var.privateEndpointNames, "foundryCosmos", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.foundry_dependencies.cosmos_name}-sql")
       connection = "foundryCosmosConnection", subnet = "pe", groups = ["Sql"], zones = ["Cosmos"], zone_group = "default"
     }
     foundryKeyVault = {
       enabled    = var.deployAiFoundry && var.deployAAfAgentSvc && var.keyVaultResourceId == "", target = local.foundry_dependencies.vault_id
-      name       = "${local.network_abbreviations.networking.privateEndpoint}${local.foundry_dependencies.vault_name}-vault"
+      name       = coalesce(lookup(var.privateEndpointNames, "foundryKeyVault", ""), "${local.network_abbreviations.networking.privateEndpoint}${local.foundry_dependencies.vault_name}-vault")
       connection = "foundryVaultConnection", subnet = "pe", groups = ["vault"], zones = ["KeyVault"], zone_group = "default"
     }
   }
@@ -951,6 +956,49 @@ locals {
   private_endpoints      = merge(local.network_application_private_endpoints, local.network_foundry_private_endpoints)
 }
 
+locals {
+  network_active_endpoint_name_identities = [
+    for endpoint in values(local.private_endpoints) : {
+      subscription   = lower(endpoint.subscription)
+      resource_group = lower(endpoint.resource_group)
+      name           = lower(endpoint.name)
+      nic_name       = lower("nic-${endpoint.name}")
+    }
+  ]
+}
+
+resource "terraform_data" "network_endpoint_name_contract" {
+  input = local.network_active_endpoint_name_identities
+  lifecycle {
+    precondition {
+      condition = alltrue([
+        for endpoint in local.network_active_endpoint_name_identities :
+        length(endpoint.name) >= 2 && length(endpoint.name) <= 64 &&
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}[A-Za-z0-9_]$", endpoint.name))
+      ])
+      error_message = "Enabled private endpoint names must be valid Azure names between 2 and 64 characters."
+    }
+    precondition {
+      condition = length(distinct([
+        for endpoint in local.network_active_endpoint_name_identities :
+        "${endpoint.subscription}/${endpoint.resource_group}/${endpoint.name}"
+      ])) == length(local.network_active_endpoint_name_identities)
+      error_message = "Enabled private endpoint names must be unique within each target resource group."
+    }
+    precondition {
+      condition = alltrue([
+        for endpoint in local.network_active_endpoint_name_identities :
+        length(endpoint.nic_name) <= 80 &&
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,78}[A-Za-z0-9_]$|^[A-Za-z0-9]$", endpoint.nic_name))
+        ]) && length(distinct([
+          for endpoint in local.network_active_endpoint_name_identities :
+          "${endpoint.subscription}/${endpoint.resource_group}/${endpoint.nic_name}"
+      ])) == length(local.network_active_endpoint_name_identities)
+      error_message = "Derived private endpoint network interface names must be valid and unique within each target resource group."
+    }
+  }
+}
+
 # AzAPI is deliberate here: service AVMs' nested endpoints couple resource
 # creation to endpoint creation and cannot share this cross-service VNet lock.
 resource "azapi_resource" "network_private_endpoint" {
@@ -978,7 +1026,7 @@ resource "azapi_resource" "network_private_endpoint" {
     error_message_regex = ["AnotherOperationInProgress", "ReferencedResourceNotProvisioned", "InternalServerError"]
   }
   response_export_values = ["properties.customDnsConfigs", "properties.networkInterfaces"]
-  depends_on             = [terraform_data.network_contract, module.network_subnet, module.network_private_dns]
+  depends_on             = [terraform_data.network_contract, terraform_data.network_endpoint_name_contract, module.network_subnet, module.network_private_dns]
 }
 
 resource "azapi_resource" "network_endpoint_dns" {
@@ -1027,7 +1075,7 @@ resource "azapi_resource" "network_foundry_private_endpoint" {
     error_message_regex = ["AnotherOperationInProgress", "ReferencedResourceNotProvisioned", "InternalServerError", "AccountProvisioningStateInvalid"]
   }
   response_export_values = ["properties.customDnsConfigs", "properties.networkInterfaces"]
-  depends_on             = [terraform_data.network_contract, module.network_subnet, module.network_private_dns]
+  depends_on             = [terraform_data.network_contract, terraform_data.network_endpoint_name_contract, module.network_subnet, module.network_private_dns]
 }
 
 resource "azapi_resource" "network_foundry_endpoint_dns" {

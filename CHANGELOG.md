@@ -16,9 +16,6 @@
 
 ### Changed
 
-- Include verified issue references in agent-created pull request descriptions
-  when issues are associated with the work, without requiring issues or adding
-  blocking contributor checks.
 - Regenerate the issue-triage workflow lock with the repository-pinned
   `gh-aw` compiler.
 

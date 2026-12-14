@@ -89,6 +89,28 @@ $ErrorActionPreference = 'Stop'
 # Emergency bypass
 # --------------------------------------------------------------------------
 if ($Skip -or $env:PREFLIGHT_SKIP -eq 'true' -or $env:PREFLIGHT_SKIP -eq '1') {
+    if (-not $ParametersFile) {
+        $ParametersFile = Join-Path $PSScriptRoot '../../infra/bicep/main.parameters.json'
+    }
+    try {
+        $skipDocument = Get-Content -LiteralPath $ParametersFile -Raw | ConvertFrom-Json -ErrorAction Stop
+        if ($skipDocument.parameters -isnot [pscustomobject]) {
+            throw 'The parameter file must contain a parameters object.'
+        }
+        $projectEntry = $skipDocument.parameters.PSObject.Properties['additionalAiFoundryProjects']
+        if ($null -ne $projectEntry) {
+            $projectValue = $projectEntry.Value.PSObject.Properties['value']
+            if ($null -eq $projectValue -or $projectValue.Value -isnot [array]) {
+                throw 'additionalAiFoundryProjects must be an array.'
+            }
+            if ($projectValue.Value.Count -gt 0) {
+                throw 'PREFLIGHT_SKIP and -Skip cannot be used with additionalAiFoundryProjects.'
+            }
+        }
+    } catch {
+        [Console]::Error.WriteLine("[preflight] Cannot bypass Foundry project validation: $($_.Exception.Message)")
+        exit 1
+    }
     Write-Host "[preflight] Skipped (PREFLIGHT_SKIP=true)." -ForegroundColor Yellow
     exit 0
 }
@@ -389,6 +411,36 @@ function Test-Tooling {
     }
 }
 
+function Test-AdditionalFoundryProjectDefinitions {
+    param(
+        [object[]]$Projects,
+        [string]$PrimaryProjectName,
+        [object[]]$Inventory
+    )
+
+    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if ($PrimaryProjectName) { $null = $names.Add($PrimaryProjectName) }
+    foreach ($project in $Projects) {
+        $name = $project.name
+        if ($name -isnot [string] -or $name -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$') {
+            Add-Finding -Severity FAIL -Code 'FOUNDRY_PROJECT_NAME_INVALID' `
+                -Message 'Each additional Foundry project name must contain 2-64 characters, start with a letter or digit, and use only letters, digits, periods, underscores or hyphens.'
+            continue
+        }
+        if (-not $names.Add($name)) {
+            Add-Finding -Severity FAIL -Code 'FOUNDRY_PROJECT_NAME_DUPLICATE' `
+                -Message "Additional Foundry project '$name' conflicts with another project name."
+        }
+        foreach ($existing in $Inventory) {
+            if ($existing.name -ieq $name -and $existing.tags.'agent-lz-managed' -cne 'additional-foundry-project') {
+                Add-Finding -Severity FAIL -Code 'FOUNDRY_PROJECT_UNOWNED' `
+                    -Message "Foundry project '$name' already exists without the accelerator ownership marker." `
+                    -Hint 'Choose another project name. Existing unowned projects cannot be adopted.'
+            }
+        }
+    }
+}
+
 function Test-Topology {
     param([hashtable]$P)
 
@@ -448,9 +500,18 @@ function Test-Topology {
             -Message 'A local firewall and external next-hop/route-table ownership are mutually exclusive.' `
             -Hint 'Select local egress or set deployAzureFirewall=false and configure exactly one external routing option.'
     }
+    $customerManagedRouting = $false
     if ($isolated -and -not $deployFw -and -not $egressIp -and -not $existingRt) {
-        Add-Finding -Severity FAIL -Code 'EXTERNAL_EGRESS_REQUIRED' `
-            -Message 'Network isolation with deployAzureFirewall=false requires an explicit external next-hop IP or existing route table. A hub VNet or deployment mode alone does not configure egress.'
+        $customerManagedRouting = (ConvertTo-Bool $P['useExistingVNet']) -and
+            (Get-StringValue $P['deploySubnets']).Trim() -ieq 'false'
+        if ($customerManagedRouting) {
+            Add-Finding -Severity INFO -Code 'CUSTOMER_MANAGED_ROUTING' `
+                -Message 'Routing is customer-managed. The customer is responsible for subnet routing, outbound connectivity, DNS, and applicable network security controls. Passing preflight does not verify connectivity.'
+        }
+        else {
+            Add-Finding -Severity FAIL -Code 'EXTERNAL_EGRESS_REQUIRED' `
+                -Message 'Network isolation with deployAzureFirewall=false requires an explicit external next-hop IP or existing route table. A hub VNet or deployment mode alone does not configure egress.'
+        }
     }
     $sku = if ($P.ContainsKey('azureFirewallSku')) { Get-StringValue $P['azureFirewallSku'] } else { 'Basic' }
     if ($sku -cnotin 'Basic', 'Standard') {
@@ -466,9 +527,9 @@ function Test-Topology {
             -Message 'Local Azure Firewall Basic is supported only in standalone mode. Integrated deployments must use external egress or explicitly select Standard.'
     }
 
-    # deploymentMode = ailz-integrated declared but no hub integration
+    # Customer-managed routing does not require declaring hub integration.
     $mode = Get-StringValue $P['deploymentMode']
-    if ($mode -eq 'ailz-integrated') {
+    if ($mode -eq 'ailz-integrated' -and -not $customerManagedRouting) {
         $hubSignals = @(
             (Get-StringValue $P['hubIntegrationHubVnetResourceId']),
             (Get-StringValue $P['hubIntegrationEgressNextHopIp']),
@@ -2525,6 +2586,32 @@ if ($effective.Count -eq 0) {
 }
 
 Test-BooleanParameterValues -P $effective
+if ($null -ne $effective['additionalAiFoundryProjects'] -and @($effective['additionalAiFoundryProjects']).Count -gt 0) {
+    Test-AdditionalFoundryProjectDefinitions `
+        -Projects @($effective['additionalAiFoundryProjects']) `
+        -PrimaryProjectName (Get-StringValue $effective['aiFoundryProjectName']) -Inventory @()
+    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
+    if (-not $pythonCommand) { $pythonCommand = Get-Command python3 -ErrorAction SilentlyContinue }
+    if ($SkipAzureLookups) {
+        Add-Finding -Severity FAIL -Code 'FOUNDRY_PROJECT_INVENTORY_REQUIRED' `
+            -Message 'Additional Foundry projects require read-only Azure ownership inventory. Do not skip Azure lookups.'
+    } elseif (-not $pythonCommand) {
+        Add-Finding -Severity FAIL -Code 'FOUNDRY_PROJECT_INVENTORY_REQUIRED' `
+            -Message 'Python is required to verify additional Foundry project ownership before provisioning.'
+    } else {
+        $resolvedParameterPath = (Resolve-Path -LiteralPath $ParametersFile).Path
+        Push-Location (Join-Path $PSScriptRoot '../..')
+        try {
+            & $pythonCommand.Source -m config.deployment.foundry_projects --input $resolvedParameterPath
+            if ($LASTEXITCODE -ne 0) {
+                Add-Finding -Severity FAIL -Code 'FOUNDRY_PROJECT_INVENTORY_UNVERIFIED' `
+                    -Message 'Additional Foundry project validation or ownership inventory failed. Correct the reported error before provisioning.'
+            }
+        } finally {
+            Pop-Location
+        }
+    }
+}
 Test-PostgreSqlConfiguration -P $effective
 Test-Topology -P $effective
 Test-HostedAgentConfiguration -P $effective

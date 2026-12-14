@@ -39,10 +39,16 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Region of the endpoint subnet.')
 param privateEndpointLocation string = location
 
+@description('Optional private endpoint names keyed by the stable logical endpoint identifiers.')
+param privateEndpointNames object = {}
+
 var _privateEndpointRgParts = split(privateEndpointResourceGroupResourceId, '/')
 
 @description('Optional. Custom configuration for the AI Foundry.')
 param aiFoundryConfiguration foundryConfigurationType?
+
+@description('Additional projects to create under the Foundry account.')
+param additionalAiFoundryProjects array = []
 
 @description('Optional. Custom configuration for the Key Vault.')
 param keyVaultConfiguration resourceConfigurationType?
@@ -129,6 +135,7 @@ module keyVault 'modules/keyVault.bicep' = if (includeAssociatedResources) {
     tags: tags
     enableTelemetry: enableTelemetry
     privateEndpointSubnetResourceId: privateEndpointSubnetResourceId
+    privateEndpointName: string(privateEndpointNames.?foundryKeyVault ?? '')
     privateEndpointResourceGroupResourceId: privateEndpointResourceGroupResourceId
     privateEndpointLocation: privateEndpointLocation
     privateDnsZoneResourceId: keyVaultConfiguration.?privateDnsZoneResourceId
@@ -206,6 +213,7 @@ module cosmosDb 'modules/cosmosDb.bicep' = if (includeAssociatedResources) {
     privateEndpointSubnetResourceId: privateEndpointSubnetResourceId
     privateEndpointResourceGroupResourceId: privateEndpointResourceGroupResourceId
     privateEndpointLocation: privateEndpointLocation
+    privateEndpointName: string(privateEndpointNames.?foundryCosmos ?? '')
     privateDnsZoneResourceId: cosmosDbConfiguration.?privateDnsZoneResourceId
     roleAssignments: cosmosDbConfiguration.?roleAssignments
   }
@@ -278,7 +286,9 @@ module foundryAccountPrivateEndpoint 'br/public:avm/res/network/private-endpoint
   scope: resourceGroup(_privateEndpointRgParts[2], _privateEndpointRgParts[4])
   name: take('module.account.pe.${resourcesName}', 64)
   params: {
-    name: 'pep-${foundryAccount.outputs.name}-account'
+    name: empty(privateEndpointNames.?foundry)
+      ? 'pep-${foundryAccount.outputs.name}-account'
+      : string(privateEndpointNames.?foundry)
     location: privateEndpointLocation
     tags: tags
     subnetResourceId: privateEndpointSubnetResourceId!
@@ -316,7 +326,9 @@ module foundryAccountPrivateEndpointWithoutDns 'br/public:avm/res/network/privat
   scope: resourceGroup(_privateEndpointRgParts[2], _privateEndpointRgParts[4])
   name: take('module.account.pe.nodns.${resourcesName}', 64)
   params: {
-    name: 'pep-${foundryAccount.outputs.name}-account'
+    name: empty(privateEndpointNames.?foundry)
+      ? 'pep-${foundryAccount.outputs.name}-account'
+      : string(privateEndpointNames.?foundry)
     location: privateEndpointLocation
     tags: tags
     subnetResourceId: privateEndpointSubnetResourceId!
@@ -336,6 +348,40 @@ module foundryAccountPrivateEndpointWithoutDns 'br/public:avm/res/network/privat
     foundryProject
   ]
 }
+
+@batchSize(1)
+module additionalFoundryProjects 'modules/project/main.bicep' = [for project in additionalAiFoundryProjects: {
+  name: 'module.additional-project.${uniqueString(toLower(project.name))}'
+  dependsOn: [foundryProject, foundryAccountPrivateEndpoint, foundryAccountPrivateEndpointWithoutDns]
+  params: {
+    name: project.name
+    displayName: project.?displayName
+    desc: project.?description
+    isAdditionalProject: true
+    accountName: foundryAccount.outputs.name
+    location: foundryAccount.outputs.location
+    createAccountCapabilityHost: false
+    createProjectCapabilityHost: createCapabilityHosts
+    projectCapabilityHostName: 'chagent${replace(project.name, '.', '_')}'
+    storageAccountConnection: includeAssociatedResources ? {
+      resourceName: storageAccount!.outputs.name
+      subscriptionId: storageAccount!.outputs.subscriptionId
+      resourceGroupName: storageAccount!.outputs.resourceGroupName
+    } : null
+    aiSearchConnection: includeAssociatedResources ? {
+      resourceName: aiSearch!.outputs.name
+      subscriptionId: aiSearch!.outputs.subscriptionId
+      resourceGroupName: aiSearch!.outputs.resourceGroupName
+    } : null
+    cosmosDbConnection: includeAssociatedResources ? {
+      resourceName: cosmosDb!.outputs.name
+      subscriptionId: cosmosDb!.outputs.subscriptionId
+      resourceGroupName: cosmosDb!.outputs.resourceGroupName
+    } : null
+    tags: union(tags, { 'agent-lz-managed': 'additional-foundry-project' })
+    lock: lock
+  }
+}]
 
 @description('Name of the deployed Azure Resource Group.')
 output resourceGroupName string = resourceGroup().name
@@ -357,6 +403,14 @@ output accountResourceId string = foundryAccount.outputs.resourceId
 
 @description('Actual ARM ID of the Foundry project.')
 output projectResourceId string = foundryProject.outputs.resourceId
+
+@description('Details of additional projects in the current configuration.')
+output additionalProjects array = [for (project, index) in additionalAiFoundryProjects: {
+  name: project.name
+  resourceId: additionalFoundryProjects[index].outputs.resourceId
+  endpoint: 'https://${foundryAccount.outputs.name}.services.ai.azure.com/api/projects/${project.name}'
+  principalId: additionalFoundryProjects[index].outputs.principalId
+}]
 
 @description('Name of the deployed Azure Storage Account.')
 output storageAccountName string = includeAssociatedResources ? storageAccount!.outputs.name : ''

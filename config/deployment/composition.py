@@ -19,6 +19,7 @@ from config.deployment import mcp_config
 from config.deployment.firewall import resolve_firewall_inputs
 from config.deployment.postgresql import resolve_inputs as resolve_postgresql_inputs
 from config.deployment.capability_hosts import resolve_inputs as resolve_capability_host_inputs
+from config.deployment.input_types import resolve_private_endpoint_names
 from config.deployment.native import (
     OBSOLETE_SELECTION_KEYS, OrchestrationHost, nl2sql_selected, resolve_application,
 )
@@ -405,12 +406,14 @@ def compose_parameters(
               for name, entry in parameters.items()}
     if "additionalAppConfigurationSettings" in values:
         values["additionalAppConfigurationSettings"] = substitute_values(values["additionalAppConfigurationSettings"], environment)
+    private_endpoint_names = resolve_private_endpoint_names(values.get("privateEndpointNames"), environment)
     parameters.update({name: {"value": value} for name, value in _resolve_application_overrides(
         values, environment, expected_hosted_source_commit=expected_hosted_source_commit,
     ).items()})
     parameters.update({name: {"value": value} for name, value in resolve_firewall_inputs(values, environment).items()})
     parameters.update({name: {"value": value} for name, value in resolve_postgresql_inputs(values, environment).items()})
     parameters.update({name: {"value": value} for name, value in resolve_capability_host_inputs(values, environment).items()})
+    parameters["privateEndpointNames"] = {"value": private_endpoint_names}
     return result
 
 

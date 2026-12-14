@@ -36,8 +36,14 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Region for private endpoints; may differ from the service region.')
 param privateEndpointLocation string = location
 
+@description('Optional private endpoint names keyed by the stable logical endpoint identifiers.')
+param privateEndpointNames object = {}
+
 @description('Required. AI Foundry account configuration.')
 param aiFoundryConfiguration object
+
+@description('Additional projects to create under the Foundry account.')
+param additionalAiFoundryProjects array = []
 
 @description('Optional. AI model deployments configuration.')
 param aiModelDeployments array = []
@@ -78,7 +84,9 @@ module aiFoundryAvm './foundry/main.bicep' = {
     privateEndpointSubnetResourceId: privateEndpointSubnetResourceId
     privateEndpointResourceGroupResourceId: privateEndpointResourceGroupResourceId
     privateEndpointLocation: privateEndpointLocation
+    privateEndpointNames: privateEndpointNames
     aiFoundryConfiguration: aiFoundryConfiguration
+    additionalAiFoundryProjects: additionalAiFoundryProjects
     aiModelDeployments: aiModelDeployments
     aiSearchConfiguration: aiSearchConfiguration
     cosmosDbConfiguration: cosmosDbConfiguration
@@ -135,3 +143,6 @@ output accountResourceId string = aiFoundryAvm.outputs.accountResourceId
 
 @description('Actual ARM ID of the Foundry project.')
 output projectResourceId string = aiFoundryAvm.outputs.projectResourceId
+
+@description('Details of additional projects in the current configuration.')
+output additionalProjects array = aiFoundryAvm.outputs.additionalProjects

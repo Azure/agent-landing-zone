@@ -48,6 +48,20 @@ try {
     if ($actual.parameters.modelDeploymentList.Contains('defaultValue')) {
         throw 'SCOPED: direct Bicep model list must remain required; explicit [] selects the native fallback.'
     }
+    $foundryMutations = @(
+        @{ Name = 'additional project default changed'; Change = { param($t) $t.parameters.additionalAiFoundryProjects.defaultValue = @(@{ name = 'unexpected' }) } },
+        @{ Name = 'additional project metadata changed'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.resources.foundryProject.additionalProjects = @() } },
+        @{ Name = 'additional project host connection removed'; Change = { param($t) $t.resources.aiFoundry.properties.template.resources.aiFoundryAvm.properties.template.resources.additionalFoundryProjects.properties.parameters.storageAccountConnection = @{ value = $null } } },
+        @{ Name = 'additional project serialization removed'; Change = { param($t) $t.resources.aiFoundry.properties.template.resources.aiFoundryAvm.properties.template.resources.additionalFoundryProjects.copy.batchSize = 2 } }
+    )
+    foreach ($mutation in $foundryMutations) {
+        $candidate = $json | ConvertFrom-Json -AsHashtable -Depth 100
+        & $mutation.Change $candidate
+        $rejected = $false
+        try { $null = ConvertTo-PreMultipleFoundryProjectsGraph $candidate }
+        catch { $rejected = $_.Exception.Message -like 'SCOPED:*' }
+        if (-not $rejected) { throw "SCOPED: additional Foundry projection accepted $($mutation.Name)." }
+    }
     $legacy = ConvertTo-HistoricalFoundationGraph (ConvertTo-LegacyResourceGroupGraph $actual) $MainFile
     Assert-ScopedValue $legacy.resources.aiFoundry.properties.parameters.aiModelDeployments `
         $embeddingRule.before '/embedding/historicalFallbackStillStandard'
@@ -94,9 +108,9 @@ try {
         @{ Name = 'native scheduler enabled by default'; Change = { param($t) $t.parameters.deployDurableTaskScheduler.defaultValue = $true } },
         @{ Name = 'native scheduler moved to Foundry'; Change = { param($t) $t.resources.durableTask.resourceGroup = "[variables('_foundryResourceGroupName')]" } },
         @{ Name = 'native scheduler isolation gate lost'; Change = { param($t) $t.resources.durableTask.properties.parameters.networkIsolation.value = $false } },
-        @{ Name = 'native scheduler public access widened'; Change = { param($t) $t.resources.durableTask.properties.template.resources[0].properties.publicNetworkAccess = 'Enabled' } },
-        @{ Name = 'native scheduler public IP allowlist injected'; Change = { param($t) $t.resources.durableTask.properties.template.resources[0].properties.ipAllowlist = @('*') } },
-        @{ Name = 'native module extra resource'; Change = { param($t) $t.resources.durableTask.properties.template.resources += @{ type = 'Microsoft.Storage/storageAccounts'; name = 'unexpected' } } },
+        @{ Name = 'native scheduler public access widened'; Change = { param($t) $t.resources.durableTask.properties.template.resources.scheduler.properties.publicNetworkAccess = 'Enabled' } },
+        @{ Name = 'native scheduler public IP allowlist injected'; Change = { param($t) $t.resources.durableTask.properties.template.resources.scheduler.properties.ipAllowlist = @('*') } },
+        @{ Name = 'native module extra resource'; Change = { param($t) $t.resources.durableTask.properties.template.resources.unexpected = @{ type = 'Microsoft.Storage/storageAccounts'; name = 'unexpected' } } },
         @{ Name = 'native grants broadened to scheduler'; Change = { param($t) $t.resources.durableTaskRoles.properties.parameters.roleAssignments.value[0].resourceId = "[reference('durableTask').outputs.backend.value.resourceId]" } },
         @{ Name = 'native grants broadened to ingestion'; Change = { param($t) $t.resources.durableTaskRoles.condition = $t.resources.durableTaskRoles.condition.Replace("createArray('frontend', 'orchestrator')", "createArray('frontend', 'orchestrator', 'dataingest')") } },
         @{ Name = 'native role GUID drift'; Change = { param($t) $t.variables['_1._3'].DurableTaskDataContributor.guid = '00000000-0000-0000-0000-000000000000' } },
@@ -129,7 +143,7 @@ try {
         @{ Name = 'application PE name default empty'; Change = { param($t) $t.parameters.applicationPeSubnetName.defaultValue = '' } },
         @{ Name = 'application PE fallback restored'; Change = { param($t) $t.resources.privateEndpoints.properties.parameters.endpoints.value = $t.resources.privateEndpoints.properties.parameters.endpoints.value.Replace("parameters('applicationPeSubnetName')", "parameters('peSubnetName')") } },
         @{ Name = 'GatewaySubnet removed from generic NSG exclusions'; Change = { param($t) $t.resources.virtualNetworkSubnets.properties.template.variables.invalidNsgSubnets = @('AzureFirewallSubnet', 'AppGatewaySubnet', 'AzureBastionSubnet') } },
-        @{ Name = 'AI Gateway outbound HTTPS rule widened'; Change = { param($t) $t.resources.aiGatewayNsg.properties.template.resources[0].properties.securityRules[0].properties.destinationPortRange = '*' } },
+        @{ Name = 'AI Gateway outbound HTTPS rule widened'; Change = { param($t) $t.resources.aiGatewayNsg.properties.template.resources.nsg.properties.securityRules[0].properties.destinationPortRange = '*' } },
         @{ Name = 'Power Platform delegation changed'; Change = { param($t) $t.variables.subnetDefinitions[10].delegation = 'Microsoft.Web/serverFarms' } },
         @{ Name = 'Cosmos PE ACL subnet prerequisite lost'; Change = { param($t) $t.variables.subnetDefinitions[1].required = "[parameters('deployAiFoundry')]" } },
         @{ Name = 'Cosmos ACA ACL subnet prerequisite lost'; Change = { param($t) $t.variables.subnetDefinitions[7].required = "[parameters('deployContainerEnv')]" } },
@@ -150,8 +164,12 @@ try {
         @{ Name = 'application module property drift'; Change = { param($t) $t.resources.keyVault.properties.template.resources.vault.properties.enableRbacAuthorization = $false } },
         @{ Name = 'custom application output drift'; Change = { param($t) $t.outputs.AZURE_APP_RESOURCE_GROUP.value = 'wrong-group' } },
         @{ Name = 'nested Foundry PE target drift'; Change = { param($t) $t.resources.aiFoundry.properties.parameters.privateEndpointResourceGroupResourceId.value = '/wrong/target' } },
-        @{ Name = 'moved NAT SKU drift'; Change = { param($t) $t.resources.natGateway.properties.template.resources[1].sku.name = 'Basic' } },
-        @{ Name = 'extra resource inside moved wrapper'; Change = { param($t) $t.resources.natGateway.properties.template.resources += @{ type = 'Microsoft.Network/natGateways'; name = 'unexpected' } } },
+        @{ Name = 'Foundry PE name override ignored'; Change = { param($t) $t.resources.aiFoundry.properties.template.resources.aiFoundryAvm.properties.template.resources.foundryAccountPrivateEndpointWithoutDns.properties.parameters.name = @{ value = 'ignored' } } },
+        @{ Name = 'symbolic existing Search target changed'; Change = { param($t) $t.resources.aiFoundryConnectionSearch.properties.template.resources.existingSearchService.name = 'different' } },
+        @{ Name = 'symbolic Search connection dependency changed'; Change = { param($t) $t.resources.aiFoundryConnectionSearch.properties.template.resources.connection.dependsOn = @('aiFoundry') } },
+        @{ Name = 'symbolic Search connection target changed'; Change = { param($t) $t.resources.aiFoundryConnectionSearch.properties.template.resources.connection.properties.target = "[reference('aiFoundry').endpoint]" } },
+        @{ Name = 'moved NAT SKU drift'; Change = { param($t) $t.resources.natGateway.properties.template.resources.natGateway.sku.name = 'Basic' } },
+        @{ Name = 'extra resource inside moved wrapper'; Change = { param($t) $t.resources.natGateway.properties.template.resources.unexpected = @{ type = 'Microsoft.Network/natGateways'; name = 'unexpected' } } },
         @{ Name = 'layout validation disabled'; Change = { param($t) $t.resources.networkLayoutValidation.condition = $false } },
         @{ Name = 'new network output drift'; Change = { param($t) $t.outputs.AZURE_NETWORK_RESOURCE_GROUP.value = 'wrong-group' } },
         @{ Name = 'new AppConfig metadata drift'; Change = { param($t) $t.resources.appConfigPopulate.properties.parameters.keyValues.value += @{ name = 'unexpected'; value = 'drift' } } },
@@ -191,27 +209,60 @@ try {
     # rejection test. Unlike testing only the final historical hash, this also
     # protects new fields which the adapter intentionally removes. Metadata
     # hashes are the sole non-deploying exception used by the existing engine.
-    function Get-SubnetDeltaPaths($Rule, [object[]]$Path = @()) {
+    function Get-SubnetDeltaPaths($Rule, [object[]]$Path = @(), [AllowNull()]$Value) {
         switch ($Rule.kind) {
             { $_ -cin @('added', 'changed') } {
                 if (($Path -join '/') -notlike '*/metadata/_generator/templateHash') {
                     ,$Path
                 }
             }
-            { $_ -cin @('object', 'array') } {
+            'object' {
                 foreach ($key in $Rule.changes.Keys) {
-                    Get-SubnetDeltaPaths $Rule.changes[$key] ($Path + $key)
+                    $childValue = if ($Value -is [System.Collections.IDictionary]) { $Value[$key] } else { $null }
+                    Get-SubnetDeltaPaths $Rule.changes[$key] ($Path + $key) $childValue
+                }
+            }
+            'array' {
+                foreach ($key in $Rule.changes.Keys) {
+                    $index = [int]$key
+                    if ($Rule.Contains('symbolicNames')) {
+                        if ($Value -isnot [System.Collections.IDictionary]) {
+                            throw 'SCOPED: symbolic resource collection is not an object.'
+                        }
+                        $deployedSymbols = @(
+                            foreach ($symbol in $Rule.symbolicNames) {
+                                $resource = $Value[$symbol]
+                                if ($resource -isnot [System.Collections.IDictionary] -or
+                                    -not ($resource.Contains('existing') -and $resource.existing)) {
+                                    $symbol
+                                }
+                            }
+                        )
+                        if ($index -ge $deployedSymbols.Count) {
+                            throw 'SCOPED: symbolic resource mutation index is out of range.'
+                        }
+                        $segment = $deployedSymbols[$index]
+                        $childValue = $Value[$segment]
+                    } else {
+                        if ($Value -isnot [array] -or $index -ge $Value.Count) {
+                            throw 'SCOPED: array mutation index is out of range.'
+                        }
+                        $segment = $key
+                        $childValue = $Value[$index]
+                    }
+                    Get-SubnetDeltaPaths $Rule.changes[$key] ($Path + $segment) $childValue
                 }
             }
         }
     }
-    $subnetPaths = @(Get-SubnetDeltaPaths (Get-PrivateMonitoringTraceRbacProjection)) +
-        @(Get-SubnetDeltaPaths (Get-ModelDeploymentsOptionalProjection)) +
-        @(Get-SubnetDeltaPaths (Get-SubnetConditionalReferencesProjection)) +
-        @(Get-SubnetDeltaPaths (Get-ArchitectureSubnetProjection)) +
-        @(Get-SubnetDeltaPaths (Get-FirewallBasicProjection)) +
-        @(Get-SubnetDeltaPaths $native) +
-        @(Get-SubnetDeltaPaths (Get-KnowledgeToolboxProjection))
+    $subnetPaths = @(Get-SubnetDeltaPaths (Get-CustomerManagedRoutingProjection) @() $actual) +
+        @(Get-SubnetDeltaPaths (Get-PrivateMonitoringTraceRbacProjection) @() $actual) +
+        @(Get-SubnetDeltaPaths (Get-ModelDeploymentsOptionalProjection) @() $actual) +
+        @(Get-SubnetDeltaPaths (Get-SubnetConditionalReferencesProjection) @() $actual) +
+        @(Get-SubnetDeltaPaths (Get-ArchitectureSubnetProjection) @() $actual) +
+        @(Get-SubnetDeltaPaths (Get-FirewallBasicProjection) @() $actual) +
+        @(Get-SubnetDeltaPaths $native @() $actual) +
+        @(Get-SubnetDeltaPaths (Get-KnowledgeToolboxProjection) @() $actual)
     if ($subnetPaths.Count -eq 0) { throw 'Subnet normalization has no exact deploying delta assertions.' }
     foreach ($path in $subnetPaths) {
         # Projection paths use the pre-literal-safety copy indexes (10 and 19 removed).

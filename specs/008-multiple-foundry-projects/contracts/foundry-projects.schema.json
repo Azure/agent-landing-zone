@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://azure.github.io/agent-landing-zone/contracts/foundry-projects.schema.json",
+  "title": "Additional Foundry projects",
+  "description": "Typed input and additive deployment metadata contract for additional Foundry projects.",
+  "$defs": {
+    "projectInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$",
+          "description": "Foundry child-project name. Names are case-insensitive and must be unique under the Foundry resource, including against the primary project."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional project display name. Defaults to name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional project description. Defaults to name."
+        }
+      }
+    },
+    "projectOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "resourceId",
+        "endpoint",
+        "principalId"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "resourceId": {
+          "type": "string",
+          "format": "arm-resource-id"
+        },
+        "endpoint": {
+          "type": "string",
+          "format": "uri"
+        },
+        "principalId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    }
+  },
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/projectInput"
+  },
+  "uniqueItems": true,
+  "x-semantic-validation": [
+    "Project names must be unique under the Foundry resource using case-insensitive comparison.",
+    "Project names must not match the configured primary project name using case-insensitive comparison.",
+    "An existing unowned project name is a conflict and must not be adopted.",
+    "An omitted project is retained and is not deleted by the collection update."
+  ],
+  "x-output-contract": {
+    "path": "DEPLOYMENT_METADATA.resources.foundryProject.additionalProjects",
+    "items": {
+      "$ref": "#/$defs/projectOutput"
+    },
+    "scope": "Projects in the current configuration collection only. Omitted retained projects remain Azure child resources but are not repeated in this output."
+  }
+}
