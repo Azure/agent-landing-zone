@@ -69,6 +69,19 @@ def test_application_id_is_a_strict_string_input():
         compose_inputs({"applicationId": 123}, ENVIRONMENT)
 
 
+def test_additional_foundry_projects_survive_both_provider_input_adapters():
+    projects = [
+        {"name": "sales-ops", "displayName": "Sales Operations"},
+        {"name": "research", "description": "Research project"},
+    ]
+    document = source()
+    document["parameters"]["additionalAiFoundryProjects"] = {"value": projects}
+    native_values = {key: entry["value"] for key, entry in document["parameters"].items()}
+
+    assert compose_inputs(native_values, ENVIRONMENT)["additionalAiFoundryProjects"] == projects
+    assert compose_parameters(document, ENVIRONMENT)["parameters"]["additionalAiFoundryProjects"]["value"] == projects
+
+
 @pytest.mark.parametrize(
     "raw,expected",
     [
@@ -403,7 +416,7 @@ def test_native_types_context_collections_and_no_arm_envelope():
 def test_all_declared_inputs_are_accepted_with_native_types():
     # Test the current executable interface, not a copied baseline inventory.
     declarations = re.findall(r"^param (\w+) ([\w.\[\]?]+)", (ROOT / "infra/bicep/main.bicep").read_text(), re.M)
-    assert len(declarations) == 248
+    assert len(declarations) == 249
     original = values()
     for name, kind in declarations:
         if name in original:

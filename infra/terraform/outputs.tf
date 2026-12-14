@@ -184,6 +184,14 @@ locals {
     }
     foundryProject = {
       status = local.services_project ? "managed" : "disabled"
+      additionalProjects = [
+        for project in var.additionalAiFoundryProjects : {
+          name        = project.name
+          resourceId  = azapi_resource.additional_foundry_projects[lower(project.name)].id
+          endpoint    = "https://${local.resource_names.aiFoundryAccountName}.services.ai.azure.com/api/projects/${azapi_resource.additional_foundry_projects[lower(project.name)].name}"
+          principalId = azapi_resource.additional_foundry_projects[lower(project.name)].identity[0].principal_id
+        }
+      ]
       resource = local.services_project ? {
         resourceId = local.foundry_context.project_id
         name       = local.foundry_context.project_name

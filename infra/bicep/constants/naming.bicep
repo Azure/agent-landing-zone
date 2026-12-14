@@ -12,6 +12,35 @@ type namingOptions = {
   aiFoundryProjectName: string?
 }
 
+@export()
+@sealed()
+type additionalFoundryProject = {
+  @minLength(2)
+  @maxLength(64)
+  name: string
+  displayName: string?
+  description: string?
+}
+
+func validAdditionalFoundryProjectName(name string) bool =>
+  length(name) >= 2 && length(name) <= 64
+    ? contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', substring(name, 0, 1)) && empty(filter(range(0, length(name)), i => !contains('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-', substring(name, i, 1))))
+    : false
+
+@export()
+func validateAdditionalFoundryProjects(projects additionalFoundryProject[], primary string, enabled bool) object =>
+  !empty(projects) && !enabled
+    ? fail('additionalAiFoundryProjects requires an enabled Foundry account and primary project.')
+    : !empty(filter(projects, project => !validAdditionalFoundryProjectName(project.name)))
+      ? fail('additionalAiFoundryProjects names must be 2-64 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit.')
+      : !empty(filter(projects, project => (contains(project, 'displayName') && project.?displayName == null) || (contains(project, 'description') && project.?description == null)))
+        ? fail('additionalAiFoundryProjects displayName and description must be strings when provided.')
+        : length(union(map(projects, project => toLower(project.name)), map(projects, project => toLower(project.name)))) != length(projects) || contains(map(projects, project => toLower(project.name)), toLower(primary))
+          ? fail('additionalAiFoundryProjects names must be unique and must not match the primary project name, ignoring case.')
+          : {
+              valid: true
+            }
+
 var cafRegionAbbreviations = {
   eastus: 'eus'
   eastus2: 'eus2'

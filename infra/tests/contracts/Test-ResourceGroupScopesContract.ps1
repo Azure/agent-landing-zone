@@ -37,6 +37,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Bicep compilation failed.' }
     $t = Get-Content $compiledFile -Raw | ConvertFrom-Json -AsHashtable -Depth 100
     . (Join-Path $PSScriptRoot 'ScopedResourceGroupNormalization.ps1')
+    $t = ConvertTo-PreMultipleFoundryProjectsGraph $t
     $t = ConvertTo-PreCustomerManagedRoutingGraph $t
     $t = ConvertTo-PrePrivateEndpointNamesGraph $t
     Assert-Equal $t.'$schema' 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#' 'Root remains resource-group scoped.'

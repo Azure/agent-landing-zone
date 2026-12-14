@@ -101,7 +101,9 @@ ENVIRONMENT = {
 @pytest.mark.parametrize("stage", ["new-group", "new-account", "new-project", "same-host", "different-host"])
 @pytest.mark.parametrize("provider", ["bicep", "terraform"])
 @pytest.mark.parametrize("tenant_context", ["explicit", "cli"])
-@pytest.mark.parametrize("project_name", ["project-fixture", "account-fixture/project-fixture"])
+@pytest.mark.parametrize("project_name", [
+    "project-fixture", "account-fixture/project-fixture", "ACCOUNT-FIXTURE/project-fixture",
+])
 def test_preflight_distinguishes_verified_absence_from_existing_hosts(stage, provider, tenant_context, project_name):
     observed = []
     group_id = ACCOUNT.split("/providers/")[0]

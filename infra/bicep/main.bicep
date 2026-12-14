@@ -53,7 +53,7 @@ targetScope = 'resourceGroup'
 // ----------------------------------------------------------------------
 import * as const from 'constants/constants.bicep'
 import * as storageTypes from 'constants/storage-types.bicep'
-import { cafTrim, cafNameStem, foundryParentNames, validateCapabilityHostNames } from 'constants/naming.bicep'
+import { cafTrim, cafNameStem, foundryParentNames, validateCapabilityHostNames, additionalFoundryProject, validateAdditionalFoundryProjects } from 'constants/naming.bicep'
 
 // ----------------------------------------------------------------------
 // General Parameters
@@ -905,6 +905,9 @@ param aiFoundryProjectDisplayName string?
 @description('Optional description for the AI Foundry project. When omitted, the default description is used.')
 param aiFoundryProjectDescription string?
 
+@description('Additional Foundry projects under the same account. Omitted projects are retained.')
+param additionalAiFoundryProjects additionalFoundryProject[] = []
+
 @description('Name of the Storage Account used by AI Foundry for blobs, queues, tables, and files.')
 param aiFoundryStorageAccountName string = replace('${const.abbrs.storage.storageAccount}${const.abbrs.ai.aiFoundry}${resourceToken}', '-', '')
 
@@ -1329,6 +1332,11 @@ var _capabilityHostNames = validateCapabilityHostNames(
   aiFoundryProjectCapabilityHostName ?? '',
   deployAiFoundry && deployAfProject && deployAAfAgentSvc,
   _networkIsolation && deployAiFoundrySubnet
+)
+var _additionalProjectsValidation = validateAdditionalFoundryProjects(
+  additionalAiFoundryProjects,
+  resourceNames.aiFoundryProjectName,
+  deployAiFoundry && deployAfProject
 )
 var _useExistingAiFoundrySearch = !empty(aiSearchResourceId)
 var _useExistingAiFoundryStorage = !empty(aiFoundryStorageAccountResourceId)
@@ -2810,7 +2818,7 @@ module aiFoundryStorageAccount 'modules/ai-foundry/storage-account.bicep' = if (
 
 
 // 16.1 AI Foundry Configuration
-module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid ? deployAiFoundry : false) {
+module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid && _additionalProjectsValidation.valid ? deployAiFoundry : false) {
   scope: resourceGroup(_foundryResourceGroupName)
   name: 'aiFoundryDeployment'
   params: {
@@ -2856,6 +2864,8 @@ module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.vali
           }
         : null
     }
+
+    additionalAiFoundryProjects: additionalAiFoundryProjects
 
     aiModelDeployments: _deploymentMetadataModels
 
@@ -4742,6 +4752,7 @@ output DEPLOYMENT_METADATA object = {
     }
     foundryProject: {
       status: deployAiFoundry && deployAfProject ? 'managed' : 'disabled'
+      additionalProjects: deployAiFoundry && deployAfProject ? aiFoundry!.outputs.additionalProjects : []
       resource: deployAiFoundry && deployAfProject ? {
         resourceId: aiFoundryProjectResourceId
         name: aiFoundry!.outputs.aiProjectName
