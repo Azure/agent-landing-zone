@@ -110,7 +110,7 @@ _GROUPS: dict[InputKind, str] = {
     "array": """
         allowedIpRanges vnetAddressPrefixes additionalAcrTaskBuildFqdns postgreSqlAllowedIpRanges
         bastionAllowedSourceIPs foundryIqIngestionPermissionOptions
-        foundryIqSourceDataFields foundryIqSearchFields modelDeploymentList
+        foundryIqSourceDataFields foundryIqSearchFields modelDeploymentList additionalAiFoundryProjects
         containerAppsList workloadProfiles databaseContainersList storageAccountContainersList
         additionalAppConfigurationSettings storageAccountResourceAccessRules cosmosAccountCapabilities
     """,

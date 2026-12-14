@@ -1,6 +1,15 @@
 # ADR-0041: exact inverse of the approved producer-only output migration.
 # Historical fixtures are immutable. Fingerprints cover the entire new output
 # (all gates, scopes, identities and children), not merely its membership.
+function ConvertTo-PreMultipleFoundryProjectsGraph {
+    param([Parameter(Mandatory)] $Template)
+    $copy = ConvertTo-Json -InputObject $Template -Depth 100 -Compress |
+        ConvertFrom-Json -AsHashtable -Depth 100
+    $fixture = Get-Content (Join-Path $PSScriptRoot 'fixtures\multiple-foundry-projects-normalization.json') -Raw |
+        ConvertFrom-Json -AsHashtable -Depth 100
+    return Invoke-ScopedProjection $copy $fixture.projection
+}
+
 function ConvertTo-PreDeploymentMetadataGraph {
     param([Parameter(Mandatory)] $Template)
     $copy = ConvertTo-Json -InputObject $Template -Depth 100 -Compress |

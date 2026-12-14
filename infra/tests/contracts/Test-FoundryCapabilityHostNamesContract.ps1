@@ -137,13 +137,52 @@ param project = $($expressions.capabilityHost)
     }
     $compiled.resources.accountCapabilityHost.name = 'HOST_NAME_EXPRESSION'
     $compiled.resources.capabilityHost.name = 'HOST_NAME_EXPRESSION'
+
+    $projectExpressions = @{
+        description = @{
+            before = "[if(not(empty(parameters('desc'))), parameters('desc'), parameters('name'))]"
+            after = "[if(parameters('isAdditionalProject'), coalesce(parameters('desc'), parameters('name')), if(not(empty(parameters('desc'))), parameters('desc'), parameters('name')))]"
+        }
+        displayName = @{
+            before = "[if(not(empty(parameters('displayName'))), parameters('displayName'), parameters('name'))]"
+            after = "[if(parameters('isAdditionalProject'), coalesce(parameters('displayName'), parameters('name')), if(not(empty(parameters('displayName'))), parameters('displayName'), parameters('name')))]"
+        }
+    }
+    foreach ($field in $projectExpressions.Keys) {
+        if ($compiled.resources.project.properties[$field] -cne $projectExpressions[$field].after) {
+            throw "Unexpected additional-project $field expression."
+        }
+        $compiled.resources.project.properties[$field] = $projectExpressions[$field].before
+        $checks++
+    }
+    $additionalHostProperties = "[union(createObject('threadStorageConnections', createArray(format('{0}', parameters('cosmosDbConnection').resourceName)), 'vectorStoreConnections', createArray(format('{0}', parameters('aiSearchConnection').resourceName)), 'storageConnections', createArray(format('{0}', parameters('storageAccountConnection').resourceName))), if(parameters('isAdditionalProject'), createObject(), createObject('capabilityHostKind', 'Agents', 'tags', parameters('tags'))))]"
+    if ($compiled.resources.capabilityHost.properties -cne $additionalHostProperties) {
+        throw 'Unexpected additional-project capability host properties.'
+    }
+    $compiled.resources.capabilityHost.properties = @{
+        capabilityHostKind = 'Agents'
+        threadStorageConnections = @("[format('{0}', parameters('cosmosDbConnection').resourceName)]")
+        vectorStoreConnections = @("[format('{0}', parameters('aiSearchConnection').resourceName)]")
+        storageConnections = @("[format('{0}', parameters('storageAccountConnection').resourceName)]")
+        tags = "[parameters('tags')]"
+    }
+    $principalOutput = $compiled.outputs.principalId
+    if ($principalOutput.Count -ne 3 -or $principalOutput.type -cne 'string' -or
+        $principalOutput.metadata.Count -ne 1 -or
+        $principalOutput.metadata.description -cne 'Principal ID of the project system-assigned identity.' -or
+        $principalOutput.value -cne "[reference('project', '2025-07-01-preview', 'full').identity.principalId]") {
+        throw 'Unexpected additional-project principal output.'
+    }
+    $null = $compiled.outputs.Remove('principalId')
+    $checks += 2
+
     $baseline = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'foundry-capability-host-graph.baseline.json') -Raw | ConvertFrom-Json -AsHashtable
     foreach ($section in @('resources', 'outputs', 'variables')) {
         $portable = ConvertTo-PortableGraph $compiled[$section] "/$section"
         $bytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $portable -Compress -Depth 100))
         $actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
         if ($actual -cne $baseline.portable[$section]) {
-            throw "Unexpected project $section graph drift beyond the two approved name expressions: expected $($baseline.portable[$section]), got $actual."
+            throw "Unexpected project $section graph drift beyond approved name and additional-project expressions: expected $($baseline.portable[$section]), got $actual."
         }
         $checks++
     }

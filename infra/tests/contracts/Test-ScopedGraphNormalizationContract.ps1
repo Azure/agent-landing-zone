@@ -48,6 +48,20 @@ try {
     if ($actual.parameters.modelDeploymentList.Contains('defaultValue')) {
         throw 'SCOPED: direct Bicep model list must remain required; explicit [] selects the native fallback.'
     }
+    $foundryMutations = @(
+        @{ Name = 'additional project default changed'; Change = { param($t) $t.parameters.additionalAiFoundryProjects.defaultValue = @(@{ name = 'unexpected' }) } },
+        @{ Name = 'additional project metadata changed'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.resources.foundryProject.additionalProjects = @() } },
+        @{ Name = 'additional project host connection removed'; Change = { param($t) $t.resources.aiFoundry.properties.template.resources.aiFoundryAvm.properties.template.resources.additionalFoundryProjects.properties.parameters.storageAccountConnection = @{ value = $null } } },
+        @{ Name = 'additional project serialization removed'; Change = { param($t) $t.resources.aiFoundry.properties.template.resources.aiFoundryAvm.properties.template.resources.additionalFoundryProjects.copy.batchSize = 2 } }
+    )
+    foreach ($mutation in $foundryMutations) {
+        $candidate = $json | ConvertFrom-Json -AsHashtable -Depth 100
+        & $mutation.Change $candidate
+        $rejected = $false
+        try { $null = ConvertTo-PreMultipleFoundryProjectsGraph $candidate }
+        catch { $rejected = $_.Exception.Message -like 'SCOPED:*' }
+        if (-not $rejected) { throw "SCOPED: additional Foundry projection accepted $($mutation.Name)." }
+    }
     $legacy = ConvertTo-HistoricalFoundationGraph (ConvertTo-LegacyResourceGroupGraph $actual) $MainFile
     Assert-ScopedValue $legacy.resources.aiFoundry.properties.parameters.aiModelDeployments `
         $embeddingRule.before '/embedding/historicalFallbackStillStandard'

@@ -298,6 +298,12 @@ if [ $COMPOSE_EXIT -ne 0 ]; then
 fi
 if [ "$INFRA_PROVIDER" = "terraform" ]; then import_azd_environment; fi
 
+(cd "$PROJECT_ROOT" && "$PYTHON_CMD" -m config.deployment.foundry_projects \
+    --input "$PARAMETER_DESTINATION" --provider "$INFRA_PROVIDER" --guard-only) || {
+    echo "Foundry project preflight is required; provisioning has not started." >&2
+    exit 1
+}
+
 # BEGIN PostgreSQL creation intent
 (cd "$PROJECT_ROOT" && "$PYTHON_CMD" -m config.deployment.postgresql preflight \
     --input "$PARAMETER_DESTINATION" --provider "$INFRA_PROVIDER" \

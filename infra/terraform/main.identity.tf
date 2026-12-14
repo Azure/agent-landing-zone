@@ -354,6 +354,85 @@ resource "terraform_data" "foundry_capability_ready" {
   input    = local.foundry_capability_host_id
 }
 
+locals {
+  additional_foundry_control_specs = {
+    search_index = { scope = local.foundry_dependencies.search_id, role = "SearchIndexDataContributor" }
+    search       = { scope = local.foundry_dependencies.search_id, role = "SearchServiceContributor" }
+    cosmos       = { scope = local.foundry_dependencies.cosmos_id, role = "CosmosDBOperator" }
+    storage      = { scope = local.foundry_dependencies.storage_id, role = "StorageBlobDataContributor" }
+  }
+  additional_foundry_control_grants = {
+    for grant in flatten([
+      for project_key in keys(local.additional_foundry_effective) : [
+        for key, spec in local.additional_foundry_control_specs : {
+          key         = "${project_key}:${key}"
+          project_key = project_key
+          scope       = spec.scope
+          role        = spec.role
+        }
+      ] if local.services_agent_service
+    ]) : grant.key => grant
+  }
+  additional_foundry_workspace_ids = {
+    for key, project in azapi_resource.additional_foundry_projects : key => format("%s-%s-%s-%s-%s",
+      substr(project.output.properties.internalId, 0, 8),
+      substr(project.output.properties.internalId, 8, 4),
+      substr(project.output.properties.internalId, 12, 4),
+      substr(project.output.properties.internalId, 16, 4),
+      substr(project.output.properties.internalId, 20, 12)
+    ) if local.services_agent_service
+  }
+}
+
+resource "azurerm_role_assignment" "additional_foundry_control" {
+  for_each                         = local.additional_foundry_control_grants
+  scope                            = each.value.scope
+  principal_id                     = azapi_resource.additional_foundry_projects[each.value.project_key].identity[0].principal_id
+  principal_type                   = "ServicePrincipal"
+  role_definition_id               = "/subscriptions/${split("/", each.value.scope)[2]}/providers/Microsoft.Authorization/roleDefinitions/${local.identity_roles[each.value.role].guid}"
+  name                             = uuidv5("url", lower("${each.value.scope}|${azapi_resource.additional_foundry_projects[each.value.project_key].identity[0].principal_id}|${local.identity_roles[each.value.role].guid}"))
+  skip_service_principal_aad_check = true
+}
+
+resource "azurerm_role_assignment" "additional_foundry_workspace_storage" {
+  for_each                         = local.services_agent_service ? local.additional_foundry_effective : {}
+  name                             = uuidv5("url", lower("${local.foundry_dependencies.storage_id}|${azapi_resource.additional_foundry_projects[each.key].identity[0].principal_id}|${local.identity_roles.StorageBlobDataOwner.guid}"))
+  scope                            = local.foundry_dependencies.storage_id
+  principal_id                     = azapi_resource.additional_foundry_projects[each.key].identity[0].principal_id
+  principal_type                   = "ServicePrincipal"
+  role_definition_id               = "/subscriptions/${split("/", local.foundry_dependencies.storage_id)[2]}/providers/Microsoft.Authorization/roleDefinitions/${local.identity_roles.StorageBlobDataOwner.guid}"
+  condition_version                = "2.0"
+  condition                        = <<-CONDITION
+    (
+      (
+        !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/read'})
+        AND  !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/filter/action'})
+        AND  !(ActionMatches{'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/tags/write'})
+      )
+      OR
+      (@Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringStartsWithIgnoreCase '${local.additional_foundry_workspace_ids[each.key]}'
+      AND @Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringLikeIgnoreCase '*-azureml-agent')
+    )
+  CONDITION
+  skip_service_principal_aad_check = true
+  depends_on                       = [azapi_resource.additional_project_capability_host]
+}
+
+resource "azapi_resource" "additional_foundry_memory" {
+  for_each  = local.services_agent_service ? local.additional_foundry_effective : {}
+  type      = "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-11-15"
+  parent_id = local.foundry_dependencies.cosmos_id
+  name      = uuidv5("url", lower("${local.foundry_dependencies.cosmos_id}|${azapi_resource.additional_foundry_projects[each.key].identity[0].principal_id}|enterprise_memory"))
+  body = {
+    properties = {
+      principalId      = azapi_resource.additional_foundry_projects[each.key].identity[0].principal_id
+      roleDefinitionId = "${local.foundry_dependencies.cosmos_id}/sqlRoleDefinitions/${local.identity_roles.CosmosDBBuiltInDataContributor.guid}"
+      scope            = "${local.foundry_dependencies.cosmos_id}/dbs/enterprise_memory"
+    }
+  }
+  depends_on = [azapi_resource.additional_project_capability_host]
+}
+
 resource "azurerm_role_assignment" "foundry_workspace_storage" {
   for_each           = var.deployAiFoundry && var.deployAfProject && var.deployAAfAgentSvc ? { this = true } : {}
   name               = uuidv5("url", lower("${local.foundry_dependencies.storage_id}|${local.foundry_context.project_principal_id}|${local.identity_roles.StorageBlobDataOwner.guid}"))

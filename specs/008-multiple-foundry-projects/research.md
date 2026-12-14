@@ -55,7 +55,7 @@
 - [Terraform lifecycle and configuration removal](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle)
 - Existing fail-closed list inventory pattern in `infra/terraform/main.capability-hosts.tf`
 
-**Verification gate**: Terraform tests must prove that a tagged project omitted from the input remains managed and produces no delete action in a subsequent successful plan. An inventory read failure or pagination signal must fail the plan. If the pinned AzAPI provider cannot reliably produce the complete project list, stop and revise ADR-0045 before implementation. Do not silently cap the list or use incomplete results.
+**Verification gate**: Terraform tests must prove that a tagged project omitted from the input remains managed and produces no delete action in a subsequent successful plan. Inventory read failures and invalid results must fail the plan with an actionable diagnostic. The pinned AzAPI provider follows continuation links internally, so verify its pagination separately rather than checking for a link in its output. If the pinned provider cannot reliably produce the complete project list, stop and revise ADR-0045 before implementation. Do not silently cap the list or use incomplete results.
 
 ## Decision 4: Expose configured projects through existing deployment metadata
 

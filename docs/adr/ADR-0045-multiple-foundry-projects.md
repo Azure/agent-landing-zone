@@ -67,9 +67,18 @@ Treat the collection as the complete desired set and let Terraform destroy an om
 
 ## Decision
 
-**Accepted: adopt Option A**, approved by the maintainer on 2026-12-12. Use a typed `additionalAiFoundryProjects` list. Keep the existing primary project and output contract. Create a project-specific host and the required platform grants for each project when Agent Service is enabled. Add project details to `DEPLOYMENT_METADATA.resources.foundryProject.additionalProjects` without adding a root Bicep output.
+**Accepted: adopt Option A**, approved by the maintainer on 2026-12-12. Use a schema-validated `additionalAiFoundryProjects` list. Keep the existing primary project and output contract. Create a project-specific host and the required platform grants for each project when Agent Service is enabled. Add project details to `DEPLOYMENT_METADATA.resources.foundryProject.additionalProjects` without adding a root Bicep output.
 
 The Terraform implementation must read the Foundry child-project inventory, select only accelerator-tagged additional projects for retention, and fail closed on read errors, unowned name collisions, or incomplete list results. Do not silently truncate the list or use an empty fallback. If this contract cannot be proven with the pinned AzAPI provider, return to maintainers for a revised decision before implementation.
+
+Terraform accepts the collection as `any` and validates its complete schema
+explicitly. A Terraform `list(object(...))` would discard unknown fields and
+coerce values before validation, making the approved strict input contract
+unenforceable for native Terraform. This trades static object typing for strict
+plan-time validation of the original input. The Terraform project resource
+also uses `prevent_destroy` as a defense against missing prior inventory.
+Consequently, explicit teardown or retirement can be blocked and requires a
+separately reviewed procedure.
 
 Bicep uses incremental deployments so omission does not delete the child resource. Multi-project Bicep deployments are supported only through `azd` preprovision, where the read-only ownership check runs before dependent changes. If `PREFLIGHT_SKIP` is set while the additional-project collection is non-empty, preprovision must fail with an actionable error. Direct Bicep deployments with additional projects are unsupported. Preserve the current skip behavior for single-project deployments. The spec-only PR must merge to `develop` before implementation begins. The output list represents the current input collection in both providers. Omitted retained projects remain discoverable as Azure child resources but are not repeated in the current deployment output.
 
@@ -109,12 +118,41 @@ No live Azure migration or deployment has occurred. Provider-state transfer and 
 - Verify project names and case-insensitive uniqueness in both provider inputs.
 - Verify both preprovision wrappers reject `PREFLIGHT_SKIP` for a non-empty Bicep additional-project collection and preserve the existing single-project bypass behavior.
 - Verify new project tags and unowned-name rejection.
-- In Terraform mocks, prove complete inventory produces stable `for_each` keys after an input omission, no deletion is planned, and read errors or continuation links fail closed.
+- In Terraform tests, prove complete inventory produces stable `for_each` keys after an input omission, no deletion is planned, and read errors or invalid inventory fail closed. Verify provider-managed pagination separately from Terraform mocks.
 - In Bicep contracts, prove incremental resource omission, per-project modules, host connection wiring, account-host network modes, and unchanged primary outputs.
 - Prove exact scoped grants for each project identity and absence of customer user/group grants.
 - Confirm `DEPLOYMENT_METADATA.resources.foundryProject.additionalProjects` parity and exactly 64 Bicep root outputs.
 - Run the repository Bicep build/lint, Terraform fmt/init/validate/test, offline infrastructure contracts, and shared test suite.
 - State clearly that mocks, compilation, and plans do not establish live Azure parity. No live deployment is authorized by this decision.
+
+### Offline implementation evidence
+
+- Bicep build and lint succeeded. Compiled contracts verify the project
+  collection, host wiring, grants, metadata shape, and 64 root outputs.
+- Terraform format and validation succeeded. The full mocked Terraform suite
+  passed 224 cases, with additional focused cases for strict input validation,
+  scoped grants, and network modes.
+- A mocked prior-state test confirms that omitting an owned project produces a
+  successful plan that retains its resource key. An incomplete response fails
+  validation. A separate negative plan for a missing parent was blocked by
+  `prevent_destroy`; Terraform's test framework cannot declare that lifecycle
+  diagnostic as an expected check failure.
+- The full Python suite initially reported 2,345 passed, 36 skipped, and five
+  failures because the CI-pinned UI presentation reader was absent locally.
+  The five failed tests passed after restoring that exact reader revision.
+- The preprovision bypass regression passed across both wrappers and providers.
+  One Windows Bash case exceeded the previous 120-second test timeout while
+  making progress and passed in 158 seconds with a 300-second timeout.
+- Historical external-gateway, capability-host, and resource-group contracts
+  passed after their expected graph projections were updated for the reviewed
+  additional-project changes. Their historical baselines remain unchanged.
+- `infra/tests/Invoke-OfflineContracts.ps1` completed with those three
+  historical contracts failing before their projections were updated. Every
+  other contract passed, including all 12 bypass regression cases and 243
+  graph mutation checks. The three corrected contracts passed individually;
+  the complete runner was not repeated after those corrections.
+- These checks do not prove live ARM deployment, provider pagination, Azure
+  inventory consistency, service availability, or access propagation.
 
 ## Documentation impact
 
@@ -123,3 +161,34 @@ Update the relevant pages in the central `Azure/AI-Landing-Zones` documentation 
 ## Review trigger
 
 Reassess if Microsoft changes project listing or capability-host APIs, the pinned AzAPI provider changes list behavior, the complete inventory cannot be proven, a supported project-count limit is published, customers require independent resource-level data/cost boundaries, or application components need additional projects as runtime targets.
+
+### Pagination decision
+
+The pinned AzAPI provider is 2.13.0. Its
+[`azapi_resource_list` implementation](https://github.com/Azure/terraform-provider-azapi/blob/v2.13.0/internal/services/azapi_resource_list_data_source.go)
+calls the provider's
+[`List` method](https://github.com/Azure/terraform-provider-azapi/blob/v2.13.0/internal/clients/resource_client.go),
+which follows non-empty `nextLink` values, aggregates conforming pages and
+returns a new object containing `value` without `nextLink`. Its
+[unit tests](https://github.com/Azure/terraform-provider-azapi/blob/v2.13.0/internal/clients/resource_client_list_test.go)
+cover aggregation of two pages and an error reading a later page. The
+[Foundry project-list API documentation](https://learn.microsoft.com/en-us/rest/api/microsoftfoundry/accountmanagement/projects/list?view=rest-microsoftfoundry-accountmanagement-2025-06-01)
+describes `nextLink` as the link to the next page. The
+[`2025-07-01-preview` API definition](https://github.com/Azure/azure-rest-api-specs/blob/main/specification/cognitiveservices/resource-manager/Microsoft.CognitiveServices/CognitiveServices/preview/2025-07-01-preview/cognitiveservices.json)
+also marks the project list operation as pageable with `nextLink`.
+
+Consequently, a Terraform check of the data source's `output.nextLink` cannot
+establish that no continuation link was present. A Terraform mock that returns
+`nextLink` also does not exercise the provider's pagination. The provider
+returns a nonconforming response as-is instead of the accumulated pages, so
+any future implementation must validate the returned shape and entries
+fail-closed rather than assume that any successful response is an inventory.
+
+On 2026-12-14, the maintainer approved provider-managed pagination instead of
+rejecting a continuation link. Inventory reads, paging failures and invalid
+results must fail closed with an actionable diagnostic. A failure must never
+be treated as an empty inventory or a successful update. The implementation
+must preserve retained projects and fail before dependent resource changes.
+Provider behavior and the preview API contract are evidence for conforming
+responses, not proof of live Foundry inventory consistency. No live Foundry
+pagination or inventory consistency has been validated.
