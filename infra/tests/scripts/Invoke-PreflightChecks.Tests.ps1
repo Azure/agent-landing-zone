@@ -1514,6 +1514,57 @@ finally {
 }
 
 # --------------------------------------------------------------------------
+Write-Host 'Additional Foundry project validation' -ForegroundColor Cyan
+$additionalProjectCases = @(
+    @{
+        Name = 'Valid projects'
+        Projects = @(@{ name = 'sales-ops' }, @{ name = 'research' })
+        Inventory = @()
+        Error = ''
+    }
+    @{
+        Name = 'Invalid project name'
+        Projects = @(@{ name = '-invalid' })
+        Inventory = @()
+        Error = 'FOUNDRY_PROJECT_NAME_INVALID'
+    }
+    @{
+        Name = 'Case-insensitive duplicates'
+        Projects = @(@{ name = 'Sales' }, @{ name = 'sales' })
+        Inventory = @()
+        Error = 'FOUNDRY_PROJECT_NAME_DUPLICATE'
+    }
+    @{
+        Name = 'Primary project collision'
+        Projects = @(@{ name = 'PRIMARY' })
+        Inventory = @()
+        Error = 'FOUNDRY_PROJECT_NAME_DUPLICATE'
+    }
+    @{
+        Name = 'Unowned project collision'
+        Projects = @(@{ name = 'sales' })
+        Inventory = @(@{ name = 'Sales'; tags = @{} })
+        Error = 'FOUNDRY_PROJECT_UNOWNED'
+    }
+    @{
+        Name = 'Previously owned project'
+        Projects = @(@{ name = 'sales' })
+        Inventory = @(@{ name = 'Sales'; tags = @{ 'agent-lz-managed' = 'additional-foundry-project' } })
+        Error = ''
+    }
+)
+foreach ($case in $additionalProjectCases) {
+    Reset-Findings
+    Test-AdditionalFoundryProjectDefinitions -Projects $case.Projects -PrimaryProjectName 'primary' -Inventory $case.Inventory
+    if ($case.Error) {
+        Assert-True $case.Name (Test-FindingPresent $case.Error)
+    }
+    else {
+        Assert-True $case.Name (@($script:Findings | Where-Object Severity -eq 'FAIL').Count -eq 0)
+    }
+}
+
+# --------------------------------------------------------------------------
 Write-Host ''
 Write-Host ("Tests run: $script:TestsRun  Failures: $script:TestFailures") -ForegroundColor Cyan
 

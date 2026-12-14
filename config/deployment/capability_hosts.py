@@ -147,7 +147,9 @@ def _parent(entries: list[dict], identity: str, collection: str) -> dict | None:
         resource_id, name = entry.get("id"), entry.get("name")
         if isinstance(name, str) and collection.endswith("/projects"):
             # ARM project lists can qualify the name with its owning account.
-            name = name.removeprefix(collection.rsplit("/", 2)[-2] + "/")
+            prefix, separator, leaf = name.partition("/")
+            if separator and prefix.casefold() == collection.rsplit("/", 2)[-2].casefold():
+                name = leaf
         if (
             not isinstance(resource_id, str) or not isinstance(name, str) or not name or "/" in name
             or resource_id.casefold() != f"{collection}/{name}".casefold()
@@ -168,9 +170,10 @@ def _parent(entries: list[dict], identity: str, collection: str) -> dict | None:
 def preflight(
     source: Mapping[str, object], environment: Mapping[str, str], provider: str,
     *, runner: Runner | None = None,
+    project_inventory_verifier: Callable[[str, str, list[dict] | None], None] | None = None,
 ) -> None:
     names = resolve_inputs(source)
-    if not any(names.values()):
+    if not any(names.values()) and project_inventory_verifier is None:
         return
     selection = resolve_provider(find_repo_root())
     if selection["provider"] != provider:
@@ -243,6 +246,8 @@ def preflight(
     collection = group_id + "/providers/Microsoft.CognitiveServices/accounts"
     account_id = collection + "/" + account_name
     project_id = account_id + "/projects/" + project_name
+    if project_inventory_verifier is not None:
+        project_inventory_verifier(project_name, account_id, None)
     for key, expected in (
         ("AI_FOUNDRY_ACCOUNT_RESOURCE_ID", account_id),
         ("AZURE_AI_PROJECT_RESOURCE_ID", project_id),
@@ -262,10 +267,13 @@ def preflight(
         check_inventory(account_id, names[ACCOUNT_INPUT], read_collection(
             account_id + "/capabilityHosts", endpoint, runner=runner,
         ), ACCOUNT_INPUT)
-    if names[PROJECT_INPUT]:
+    if names[PROJECT_INPUT] or project_inventory_verifier is not None:
         projects = account_id + "/projects"
-        project = _parent(read_collection(projects, endpoint, runner=runner), project_id, projects)
-        if project is not None:
+        entries = read_collection(projects, endpoint, runner=runner)
+        if project_inventory_verifier is not None:
+            project_inventory_verifier(project_name, account_id, entries)
+        project = _parent(entries, project_id, projects)
+        if names[PROJECT_INPUT] and project is not None:
             check_inventory(project_id, names[PROJECT_INPUT], read_collection(
                 project_id + "/capabilityHosts", endpoint, runner=runner,
             ), PROJECT_INPUT)
