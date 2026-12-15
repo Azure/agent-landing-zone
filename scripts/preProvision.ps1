@@ -284,6 +284,9 @@ try {
     Pop-Location
 }
 
+Invoke-PythonModule -ModuleName 'config.deployment.foundry_projects' -Arguments @('--input', $parameterDestination, '--provider', $infrastructureProvider, '--guard-only')
+if ($LASTEXITCODE -ne 0) { Write-Error "Foundry project preflight is required; provisioning has not started."; exit $LASTEXITCODE }
+
 # BEGIN PostgreSQL creation intent
 Invoke-PythonModule -ModuleName 'config.deployment.postgresql' -Arguments @(
     'preflight', '--input', $parameterDestination, '--provider', $infrastructureProvider,

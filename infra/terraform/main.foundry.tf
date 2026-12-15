@@ -278,6 +278,110 @@ resource "azapi_resource" "foundry_project" {
   }
 }
 
+data "azapi_resource" "additional_foundry_parent" {
+  count                  = local.services_project ? 1 : 0
+  type                   = "Microsoft.CognitiveServices/accounts@2025-06-01"
+  resource_id            = local.capability_account_parent_id
+  ignore_not_found       = true
+  response_export_values = ["properties.provisioningState"]
+}
+
+data "azapi_resource_list" "additional_foundry_inventory" {
+  count                  = local.services_project ? (data.azapi_resource.additional_foundry_parent[0].exists ? 1 : 0) : 0
+  type                   = "Microsoft.CognitiveServices/accounts/projects@2025-07-01-preview"
+  parent_id              = local.capability_account_parent_id
+  response_export_values = ["value"]
+}
+
+locals {
+  # A missing or malformed response is allowed here only to construct the
+  # failure diagnostic below. It must never become an effective empty inventory.
+  additional_foundry_inventory = local.services_project && try(data.azapi_resource.additional_foundry_parent[0].exists, false) ? try(data.azapi_resource_list.additional_foundry_inventory[0].output.value, null) : []
+  additional_foundry_inventory_valid = !local.services_project ? true : (
+    !data.azapi_resource.additional_foundry_parent[0].exists ? true : try(
+      data.azapi_resource.additional_foundry_parent[0].output.properties.provisioningState == "Succeeded" &&
+      startswith(jsonencode(local.additional_foundry_inventory), "[") &&
+      alltrue([
+        for project in local.additional_foundry_inventory :
+        can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$", reverse(split("/", project.name))[0])) &&
+        contains([
+          lower(reverse(split("/", project.name))[0]),
+          lower("${local.resource_names.aiFoundryAccountName}/${reverse(split("/", project.name))[0]}")
+        ], lower(project.name)) &&
+        lower(project.id) == lower("${local.capability_account_parent_id}/projects/${reverse(split("/", project.name))[0]}") &&
+        project.properties.provisioningState == "Succeeded"
+      ]) &&
+      length(distinct([for project in local.additional_foundry_inventory : lower(reverse(split("/", project.name))[0])])) == length(local.additional_foundry_inventory),
+      false
+    )
+  )
+  additional_foundry_inventory_by_name = local.additional_foundry_inventory_valid ? {
+    for project in local.additional_foundry_inventory :
+    lower(reverse(split("/", project.name))[0]) => merge(project, { name = reverse(split("/", project.name))[0] })
+  } : {}
+  additional_foundry_ownership_valid = local.additional_foundry_inventory_valid && alltrue([
+    for project in var.additionalAiFoundryProjects :
+    !contains(keys(local.additional_foundry_inventory_by_name), lower(project.name)) ||
+    try(local.additional_foundry_inventory_by_name[lower(project.name)].tags["agent-lz-managed"] == "additional-foundry-project", false)
+  ])
+  additional_foundry_owned = {
+    for key, project in local.additional_foundry_inventory_by_name : key => {
+      name        = project.name
+      displayName = try(project.properties.displayName, project.name)
+      description = try(project.properties.description, project.name)
+    } if key != lower(local.resource_names.aiFoundryProjectName) && try(project.tags["agent-lz-managed"] == "additional-foundry-project", false)
+  }
+  additional_foundry_requested = {
+    for project in var.additionalAiFoundryProjects : lower(project.name) => {
+      name        = try(local.additional_foundry_owned[lower(project.name)].name, project.name)
+      displayName = try(project.displayName, project.name)
+      description = try(project.description, project.name)
+    }
+  }
+  additional_foundry_effective = local.additional_foundry_ownership_valid ? merge(local.additional_foundry_owned, local.additional_foundry_requested) : {}
+}
+
+resource "terraform_data" "additional_foundry_inventory_contract" {
+  input = local.additional_foundry_ownership_valid
+  lifecycle {
+    precondition {
+      condition     = local.additional_foundry_ownership_valid
+      error_message = "Cannot verify the Foundry project inventory or an additional project name belongs to an unowned project. Check the account, Reader permissions and project ownership before retrying. Do not remove projects or their ownership tags."
+    }
+  }
+}
+
+resource "azapi_resource" "additional_foundry_projects" {
+  for_each  = local.additional_foundry_effective
+  type      = "Microsoft.CognitiveServices/accounts/projects@2025-07-01-preview"
+  parent_id = azapi_resource.foundry_account[0].id
+  locks     = local.foundry_account_locks
+  retry     = local.foundry_conflict_retry
+  name      = each.value.name
+  location  = local.effective_locations.main
+  tags      = merge(var.deploymentTags, { "agent-lz-managed" = "additional-foundry-project" })
+  identity {
+    type = "SystemAssigned"
+  }
+  body = {
+    properties = {
+      displayName = each.value.displayName
+      description = each.value.description
+    }
+  }
+  response_export_values = ["properties.internalId", "properties.endpoints"]
+  depends_on             = [terraform_data.additional_foundry_inventory_contract]
+  lifecycle {
+    # Omission and incomplete inventories must never implicitly retire projects.
+    prevent_destroy = true
+
+    postcondition {
+      condition     = !local.services_agent_service || can(regex("^[0-9a-fA-F]{32}$", self.output.properties.internalId))
+      error_message = "An additional Foundry project must return a 32-hex internalId before workspace-scoped authorization can be constructed."
+    }
+  }
+}
+
 resource "azapi_resource" "model_deployment" {
   for_each  = { for deployment in local.services_model_deployments : deployment.name => deployment if var.deployAiFoundry }
   type      = "Microsoft.CognitiveServices/accounts/deployments@2025-06-01"
@@ -464,6 +568,90 @@ resource "azapi_resource" "project_capability_host" {
       error_message = "aiFoundryProjectCapabilityHostName cannot rename an existing host or use unverified/in-progress inventory. Restore the last successful name and parent inputs. Do not delete the host."
     }
   }
+}
+
+resource "azapi_resource" "additional_project_cosmos_connection" {
+  for_each  = local.services_agent_service ? local.additional_foundry_effective : {}
+  type      = "Microsoft.CognitiveServices/accounts/projects/connections@2025-07-01-preview"
+  parent_id = azapi_resource.additional_foundry_projects[each.key].id
+  locks     = local.foundry_account_locks
+  retry     = local.foundry_conflict_retry
+  name      = local.services_connection_names.associated_cosmos
+  body = {
+    properties = {
+      category = "CosmosDB"
+      target   = local.services_foundry_cosmos_endpoint
+      authType = "AAD"
+      metadata = {
+        ApiType    = "Azure"
+        ResourceId = local.foundry_dependencies.cosmos_id
+        location   = var.aiFoundryCosmosDBAccountResourceId != "" ? data.azapi_resource.foundry_existing_dependency["cosmos"].location : local.effective_locations.main
+      }
+    }
+  }
+  depends_on = [azurerm_role_assignment.additional_foundry_control, terraform_data.foundry_private_connectivity]
+}
+
+resource "azapi_resource" "additional_project_storage_connection" {
+  for_each  = local.services_agent_service ? local.additional_foundry_effective : {}
+  type      = "Microsoft.CognitiveServices/accounts/projects/connections@2025-07-01-preview"
+  parent_id = azapi_resource.additional_foundry_projects[each.key].id
+  locks     = local.foundry_account_locks
+  retry     = local.foundry_conflict_retry
+  name      = local.services_connection_names.associated_storage
+  body = {
+    properties = {
+      category = "AzureStorageAccount"
+      target   = local.services_foundry_storage_endpoint
+      authType = "AAD"
+      metadata = {
+        ApiType    = "Azure"
+        ResourceId = local.foundry_dependencies.storage_id
+        location   = var.aiFoundryStorageAccountResourceId != "" ? data.azapi_resource.foundry_existing_dependency["storage"].location : local.effective_locations.main
+      }
+    }
+  }
+  depends_on = [azapi_resource.additional_project_cosmos_connection]
+}
+
+resource "azapi_resource" "additional_project_search_connection" {
+  for_each  = local.services_agent_service ? local.additional_foundry_effective : {}
+  type      = "Microsoft.CognitiveServices/accounts/projects/connections@2025-07-01-preview"
+  parent_id = azapi_resource.additional_foundry_projects[each.key].id
+  locks     = local.foundry_account_locks
+  retry     = local.foundry_conflict_retry
+  name      = local.services_connection_names.associated_search
+  body = {
+    properties = {
+      category = "CognitiveSearch"
+      target   = "https://${local.foundry_dependencies.search_name}.search.windows.net/"
+      authType = "AAD"
+      metadata = {
+        ApiType    = "Azure"
+        ResourceId = local.foundry_dependencies.search_id
+        location   = var.aiSearchResourceId != "" ? data.azapi_resource.foundry_existing_dependency["search"].location : local.effective_locations.search
+      }
+    }
+  }
+  depends_on = [azapi_resource.additional_project_storage_connection]
+}
+
+resource "azapi_resource" "additional_project_capability_host" {
+  for_each  = local.services_agent_service ? local.additional_foundry_effective : {}
+  type      = "Microsoft.CognitiveServices/accounts/projects/capabilityHosts@2025-07-01-preview"
+  parent_id = azapi_resource.additional_foundry_projects[each.key].id
+  locks     = local.foundry_account_locks
+  retry     = local.foundry_conflict_retry
+  name      = "chagent${replace(each.value.name, ".", "_")}"
+  body = {
+    properties = {
+      threadStorageConnections = [azapi_resource.additional_project_cosmos_connection[each.key].name]
+      storageConnections       = [azapi_resource.additional_project_storage_connection[each.key].name]
+      vectorStoreConnections   = [azapi_resource.additional_project_search_connection[each.key].name]
+    }
+  }
+  schema_validation_enabled = true
+  depends_on                = [azapi_resource.account_capability_host]
 }
 
 locals {

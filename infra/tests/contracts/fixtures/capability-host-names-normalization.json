@@ -753,7 +753,8 @@
           "vmImagePublisher",
           "vmImageOffer",
           "vmImageVersion",
-          "storageAccountContainersList"
+          "storageAccountContainersList",
+          "privateEndpointNames"
         ],
         "afterKeys": [
           "environmentName",
@@ -969,6 +970,7 @@
           "aiFoundryProjectName",
           "aiFoundryAccountCapabilityHostName",
           "aiFoundryProjectCapabilityHostName",
+          "privateEndpointNames",
           "aiFoundryProjectDisplayName",
           "aiFoundryProjectDescription",
           "aiFoundryStorageAccountName",
@@ -1068,6 +1070,10 @@
                       "resources": {
                         "kind": "array",
                         "count": 2,
+                        "symbolicNames": [
+                          "aiFoundryAvm",
+                          "getProjectPrincipalId"
+                        ],
                         "changes": {
                           "0": {
                             "kind": "object",

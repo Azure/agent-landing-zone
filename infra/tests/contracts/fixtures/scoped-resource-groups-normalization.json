@@ -272,11 +272,13 @@
           "vmImagePublisher",
           "vmImageOffer",
           "vmImageVersion",
-          "storageAccountContainersList"
+          "storageAccountContainersList",
+          "privateEndpointNames"
         ],
         "afterKeys": [
           "environmentName",
           "foundryResourceGroupName",
+          "privateEndpointNames",
           "networkResourceGroupName",
           "location",
           "cosmosLocation",
@@ -1218,6 +1220,7 @@
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                       "contentVersion": "1.0.0.0",
+                      "languageVersion": "2.0",
                       "metadata": {
                         "_generator": {
                           "name": "bicep",
@@ -1390,6 +1393,7 @@
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                       "contentVersion": "1.0.0.0",
+                      "languageVersion": "2.0",
                       "metadata": {
                         "_generator": {
                           "name": "bicep",
@@ -1430,6 +1434,12 @@
                         }
                       },
                       "resources": [
+                        {
+                          "existing": true,
+                          "type": "Microsoft.Network/virtualNetworks",
+                          "apiVersion": "2024-07-01",
+                          "name": "[parameters('vnetName')]"
+                        },
                         {
                           "type": "Microsoft.Network/virtualNetworks/virtualNetworkPeerings",
                           "apiVersion": "2024-07-01",
@@ -1608,6 +1618,7 @@
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                       "contentVersion": "1.0.0.0",
+                      "languageVersion": "2.0",
                       "metadata": {
                         "_generator": {
                           "name": "bicep",
@@ -1709,7 +1720,7 @@
                             ]
                           },
                           "dependsOn": [
-                            "[resourceId('Microsoft.Network/publicIPAddresses', parameters('publicIpName'))]"
+                            "publicIp"
                           ]
                         }
                       ]
@@ -1823,6 +1834,7 @@
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                       "contentVersion": "1.0.0.0",
+                      "languageVersion": "2.0",
                       "metadata": {
                         "_generator": {
                           "name": "bicep",
@@ -1845,6 +1857,12 @@
                         }
                       },
                       "resources": [
+                        {
+                          "existing": true,
+                          "type": "Microsoft.Network/routeTables",
+                          "apiVersion": "2024-07-01",
+                          "name": "[parameters('routeTableName')]"
+                        },
                         {
                           "type": "Microsoft.Network/routeTables/routes",
                           "apiVersion": "2024-07-01",
@@ -1980,7 +1998,7 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       }
                     }
                   }
@@ -2097,6 +2115,7 @@
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                       "contentVersion": "1.0.0.0",
+                      "languageVersion": "2.0",
                       "metadata": {
                         "_generator": {
                           "name": "bicep",
@@ -2166,7 +2185,7 @@
                             ]
                           },
                           "dependsOn": [
-                            "[resourceId('Microsoft.Network/publicIPAddresses', parameters('publicIpName'))]"
+                            "publicIp"
                           ]
                         }
                       ],
@@ -2313,6 +2332,7 @@
                     "after": {
                       "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
                       "contentVersion": "1.0.0.0",
+                      "languageVersion": "2.0",
                       "metadata": {
                         "_generator": {
                           "name": "bicep",
@@ -2501,7 +2521,7 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       }
                     }
                   }
@@ -2610,7 +2630,7 @@
                         "metadata": {
                           "description": "Principal ID of the identity."
                         },
-                        "value": "[reference(resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', parameters('name')), '2023-01-31').principalId]"
+                        "value": "[reference('identity').principalId]"
                       }
                     }
                   }
@@ -3726,6 +3746,16 @@
                                 "description": "Region for the private endpoint."
                               }
                             }
+                          },
+                          "privateEndpointName": {
+                            "kind": "added",
+                            "after": {
+                              "type": "string",
+                              "defaultValue": "",
+                              "metadata": {
+                                "description": "Optional initial-creation-only custom name for the blob private endpoint."
+                              }
+                            }
                           }
                         },
                         "beforeKeys": [
@@ -3749,6 +3779,7 @@
                           "privateEndpointSubnetResourceId",
                           "privateEndpointResourceGroupResourceId",
                           "privateEndpointLocation",
+                          "privateEndpointName",
                           "blobPrivateDnsZoneResourceId",
                           "enableTelemetry"
                         ]
@@ -3768,7 +3799,7 @@
                                       "privateEndpoints": {
                                         "kind": "changed",
                                         "before": "[if(not(empty(parameters('privateEndpointSubnetResourceId'))), createObject('value', createArray(union(createObject('name', format('pe-{0}-blob', parameters('name')), 'service', 'blob', 'subnetResourceId', parameters('privateEndpointSubnetResourceId')), if(not(empty(parameters('blobPrivateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('blobPrivateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]",
-                                        "after": "[if(not(empty(parameters('privateEndpointSubnetResourceId'))), createObject('value', createArray(union(createObject('name', format('pe-{0}-blob', parameters('name')), 'service', 'blob', 'subnetResourceId', parameters('privateEndpointSubnetResourceId'), 'resourceGroupResourceId', parameters('privateEndpointResourceGroupResourceId'), 'location', parameters('privateEndpointLocation')), if(not(empty(parameters('blobPrivateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('blobPrivateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]"
+                                        "after": "[if(not(empty(parameters('privateEndpointSubnetResourceId'))), createObject('value', createArray(union(createObject('name', if(empty(parameters('privateEndpointName')), format('pe-{0}-blob', parameters('name')), parameters('privateEndpointName')), 'service', 'blob', 'subnetResourceId', parameters('privateEndpointSubnetResourceId'), 'resourceGroupResourceId', parameters('privateEndpointResourceGroupResourceId'), 'location', parameters('privateEndpointLocation')), if(not(empty(parameters('blobPrivateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('blobPrivateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]"
                                       }
                                     }
                                   }
@@ -3921,6 +3952,16 @@
                                 "description": "Region for private endpoints; may differ from the service region."
                               }
                             }
+                          },
+                          "privateEndpointNames": {
+                            "kind": "added",
+                            "after": {
+                              "type": "object",
+                              "defaultValue": {},
+                              "metadata": {
+                                "description": "Optional private endpoint names keyed by the stable logical endpoint identifiers."
+                              }
+                            }
                           }
                         },
                         "beforeKeys": [
@@ -3946,6 +3987,7 @@
                           "privateEndpointSubnetResourceId",
                           "privateEndpointResourceGroupResourceId",
                           "privateEndpointLocation",
+                          "privateEndpointNames",
                           "aiFoundryConfiguration",
                           "aiModelDeployments",
                           "aiSearchConfiguration",
@@ -3958,6 +4000,10 @@
                       "resources": {
                         "kind": "array",
                         "count": 2,
+                        "symbolicNames": [
+                          "aiFoundryAvm",
+                          "getProjectPrincipalId"
+                        ],
                         "changes": {
                           "0": {
                             "kind": "object",
@@ -3985,6 +4031,12 @@
                                         "after": {
                                           "value": "[parameters('privateEndpointLocation')]"
                                         }
+                                      },
+                                      "privateEndpointNames": {
+                                        "kind": "added",
+                                        "after": {
+                                          "value": "[parameters('privateEndpointNames')]"
+                                        }
                                       }
                                     },
                                     "beforeKeys": [
@@ -4010,6 +4062,7 @@
                                       "privateEndpointSubnetResourceId",
                                       "privateEndpointResourceGroupResourceId",
                                       "privateEndpointLocation",
+                                      "privateEndpointNames",
                                       "aiFoundryConfiguration",
                                       "aiModelDeployments",
                                       "aiSearchConfiguration",
@@ -4059,6 +4112,16 @@
                                                 "description": "Region of the endpoint subnet."
                                               }
                                             }
+                                          },
+                                          "privateEndpointNames": {
+                                            "kind": "added",
+                                            "after": {
+                                              "type": "object",
+                                              "defaultValue": {},
+                                              "metadata": {
+                                                "description": "Optional private endpoint names keyed by the stable logical endpoint identifiers."
+                                              }
+                                            }
                                           }
                                         },
                                         "beforeKeys": [
@@ -4089,6 +4152,7 @@
                                           "privateEndpointSubnetResourceId",
                                           "privateEndpointResourceGroupResourceId",
                                           "privateEndpointLocation",
+                                          "privateEndpointNames",
                                           "aiFoundryConfiguration",
                                           "keyVaultConfiguration",
                                           "aiSearchConfiguration",
@@ -4181,6 +4245,12 @@
                                                         "after": {
                                                           "value": "[parameters('privateEndpointLocation')]"
                                                         }
+                                                      },
+                                                      "privateEndpointName": {
+                                                        "kind": "added",
+                                                        "after": {
+                                                          "value": "[string(coalesce(tryGet(parameters('privateEndpointNames'), 'foundryKeyVault'), ''))]"
+                                                        }
                                                       }
                                                     },
                                                     "beforeKeys": [
@@ -4202,6 +4272,7 @@
                                                       "privateEndpointSubnetResourceId",
                                                       "privateEndpointResourceGroupResourceId",
                                                       "privateEndpointLocation",
+                                                      "privateEndpointName",
                                                       "privateDnsZoneResourceId",
                                                       "roleAssignments"
                                                     ]
@@ -4246,6 +4317,16 @@
                                                                 "description": "Private endpoint region."
                                                               }
                                                             }
+                                                          },
+                                                          "privateEndpointName": {
+                                                            "kind": "added",
+                                                            "after": {
+                                                              "type": "string",
+                                                              "defaultValue": "",
+                                                              "metadata": {
+                                                                "description": "Optional initial-creation-only custom name for the Key Vault private endpoint."
+                                                              }
+                                                            }
                                                           }
                                                         },
                                                         "beforeKeys": [
@@ -4265,6 +4346,7 @@
                                                           "privateEndpointSubnetResourceId",
                                                           "privateEndpointResourceGroupResourceId",
                                                           "privateEndpointLocation",
+                                                          "privateEndpointName",
                                                           "privateDnsZoneResourceId",
                                                           "roleAssignments",
                                                           "enableTelemetry",
@@ -4286,7 +4368,7 @@
                                                                       "privateEndpoints": {
                                                                         "kind": "changed",
                                                                         "before": "[if(variables('privateNetworkingEnabled'), createObject('value', createArray(union(createObject('service', 'vault', 'subnetResourceId', parameters('privateEndpointSubnetResourceId')), if(not(empty(parameters('privateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('privateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]",
-                                                                        "after": "[if(variables('privateNetworkingEnabled'), createObject('value', createArray(union(createObject('service', 'vault', 'subnetResourceId', parameters('privateEndpointSubnetResourceId'), 'resourceGroupResourceId', parameters('privateEndpointResourceGroupResourceId'), 'location', parameters('privateEndpointLocation')), if(not(empty(parameters('privateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('privateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]"
+                                                                        "after": "[if(variables('privateNetworkingEnabled'), createObject('value', createArray(union(union(createObject('service', 'vault', 'subnetResourceId', parameters('privateEndpointSubnetResourceId'), 'resourceGroupResourceId', parameters('privateEndpointResourceGroupResourceId'), 'location', parameters('privateEndpointLocation')), if(not(empty(parameters('privateEndpointName'))), createObject('name', parameters('privateEndpointName')), createObject())), if(not(empty(parameters('privateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('privateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]"
                                                                       }
                                                                     }
                                                                   }
@@ -4625,6 +4707,12 @@
                                                         "after": {
                                                           "value": "[parameters('privateEndpointLocation')]"
                                                         }
+                                                      },
+                                                      "privateEndpointName": {
+                                                        "kind": "added",
+                                                        "after": {
+                                                          "value": "[string(coalesce(tryGet(parameters('privateEndpointNames'), 'foundryCosmos'), ''))]"
+                                                        }
                                                       }
                                                     },
                                                     "beforeKeys": [
@@ -4646,6 +4734,7 @@
                                                       "privateEndpointSubnetResourceId",
                                                       "privateEndpointResourceGroupResourceId",
                                                       "privateEndpointLocation",
+                                                      "privateEndpointName",
                                                       "privateDnsZoneResourceId",
                                                       "roleAssignments"
                                                     ]
@@ -4690,6 +4779,16 @@
                                                                 "description": "Private endpoint region."
                                                               }
                                                             }
+                                                          },
+                                                          "privateEndpointName": {
+                                                            "kind": "added",
+                                                            "after": {
+                                                              "type": "string",
+                                                              "defaultValue": "",
+                                                              "metadata": {
+                                                                "description": "Optional initial-creation-only custom name for the Cosmos DB private endpoint."
+                                                              }
+                                                            }
                                                           }
                                                         },
                                                         "beforeKeys": [
@@ -4709,6 +4808,7 @@
                                                           "privateEndpointSubnetResourceId",
                                                           "privateEndpointResourceGroupResourceId",
                                                           "privateEndpointLocation",
+                                                          "privateEndpointName",
                                                           "privateDnsZoneResourceId",
                                                           "roleAssignments",
                                                           "enableTelemetry",
@@ -4730,7 +4830,7 @@
                                                                       "privateEndpoints": {
                                                                         "kind": "changed",
                                                                         "before": "[if(variables('privateNetworkingEnabled'), createObject('value', createArray(union(createObject('service', 'Sql', 'subnetResourceId', parameters('privateEndpointSubnetResourceId')), if(not(empty(parameters('privateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('privateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]",
-                                                                        "after": "[if(variables('privateNetworkingEnabled'), createObject('value', createArray(union(createObject('service', 'Sql', 'subnetResourceId', parameters('privateEndpointSubnetResourceId'), 'resourceGroupResourceId', parameters('privateEndpointResourceGroupResourceId'), 'location', parameters('privateEndpointLocation')), if(not(empty(parameters('privateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('privateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]"
+                                                                        "after": "[if(variables('privateNetworkingEnabled'), createObject('value', createArray(union(union(createObject('service', 'Sql', 'subnetResourceId', parameters('privateEndpointSubnetResourceId'), 'resourceGroupResourceId', parameters('privateEndpointResourceGroupResourceId'), 'location', parameters('privateEndpointLocation')), if(not(empty(parameters('privateEndpointName'))), createObject('name', parameters('privateEndpointName')), createObject())), if(not(empty(parameters('privateDnsZoneResourceId'))), createObject('privateDnsZoneGroup', createObject('privateDnsZoneGroupConfigs', createArray(createObject('privateDnsZoneResourceId', parameters('privateDnsZoneResourceId'))))), createObject())))), createObject('value', createArray()))]"
                                                                       }
                                                                     }
                                                                   }
@@ -4934,7 +5034,7 @@
                               "metadata": {
                                 "description": "Actual ARM ID of the Foundry account."
                               },
-                              "value": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.accountResourceId.value]"
+                              "value": "[reference('aiFoundryAvm').outputs.accountResourceId.value]"
                             }
                           },
                           "projectResourceId": {
@@ -4944,7 +5044,7 @@
                               "metadata": {
                                 "description": "Actual ARM ID of the Foundry project."
                               },
-                              "value": "[reference(resourceId('Microsoft.Resources/deployments', format('aiFoundryAvm-{0}', parameters('baseName'))), '2025-04-01').outputs.projectResourceId.value]"
+                              "value": "[reference('aiFoundryAvm').outputs.projectResourceId.value]"
                             }
                           }
                         },

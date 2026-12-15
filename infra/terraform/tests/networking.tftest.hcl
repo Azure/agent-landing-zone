@@ -184,6 +184,199 @@ run "isolated_basic_has_required_subnets_and_dedicated_application_pe" {
   }
 }
 
+run "private_endpoint_names_omitted_keep_generated_names" {
+  command = plan
+  variables {
+    networkIsolation = true
+    deployCosmosDb   = true
+  }
+  assert {
+    condition = (
+      local.network_endpoint_specs.postgresql.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.postgreSqlServerName) &&
+      local.network_endpoint_specs.durableTask.name == "pe-dts-${local.resource_token}" &&
+      local.network_endpoint_specs.storage.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.storageAccountName) &&
+      local.network_endpoint_specs.cosmos.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.dbAccountName) &&
+      local.network_endpoint_specs.search.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.searchServiceName) &&
+      local.network_endpoint_specs.keyVault.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.keyVaultName) &&
+      local.network_endpoint_specs.appConfig.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.appConfigName) &&
+      local.network_endpoint_specs.containerApps.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.containerEnvName) &&
+      local.network_endpoint_specs.acr.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.containerRegistryName) &&
+      local.network_endpoint_specs.speech.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.speechServiceName) &&
+      local.network_endpoint_specs.ampls.name == format("%s%s%s", local.network_abbreviations.networking.privateEndpoint, local.network_abbreviations.networking.privateLinkScope, local.resource_token) &&
+      local.network_endpoint_specs.foundrySearch.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.aiFoundrySearchServiceName) &&
+      local.network_endpoint_specs.foundryStorage.name == format("%s%s-blob", local.network_abbreviations.networking.privateEndpoint, local.resource_names.aiFoundryStorageAccountName) &&
+      local.network_endpoint_specs.foundry.name == format("%s%s-account", local.network_abbreviations.networking.privateEndpoint, local.resource_names.aiFoundryAccountName) &&
+      local.network_endpoint_specs.foundryCosmos.name == format("%s%s-sql", local.network_abbreviations.networking.privateEndpoint, local.foundry_dependencies.cosmos_name) &&
+      local.network_endpoint_specs.foundryKeyVault.name == format("%s%s-vault", local.network_abbreviations.networking.privateEndpoint, local.foundry_dependencies.vault_name)
+    )
+    error_message = "Omitting privateEndpointNames must preserve all existing generated endpoint names."
+  }
+  assert {
+    condition = (
+      azapi_resource.network_private_endpoint["storage"].name == local.network_endpoint_specs.storage.name &&
+      azapi_resource.network_private_endpoint["storage"].body.properties.customNetworkInterfaceName == "nic-${local.network_endpoint_specs.storage.name}" &&
+      azapi_resource.network_foundry_private_endpoint["foundry"].name == local.network_endpoint_specs.foundry.name &&
+      azapi_resource.network_foundry_private_endpoint["foundry"].body.properties.customNetworkInterfaceName == "nic-${local.network_endpoint_specs.foundry.name}"
+    )
+    error_message = "Generated endpoint and derived NIC names must remain unchanged when no map is supplied."
+  }
+}
+
+run "empty_private_endpoint_names_keep_generated_names" {
+  command = plan
+  variables {
+    networkIsolation     = true
+    deployCosmosDb       = true
+    privateEndpointNames = {}
+  }
+  assert {
+    condition = (
+      local.network_endpoint_specs.storage.name == format("%s%s", local.network_abbreviations.networking.privateEndpoint, local.resource_names.storageAccountName) &&
+      local.network_endpoint_specs.foundry.name == format("%s%s-account", local.network_abbreviations.networking.privateEndpoint, local.resource_names.aiFoundryAccountName) &&
+      azapi_resource.network_private_endpoint["storage"].body.properties.customNetworkInterfaceName == "nic-${local.network_endpoint_specs.storage.name}" &&
+      azapi_resource.network_foundry_private_endpoint["foundry"].body.properties.customNetworkInterfaceName == "nic-${local.network_endpoint_specs.foundry.name}"
+    )
+    error_message = "An empty endpoint-name map must preserve generated endpoint and derived NIC names."
+  }
+}
+
+run "custom_private_endpoint_names_do_not_change_service_connectivity" {
+  command = plan
+  variables {
+    networkIsolation = true
+    deployCosmosDb   = true
+    privateEndpointNames = {
+      storage = "pe-storage-custom"
+      foundry = "pe-foundry-custom"
+    }
+  }
+  override_resource {
+    target          = azapi_resource.solution_storage[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.Storage/storageAccounts/storage-target"
+      output = {
+        properties = {
+          primaryEndpoints = {
+            blob = "https://storage-target.blob.core.windows.net/"
+          }
+        }
+      }
+    }
+  }
+  override_resource {
+    target          = terraform_data.network_foundry_ready[0]
+    override_during = plan
+    values = {
+      output = {
+        account_id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.CognitiveServices/accounts/foundry-target"
+        project_id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.CognitiveServices/accounts/foundry-target/projects/project"
+      }
+    }
+  }
+  assert {
+    condition = (
+      local.network_endpoint_specs.storage.name == "pe-storage-custom" &&
+      local.network_endpoint_specs.storage.target == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.Storage/storageAccounts/storage-target" &&
+      local.network_endpoint_specs.storage.connection == "blobConnection" &&
+      local.network_endpoint_specs.storage.subnet == "pe" &&
+      local.network_endpoint_specs.storage.groups == ["blob"] &&
+      local.network_endpoint_specs.storage.zones == ["Blob"] &&
+      local.network_endpoint_specs.storage.zone_group == "blobDnsZoneGroup"
+    )
+    error_message = "A custom storage endpoint name must not change its target, connection, subnet, group or DNS settings."
+  }
+  assert {
+    condition = (
+      local.network_endpoint_specs.foundry.name == "pe-foundry-custom" &&
+      local.network_endpoint_specs.foundry.target == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.CognitiveServices/accounts/foundry-target" &&
+      local.network_endpoint_specs.foundry.connection == format("%s%s-account", local.network_abbreviations.networking.privateEndpoint, local.resource_names.aiFoundryAccountName) &&
+      local.network_endpoint_specs.foundry.subnet == "pe" &&
+      local.network_endpoint_specs.foundry.groups == ["account"] &&
+      local.network_endpoint_specs.foundry.zones == ["CogSvcs", "OpenAi", "AiServices"] &&
+      local.network_endpoint_specs.foundry.zone_group == "default"
+    )
+    error_message = "A custom Foundry endpoint name must not change its account connection, subnet, group or DNS settings."
+  }
+  assert {
+    condition = (
+      azapi_resource.network_private_endpoint["storage"].name == "pe-storage-custom" &&
+      azapi_resource.network_private_endpoint["storage"].body.properties.customNetworkInterfaceName == "nic-pe-storage-custom" &&
+      azapi_resource.network_private_endpoint["storage"].body.properties.privateLinkServiceConnections[0].properties.privateLinkServiceId == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.Storage/storageAccounts/storage-target" &&
+      azapi_resource.network_foundry_private_endpoint["foundry"].name == "pe-foundry-custom" &&
+      azapi_resource.network_foundry_private_endpoint["foundry"].body.properties.customNetworkInterfaceName == "nic-pe-foundry-custom" &&
+      azapi_resource.network_foundry_private_endpoint["foundry"].body.properties.privateLinkServiceConnections[0].properties.privateLinkServiceId == "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-contract/providers/Microsoft.CognitiveServices/accounts/foundry-target"
+    )
+    error_message = "Custom endpoint names must drive the resource and derived NIC names."
+  }
+}
+
+run "reject_unknown_private_endpoint_name_key" {
+  command = plan
+  variables {
+    privateEndpointNames = { unknownEndpoint = "pe-unknown" }
+  }
+  expect_failures = [var.privateEndpointNames]
+}
+
+run "reject_invalid_private_endpoint_name" {
+  command = plan
+  variables {
+    privateEndpointNames = { storage = "pe/storage" }
+  }
+  expect_failures = [var.privateEndpointNames]
+}
+
+run "reject_duplicate_enabled_private_endpoint_names" {
+  command = plan
+  variables {
+    networkIsolation = true
+    deployCosmosDb   = true
+    privateEndpointNames = {
+      storage = "pe-duplicate"
+      cosmos  = "PE-DUPLICATE"
+    }
+  }
+  expect_failures = [terraform_data.network_endpoint_name_contract]
+}
+
+run "valid_disabled_endpoint_override_does_not_create_endpoint" {
+  command = plan
+  variables {
+    networkIsolation     = true
+    deployStorageAccount = false
+    privateEndpointNames = { storage = "pe-storage-disabled" }
+  }
+  assert {
+    condition = (
+      !local.network_endpoint_specs.storage.enabled &&
+      !contains(keys(local.network_application_private_endpoints), "storage")
+    )
+    error_message = "A valid override for a disabled endpoint must not enable or create it."
+  }
+}
+
+run "maximum_endpoint_name_produces_valid_derived_nic_name" {
+  command = plan
+  variables {
+    networkIsolation = true
+    privateEndpointNames = {
+      storage = format("%064d", 1)
+    }
+  }
+  assert {
+    condition = (
+      length(local.network_endpoint_specs.storage.name) == 64 &&
+      length(azapi_resource.network_private_endpoint["storage"].body.properties.customNetworkInterfaceName) == 68 &&
+      can(regex(
+        "^[A-Za-z0-9][A-Za-z0-9_.-]{0,78}[A-Za-z0-9_]$",
+        azapi_resource.network_private_endpoint["storage"].body.properties.customNetworkInterfaceName
+      ))
+    )
+    error_message = "A maximum-length private endpoint name must produce a valid 68-character custom NIC name."
+  }
+}
+
 run "creation_is_not_consumer_association" {
   command = plan
   variables {

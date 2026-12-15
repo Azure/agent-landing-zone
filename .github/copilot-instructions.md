@@ -24,6 +24,16 @@ All work must follow the branching, versioning, and changelog rules defined belo
   only in a comment, commit message or title does not replace the `Refs` line.
 - Use `Refs`, not automatic closing keywords such as `Fixes`, `Closes` or
   `Resolves`. Board sync handles completion after validated release delivery.
+- For release-bound work, confirm that the issue has a delivery comment linking
+  the release and implementation PRs. Board sync may add a missing receipt to an
+  already completed issue when it can prove delivery. It does not reopen the
+  issue or change its Status or Publication. Report missing, ambiguous or
+  conflicting evidence instead of guessing a release. Work without a release
+  may still be closed manually.
+- An implementation pull request to `develop` moves the issue to `In Review`
+  when opened, including as a draft. Keep it there after the PR merges or
+  closes, until the issue closes. Spec-only and ADR-only PRs keep the issue
+  in `In progress` unless an implementation PR has already been opened.
 - If no issue is associated with the work, do not invent one, require its
   creation or add an `Issue: none` declaration. Do not copy unrelated issue
   references from another pull request.
@@ -136,8 +146,11 @@ When preparing a release branch:
   for the tag. The release stays a pre-release until the workflow passes the
   standard scenario (`util/release-validation/scenario.env`) with both Bicep and
   Terraform. The workflow then attaches the evidence, adds one evidence line per
-  provider under `## Validation` and promotes the release to Latest. "Validated"
-  means the Latest GitHub release. If validation fails, fix on a feature branch
+  provider under `## Validation` and promotes the release to Latest. Board sync
+  recognizes qualifying recorded revalidation of Latest as well as promotion
+  evidence. Preserve the workflow's notes, run links and evidence assets when
+  editing releases, and investigate missing evidence rather than fabricating it.
+  If validation fails, fix on a feature branch
   and cut a new patch release the same way. Never promote a release by hand
   without passing evidence for both providers.
 - **MANDATORY for EVERY Agent Landing Zone umbrella release — no exceptions.** The

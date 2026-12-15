@@ -780,6 +780,45 @@ foreach ($case in @(
 Reset-Findings
 Test-Topology -P @{ networkIsolation = $true; azureFirewallSku = 'Standard'; enableFirewallDnsProxy = $true }
 Assert-True 'Explicit Standard permits DNS proxy without fallback' (@($script:Findings | Where-Object Severity -eq FAIL).Count -eq 0)
+
+$customerRouting = @{ networkIsolation = $true; useExistingVNet = $true; deploySubnets = $false; deployAzureFirewall = $false }
+foreach ($mode in 'standalone', 'ailz-integrated') {
+    Reset-Findings
+    Test-Topology -P ($customerRouting + @{ deploymentMode = $mode })
+    $finding = $script:Findings | Where-Object Code -eq 'CUSTOMER_MANAGED_ROUTING'
+    Assert-True "Customer-managed routing is informational in $mode" (
+        @($script:Findings | Where-Object Severity -in WARN, FAIL).Count -eq 0 -and
+        $finding.Severity -eq 'INFO' -and $finding.Message -match 'routing.*outbound connectivity.*DNS.*network security' -and
+        $finding.Message -match 'does not verify.*connectivity'
+    )
+}
+foreach ($flag in 'networkIsolation', 'useExistingVNet', 'deploySubnets', 'deployAzureFirewall', 'implicitSubnetDefault') {
+    $p = $customerRouting.Clone()
+    if ($flag -eq 'implicitSubnetDefault') { $p.Remove('deploySubnets') }
+    else { $p[$flag] = -not $p[$flag] }
+    Reset-Findings
+    Test-Topology -P $p
+    Assert-True "Changing $flag keeps the previous egress behavior" (
+        (Test-FindingAbsent 'CUSTOMER_MANAGED_ROUTING') -and
+        (Test-FindingPresent 'EXTERNAL_EGRESS_REQUIRED') -eq ($flag -in 'useExistingVNet', 'deploySubnets', 'implicitSubnetDefault')
+    )
+}
+Reset-Findings
+Test-Topology -P @{ networkIsolation = $true; deployAzureFirewall = $false; deploymentMode = 'ailz-integrated' }
+Assert-True 'Integrated managed networking still warns about missing hub parameters' (Test-FindingPresent 'AILZ_NO_HUB_PARAMS')
+foreach ($case in @(
+    @{ Ip = '10.0.0.4'; Table = ''; Error = '' },
+    @{ Ip = ''; Table = '/synthetic/routes'; Error = '' },
+    @{ Ip = '10.0.0.4'; Table = '/synthetic/routes'; Error = 'EGRESS_MUTEX' }
+)) {
+    Reset-Findings
+    Test-Topology -P ($customerRouting + @{ hubIntegrationEgressNextHopIp = $case.Ip; hubIntegrationExistingRouteTableResourceId = $case.Table })
+    Assert-True "Explicit egress ($($case.Ip), $($case.Table)) keeps existing validation" (
+        (Test-FindingAbsent 'CUSTOMER_MANAGED_ROUTING') -and
+        (Test-FindingAbsent 'EXTERNAL_EGRESS_REQUIRED') -and
+        (($script:Findings | Where-Object Severity -eq FAIL).Code -join ',') -eq $case.Error
+    )
+}
 foreach ($gateway in $false, $true) {
     foreach ($routing in 'hubIntegrationEgressNextHopIp', 'hubIntegrationExistingRouteTableResourceId') {
         $p = @{ networkIsolation = $true; deploymentMode = 'ailz-integrated'; deployAzureFirewall = $false; hubIntegrationPeeringUseRemoteGateways = $gateway }
@@ -1472,6 +1511,57 @@ finally {
     $SkipAzureLookups = $originalSkipAzureLookups
     ${function:Test-AzureContext} = $originalTestAzureContext
     ${function:Invoke-AzCli} = $originalInvokeAzCli
+}
+
+# --------------------------------------------------------------------------
+Write-Host 'Additional Foundry project validation' -ForegroundColor Cyan
+$additionalProjectCases = @(
+    @{
+        Name = 'Valid projects'
+        Projects = @(@{ name = 'sales-ops' }, @{ name = 'research' })
+        Inventory = @()
+        Error = ''
+    }
+    @{
+        Name = 'Invalid project name'
+        Projects = @(@{ name = '-invalid' })
+        Inventory = @()
+        Error = 'FOUNDRY_PROJECT_NAME_INVALID'
+    }
+    @{
+        Name = 'Case-insensitive duplicates'
+        Projects = @(@{ name = 'Sales' }, @{ name = 'sales' })
+        Inventory = @()
+        Error = 'FOUNDRY_PROJECT_NAME_DUPLICATE'
+    }
+    @{
+        Name = 'Primary project collision'
+        Projects = @(@{ name = 'PRIMARY' })
+        Inventory = @()
+        Error = 'FOUNDRY_PROJECT_NAME_DUPLICATE'
+    }
+    @{
+        Name = 'Unowned project collision'
+        Projects = @(@{ name = 'sales' })
+        Inventory = @(@{ name = 'Sales'; tags = @{} })
+        Error = 'FOUNDRY_PROJECT_UNOWNED'
+    }
+    @{
+        Name = 'Previously owned project'
+        Projects = @(@{ name = 'sales' })
+        Inventory = @(@{ name = 'Sales'; tags = @{ 'agent-lz-managed' = 'additional-foundry-project' } })
+        Error = ''
+    }
+)
+foreach ($case in $additionalProjectCases) {
+    Reset-Findings
+    Test-AdditionalFoundryProjectDefinitions -Projects $case.Projects -PrimaryProjectName 'primary' -Inventory $case.Inventory
+    if ($case.Error) {
+        Assert-True $case.Name (Test-FindingPresent $case.Error)
+    }
+    else {
+        Assert-True $case.Name (@($script:Findings | Where-Object Severity -eq 'FAIL').Count -eq 0)
+    }
 }
 
 # --------------------------------------------------------------------------

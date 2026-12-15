@@ -187,19 +187,37 @@ try {
     Assert-Equal 'assignProjectTraceEvaluationRoles gate' $rolesMod.condition "[and(and(and(and(parameters('grantProjectTraceEvaluationReader'), parameters('deployAiFoundry')), parameters('deployAfProject')), variables('_hasEffectiveAI')), variables('_hasEffectiveLaw'))]"
     Assert-Equal 'assignProjectTraceEvaluationRoles binds Foundry project managed identity' $rolesMod.properties.parameters.principalId.value "[reference('aiFoundry').outputs.aiProjectPrincipalId.value]"
     Assert-True 'assignProjectTraceEvaluationRoles waits on traceEvaluationValidation' ($rolesMod.dependsOn -contains 'traceEvaluationValidation')
+    $roleModules = $rolesMod.properties.template.resources
+    Assert-Equal 'Trace role module symbolic names remain exact' `
+        @($roleModules.Keys | Sort-Object -CaseSensitive) `
+        @('appInsightsTraceRoles', 'logAnalyticsTraceRoles')
+    $appiChild = $roleModules.appInsightsTraceRoles
+    $lawChild = $roleModules.logAnalyticsTraceRoles
+    $appiResources = $appiChild.properties.template.resources
+    $lawResources = $lawChild.properties.template.resources
+    Assert-Equal 'App Insights role symbolic names remain exact' `
+        @($appiResources.Keys | Sort-Object -CaseSensitive) `
+        @('appInsights', 'privilegedAssignment', 'readerAssignment')
+    Assert-Equal 'Log Analytics role symbolic names remain exact' `
+        @($lawResources.Keys | Sort-Object -CaseSensitive) `
+        @('dataReaderAssignment', 'privilegedAssignment', 'workspace')
+    Assert-Equal 'App Insights existing resource remains a reference' `
+        @($appiResources.appInsights.existing, $appiResources.appInsights.type, $appiResources.appInsights.name) `
+        @($true, 'Microsoft.Insights/components', "[parameters('appInsightsName')]")
+    Assert-Equal 'Log Analytics existing resource remains a reference' `
+        @($lawResources.workspace.existing, $lawResources.workspace.type, $lawResources.workspace.name) `
+        @($true, 'Microsoft.OperationalInsights/workspaces', "[parameters('workspaceName')]")
 
     $expectedAbac = "(`n  (`n    !(ActionMatches{'Microsoft.OperationalInsights/workspaces/tables/data/read'})`n  )`n  OR`n  (`n    @Resource[Microsoft.OperationalInsights/workspaces/tables:name] StringEquals 'AppGenAIContent'`n    AND`n    @Resource[Microsoft.OperationalInsights/workspaces/tables:protectionLevel] StringEquals 'Protected'`n  )`n)"
     $normalizedCompiledAbac = ([string]$rolesMod.properties.template.variables.protectedTraceCondition).Replace("`r`n", "`n")
     Assert-Equal 'Exact Protected AppGenAIContent ABAC v2.0 condition' $normalizedCompiledAbac $expectedAbac
 
-    $appiChild = $rolesMod.properties.template.resources[0]
-    $lawChild = $rolesMod.properties.template.resources[1]
     Assert-Equal 'App Insights child deployment targets parsed BYO/managed subscriptionId' $appiChild.subscriptionId "[variables('appInsightsSubscriptionId')]"
     Assert-Equal 'App Insights child deployment targets parsed BYO/managed resourceGroup' $appiChild.resourceGroup "[variables('appInsightsResourceGroupName')]"
     Assert-Equal 'Log Analytics child deployment targets parsed BYO/managed subscriptionId' $lawChild.subscriptionId "[variables('workspaceSubscriptionId')]"
     Assert-Equal 'Log Analytics child deployment targets parsed BYO/managed resourceGroup' $lawChild.resourceGroup "[variables('workspaceResourceGroupName')]"
-    Assert-Equal 'App Insights Privileged assignment uses conditionVersion 2.0' $appiChild.properties.template.resources[1].properties.conditionVersion '2.0'
-    Assert-Equal 'Log Analytics Privileged assignment uses conditionVersion 2.0' $lawChild.properties.template.resources[1].properties.conditionVersion '2.0'
+    Assert-Equal 'App Insights Privileged assignment uses conditionVersion 2.0' $appiResources.privilegedAssignment.properties.conditionVersion '2.0'
+    Assert-Equal 'Log Analytics Privileged assignment uses conditionVersion 2.0' $lawResources.privilegedAssignment.properties.conditionVersion '2.0'
 
     # 5. Bounded scenario verification across default, standard, protected, cross-sub BYO, and invalid combinations.
     $defaultOff = Resolve-TraceEvaluationContract

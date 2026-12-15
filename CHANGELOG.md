@@ -1,5 +1,40 @@
 # Changelog
 
+## [v7.6.0] - 2026-12-14
+
+### Added
+
+- Support additional AI Foundry projects that share the deployment's backing
+  resources while keeping the primary project as the application runtime
+  target.
+- Allow customer-managed private endpoint names through
+  `AZURE_PRIVATE_ENDPOINT_NAMES`, while preserving generated names when no
+  override is supplied.
+- Support customer-managed routing for isolated deployments, with routing,
+  outbound connectivity, DNS, and applicable network security owned by the
+  customer.
+
+### Changed
+
+- Regenerate the issue-triage workflow lock with the repository-pinned
+  `gh-aw` compiler.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- Additional project and customer-managed routing deployments require the
+  documented input and ownership constraints. Renaming an existing private
+  endpoint is unsupported because provider lifecycle behavior may replace or
+  leave the previous endpoint in place.
+
 ## [v7.5.32] - 2026-12-11
 
 ### Fixed

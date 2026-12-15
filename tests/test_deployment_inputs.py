@@ -69,6 +69,78 @@ def test_application_id_is_a_strict_string_input():
         compose_inputs({"applicationId": 123}, ENVIRONMENT)
 
 
+def test_additional_foundry_projects_survive_both_provider_input_adapters():
+    projects = [
+        {"name": "sales-ops", "displayName": "Sales Operations"},
+        {"name": "research", "description": "Research project"},
+    ]
+    document = source()
+    document["parameters"]["additionalAiFoundryProjects"] = {"value": projects}
+    native_values = {key: entry["value"] for key, entry in document["parameters"].items()}
+
+    assert compose_inputs(native_values, ENVIRONMENT)["additionalAiFoundryProjects"] == projects
+    assert compose_parameters(document, ENVIRONMENT)["parameters"]["additionalAiFoundryProjects"]["value"] == projects
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (None, {}),
+        ("", {}),
+        ("  ", {}),
+        ("{}", {}),
+        ('{"storage":"pe-storage-custom","foundry":"pe-foundry-custom"}',
+         {"storage": "pe-storage-custom", "foundry": "pe-foundry-custom"}),
+    ],
+)
+def test_private_endpoint_names_survive_both_provider_input_adapters(raw, expected):
+    environment = {**ENVIRONMENT}
+    if raw is not None:
+        environment["AZURE_PRIVATE_ENDPOINT_NAMES"] = raw
+
+    terraform = compose_inputs(values(), environment)
+    bicep = compose_parameters(source(), environment)["parameters"]
+
+    assert terraform["privateEndpointNames"] == expected
+    assert bicep["privateEndpointNames"]["value"] == expected
+    for seed_path in (ROOT / "main.parameters.json", ROOT / "infra/bicep/main.parameters.json"):
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        assert seed["parameters"]["privateEndpointNames"]["value"] == {}
+
+
+@pytest.mark.parametrize(
+    "raw,reason",
+    [
+        ("{", "valid JSON"),
+        ("[]", "object"),
+        ('{"unknown":"pe-custom"}', "unsupported endpoint key"),
+        ('{"storage":1}', "string names"),
+        ('{"storage":"x"}', "2-64 character"),
+        ('{"storage":" pe-storage"}', "2-64 character"),
+        ('{"storage":"pe/storage"}', "2-64 character"),
+        ('{"storage":"pe-storage","foundry":"PE-STORAGE"}', "duplicates"),
+        (json.dumps({"storage": "p" * 65}), "2-64 character"),
+    ],
+)
+def test_private_endpoint_name_map_rejects_invalid_values_for_both_providers(raw, reason):
+    environment = {**ENVIRONMENT, "AZURE_PRIVATE_ENDPOINT_NAMES": raw}
+
+    with pytest.raises(ValueError, match=reason):
+        compose_inputs(values(), environment)
+    with pytest.raises(ValueError, match=reason):
+        compose_parameters(source(), environment)
+
+
+@pytest.mark.parametrize("name", ["ab", "p" * 64])
+def test_private_endpoint_name_map_accepts_azure_name_length_boundaries(name):
+    environment = {**ENVIRONMENT, "AZURE_PRIVATE_ENDPOINT_NAMES": json.dumps({"storage": name})}
+
+    assert compose_inputs(values(), environment)["privateEndpointNames"] == {"storage": name}
+    assert compose_parameters(source(), environment)["parameters"]["privateEndpointNames"]["value"] == {
+        "storage": name,
+    }
+
+
 UNSET_WITHOUT_DEFAULT = {
     "useUAI": "USE_UAI",
     "enableAgenticRetrieval": "ENABLE_AGENTIC_RETRIEVAL",
@@ -344,7 +416,7 @@ def test_native_types_context_collections_and_no_arm_envelope():
 def test_all_declared_inputs_are_accepted_with_native_types():
     # Test the current executable interface, not a copied baseline inventory.
     declarations = re.findall(r"^param (\w+) ([\w.\[\]?]+)", (ROOT / "infra/bicep/main.bicep").read_text(), re.M)
-    assert len(declarations) == 247
+    assert len(declarations) == 249
     original = values()
     for name, kind in declarations:
         if name in original:
@@ -353,6 +425,8 @@ def test_all_declared_inputs_are_accepted_with_native_types():
             original[name] = None if kind.endswith("?") else True
         elif kind.startswith("int"):
             original[name] = 2
+        elif kind == "object":
+            original[name] = {}
         elif kind.endswith("[]") or kind == "array":
             original[name] = []
         else:

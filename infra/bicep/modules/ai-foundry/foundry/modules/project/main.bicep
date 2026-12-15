@@ -12,6 +12,9 @@ param displayName string?
 @description('Optional. The description of the AI Foundry project.')
 param desc string?
 
+@description('Whether this project is an additional accelerator-managed project.')
+param isAdditionalProject bool = false
+
 @description('Optional. Specifies the location for all the Azure resources.')
 param location string = resourceGroup().location
 
@@ -77,8 +80,8 @@ resource project 'Microsoft.CognitiveServices/accounts/projects@2025-07-01-previ
     type: 'SystemAssigned'
   }
   properties: {
-    displayName: !empty(displayName) ? displayName : name
-    description: !empty(desc) ? desc : name
+    displayName: isAdditionalProject ? (displayName ?? name) : (!empty(displayName) ? displayName : name)
+    description: isAdditionalProject ? (desc ?? name) : (!empty(desc) ? desc : name)
   }
   tags: tags
 }
@@ -192,13 +195,14 @@ resource capabilityHost 'Microsoft.CognitiveServices/accounts/projects/capabilit
     #disable-next-line no-unnecessary-dependson
     aiSearchConnectionResource
   ]
-  properties: {
-    capabilityHostKind: 'Agents'
+  properties: union({
     threadStorageConnections: ['${cosmosDbConnectionResource.name}']
     vectorStoreConnections: ['${aiSearchConnectionResource.name}']
     storageConnections: ['${storageAccountConnectionResource.name}']
+  }, isAdditionalProject ? {} : {
+    capabilityHostKind: 'Agents'
     tags: tags
-  }
+  })
 }
 
 resource projectLock 'Microsoft.Authorization/locks@2020-05-01' = if (!empty(lock ?? {}) && lock.?kind != 'None') {
@@ -253,6 +257,9 @@ output resourceGroupName string = resourceGroup().name
 
 @description('Resource ID of the Project.')
 output resourceId string = project.id
+
+@description('Principal ID of the project system-assigned identity.')
+output principalId string = project.identity.principalId
 
 @description('Name of the Project.')
 output name string = project.name

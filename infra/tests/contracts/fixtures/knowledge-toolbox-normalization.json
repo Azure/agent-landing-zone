@@ -272,6 +272,11 @@
                       "resources": {
                         "kind": "array",
                         "count": 1,
+                        "symbolicNames": [
+                          "account",
+                          "connection",
+                          "project"
+                        ],
                         "changes": {
                           "0": {
                             "kind": "object",

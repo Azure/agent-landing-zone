@@ -16,6 +16,9 @@ param privateEndpointResourceGroupResourceId string = resourceGroup().id
 @description('Private endpoint region.')
 param privateEndpointLocation string = location
 
+@description('Optional initial-creation-only custom name for the Key Vault private endpoint.')
+param privateEndpointName string = ''
+
 @description('Optional. The resource ID of the private DNS zone for the Key Vault to establish private endpoints.')
 param privateDnsZoneResourceId string?
 
@@ -63,12 +66,14 @@ module keyVault 'br/public:avm/res/key-vault/vault:0.13.3' = if (empty(existingR
     softDeleteRetentionInDays: 7
     privateEndpoints: privateNetworkingEnabled
       ? [
-          union({
+          union(union({
             service: 'vault'
             subnetResourceId: privateEndpointSubnetResourceId!
             resourceGroupResourceId: privateEndpointResourceGroupResourceId
             location: privateEndpointLocation
-          }, !empty(privateDnsZoneResourceId) ? {
+          }, !empty(privateEndpointName) ? {
+            name: privateEndpointName
+          } : {}), !empty(privateDnsZoneResourceId) ? {
             privateDnsZoneGroup: {
               privateDnsZoneGroupConfigs: [
                 {
