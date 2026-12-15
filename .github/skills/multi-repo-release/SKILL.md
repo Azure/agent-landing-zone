@@ -38,9 +38,12 @@ are authoritative.
 9. Target the release pull request to `main`.
 10. Re-fetch published release notes and verify headings, lists, tables, and the
     absence of private `gptrag-*` and `rg-gptrag-*` validation names.
-11. Publish the GitHub Release as a pre-release
-    (`gh release create vX.Y.Z --prerelease --title vX.Y.Z --notes-file ...`),
-    never directly as Latest.
+11. A maintainer's merge of a qualified `release/X.Y.Z` PR authorizes
+    `.github/workflows/publish-release.yml` to create the tag and pre-release
+    after the merged commit's Quality gate succeeds. Check that the release
+    notes identify the verified included PRs and issues. If the workflow fails,
+    inspect the run and existing tag and release before any explicitly
+    approved manual recovery. Never publish directly as Latest.
 12. Dispatch `.github/workflows/release-validation.yml` with `release_tag=vX.Y.Z`
     (`providers=both`, `promote=true`) and follow it. It validates the standard
     scenario in `util/release-validation/scenario.env` with Bicep and Terraform,
@@ -67,5 +70,6 @@ are authoritative.
     a version or claim the standard validation covered feature-specific tests.
 
 Do not publish a tag, release, package, image, or production deployment without
-explicit human approval. Report incompatible pins, missing validation, or
+explicit human approval. Merging the qualified release PR is approval only for
+its automatic pre-release. Report incompatible pins, missing validation, or
 documentation drift as blockers rather than filling gaps by assumption.

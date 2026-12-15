@@ -124,13 +124,13 @@ listed in the issue templates.
 infra/**
 ```
 
-### Exact-line inherited package compatibility
+### Exact-line compatibility and redaction
 
 The native source gate, customer adapter and cross-component tests must address
 the UI's actual inherited Python package, including its packaged schema assets.
 This is not a new product identifier or permission to introduce legacy names
-elsewhere. The release validation redaction patterns must match legacy private
-environment names so they never reach published evidence. The scanner accepts only the complete source lines below in their
+elsewhere. Release publication and validation must detect legacy private
+environment names so they never reach published notes or evidence. The scanner accepts only the complete source lines below in their
 exact repository-relative files (ignoring indentation); adding
 another token or moving the line to another file still fails.
 
@@ -142,5 +142,7 @@ tests/test_presentation_packaging.py | for variable, package in (("INLINE_ORCH_W
 tests/test_presentation_packaging.py | import gpt_rag_ui.services.native_presentation as implementation
 tests/test_presentation_packaging.py | assert pathlib.Path(implementation.SCHEMA) == package_root / 'gpt_rag_ui/contracts/turn-presentation-v1.schema.json'
 util/release-validation/evidence.py | PRIVATE_ENV = re.compile(r"(rg-)?gptrag-\d{10}")
+.github/scripts/publish_release.py | PRIVATE_NAME = re.compile(r"(?:rg-)?gptrag-\d{10}", re.IGNORECASE)
+tests/test_release_automation.py | self.changelog.replace("New functionality.", "gptrag-1234567890"), {}, set())
 util/release-validation/run-validation.sh | -e 's/gptrag-[0-9]{10}/<environment>/g'
 ```

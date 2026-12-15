@@ -140,9 +140,13 @@ When preparing a release branch:
   `v2.8.0`). Never prefix release titles with the product or service name (for
   example, do not use `Agent Landing Zone v2.8.0`, `Agent Landing Zone Orchestrator v2.8.0`, or
   `agent-app-ui v2.8.0`).
-- **Publish every umbrella release as a pre-release** with
-  `gh release create vX.Y.Z --prerelease --title vX.Y.Z`. Never publish it as
-  Latest directly. Then dispatch `.github/workflows/release-validation.yml`
+- Merging a qualified `release/X.Y.Z` PR into `main` authorizes
+  `.github/workflows/publish-release.yml` to create the `vX.Y.Z` tag and
+  pre-release after the merged commit's Quality gate succeeds. It verifies
+  branch, release metadata, component pins, required checks and traceable PR
+  and issue references. Never publish directly as Latest or overwrite a tag.
+  If publication fails, investigate its workflow and existing tag and release
+  before using an explicitly approved manual recovery. Then dispatch `.github/workflows/release-validation.yml`
   for the tag. The release stays a pre-release until the workflow passes the
   standard scenario (`util/release-validation/scenario.env`) with both Bicep and
   Terraform. The workflow then attaches the evidence, adds one evidence line per
@@ -190,6 +194,9 @@ Required GitHub Release notes skeleton:
 
 ## Validation
 - <commands / Azure env used to validate>
+
+## Included pull requests and issues
+- <verified pull requests and associated issues>
 ```
 
 - **MANDATORY — never leak personal Azure environment or resource group names
