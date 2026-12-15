@@ -138,9 +138,12 @@ VI of the [constitution](.specify/memory/constitution.md) is authoritative.
   PRs changing only Markdown under `specs/` or `docs/`, or root `README.md`,
   `CHANGELOG.md` and `CONTRIBUTING.md`, skip infrastructure jobs after a
   complete diff classification. Routing tests and agentic asset validation
-  still run. Mixed or unknown paths, pushes, merge groups and manual runs
-  retain the full checks for both providers. Do not add workflow-level path
-  filters that could leave the required status pending.
+  still run. A push to `main` from a merged release PR may reuse its successful
+  PR checks only when run-bound provenance proves the tested tree matches the
+  merged tree and the gate implementation is unchanged. Other pushes, mixed
+  or unknown paths, merge groups and manual runs retain the full checks for
+  both providers. Do not add workflow-level path filters that could leave the
+  required status pending.
 - Discover the real validation commands in the affected area; do not invent
   commands.
 - Run the narrowest existing tests first and broaden according to risk.
@@ -231,5 +234,7 @@ deployment, operation, or user experience changes.
   functions, migration constraints, and open questions.
 - Implementation hands review the changed behavior, files, commands, results,
   compatibility impact, and residual risks.
-- Release work requires explicit human approval before publishing a tag,
-  release, package, image, or production deployment.
+- Release work requires explicit human approval before publication. A
+  maintainer's merge of a qualified release PR authorizes its automatic
+  pre-release tag and GitHub Release. It does not authorize an additional
+  package, image or production deployment.

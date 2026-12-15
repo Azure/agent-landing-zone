@@ -10,6 +10,9 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import zipfile
+
+from release_evidence import reusable
 
 
 INFRASTRUCTURE_JOBS = {
@@ -47,12 +50,19 @@ def infrastructure_required(event: str, base: str, head: str) -> bool:
 def verify(needs: dict) -> None:
     if set(needs) != EXPECTED_JOBS:
         raise ValueError(f"Unexpected prerequisite jobs: {sorted(needs)}")
-    for name in ("changes", "agentic-assets"):
-        if needs[name].get("result") != "success":
-            raise ValueError(f"{name} must succeed")
+    if needs["changes"].get("result") != "success":
+        raise ValueError("changes must succeed")
+    reused = needs["changes"].get("outputs", {}).get("reused")
+    if reused not in {"true", "false"}:
+        raise ValueError("Missing or invalid release evidence classification")
+    expected_assets = "skipped" if reused == "true" else "success"
+    if needs["agentic-assets"].get("result") != expected_assets:
+        raise ValueError(f"agentic-assets must be {expected_assets}")
     required = needs["changes"].get("outputs", {}).get("infrastructure")
     if required not in {"true", "false"}:
         raise ValueError("Missing or invalid infrastructure classification")
+    if reused == "true" and required != "false":
+        raise ValueError("Reused release evidence must skip infrastructure jobs")
     expected = "success" if required == "true" else "skipped"
     failed = sorted(
         name for name in INFRASTRUCTURE_JOBS if needs[name].get("result") != expected
@@ -66,14 +76,25 @@ def main() -> None:
     parser.add_argument("command", choices=("classify", "verify"))
     args = parser.parse_args()
     if args.command == "classify":
-        required = infrastructure_required(
-            os.environ["EVENT_NAME"],
-            os.environ.get("BASE_SHA", ""),
-            os.environ.get("HEAD_SHA", ""),
+        event = os.environ["EVENT_NAME"]
+        reused = False
+        if event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/main":
+            try:
+                reused = reusable(
+                    os.environ.get("GITHUB_REPOSITORY", ""),
+                    os.environ.get("GITHUB_SHA", ""),
+                )
+            except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError,
+                    zipfile.BadZipFile) as exc:
+                logging.warning("Release evidence unavailable, running full checks: %s", exc)
+        required = not reused and infrastructure_required(
+            event, os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""),
         )
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
             output.write(f"infrastructure={str(required).lower()}\n")
+            output.write(f"reused={str(reused).lower()}\n")
         logging.info("Infrastructure checks required: %s", required)
+        logging.info("Release PR evidence reused: %s", reused)
     else:
         verify(json.loads(os.environ["NEEDS_JSON"]))
         logging.info("All required checks passed")

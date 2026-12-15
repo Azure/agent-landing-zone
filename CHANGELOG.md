@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Automatic pre-releases.** Publish qualified release PR merges as
+  pre-releases with verified PR and issue references. Reuse PR quality
+  evidence only when its recorded tested tree matches the merged tree.
 - **Copilot issue references.** Include verified issue references in agent-created
   pull request descriptions when issues are associated with the work, without
   requiring issues or adding blocking checks for contributors.
