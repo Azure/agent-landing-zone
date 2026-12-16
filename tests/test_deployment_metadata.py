@@ -32,6 +32,62 @@ def test_closed_shape_accepts_disabled_slots_and_system_identity(candidate):
         metadata.validate_shape(candidate)
 
 
+@pytest.mark.parametrize("provider", ["bicep", "terraform"])
+@pytest.mark.parametrize("include_project", [False, True])
+def test_additional_foundry_project_metadata_matches_provider_output(candidate, provider, include_project):
+    candidate["context"]["provider"] = provider
+    project = candidate["resources"]["foundryProject"]["resource"]
+    candidate["resources"]["foundryProject"]["additionalProjects"] = ([{
+        "name": "sales",
+        "resourceId": project["resourceId"].rsplit("/", 1)[0] + "/sales",
+        "endpoint": project["endpoint"].rsplit("/", 1)[0] + "/sales",
+        "principalId": "33333333-3333-3333-3333-333333333333",
+    }] if include_project else [])
+    metadata.validate_shape(candidate)
+
+
+@pytest.mark.parametrize("change", [
+    lambda p: p.update(principalId="not-a-uuid"),
+    lambda p: p.update(endpoint="https://example.com/?token=canary-secret"),
+    lambda p: p.update(secret="canary-secret"),
+    lambda p: p.pop("resourceId"),
+])
+def test_invalid_additional_project_metadata_is_rejected_without_leaking_values(candidate, change):
+    project = {
+        "name": "sales",
+        "resourceId": candidate["resources"]["foundryProject"]["resource"]["resourceId"],
+        "endpoint": "https://example.services.ai.azure.com/api/projects/sales",
+        "principalId": "33333333-3333-3333-3333-333333333333",
+    }
+    change(project)
+    candidate["resources"]["foundryProject"]["additionalProjects"] = [project]
+    with pytest.raises(metadata.MetadataError) as error:
+        metadata.validate_shape(candidate)
+    assert "resources.foundryProject.additionalProjects" in str(error.value)
+    assert "canary-secret" not in str(error.value)
+
+
+def test_disabled_foundry_project_cannot_publish_additional_projects(candidate):
+    candidate["resources"]["foundryProject"] = {
+        "status": "disabled", "resource": None, "additionalProjects": [{
+            "name": "sales",
+            "resourceId": candidate["resources"]["foundryProject"]["resource"]["resourceId"],
+            "endpoint": "https://example.services.ai.azure.com/api/projects/sales",
+            "principalId": "33333333-3333-3333-3333-333333333333",
+        }],
+    }
+    with pytest.raises(metadata.MetadataError, match="resources.foundryProject.additionalProjects"):
+        metadata.validate_shape(candidate)
+
+
+def test_schema_diagnostics_do_not_reveal_unknown_property_names(candidate):
+    candidate["resources"]["foundryProject"]["canary-secret"] = "value"
+    with pytest.raises(metadata.MetadataError) as error:
+        metadata.validate_shape(candidate)
+    assert "resources.foundryProject" in str(error.value)
+    assert "canary-secret" not in str(error.value)
+
+
 @pytest.mark.parametrize("change", [
     lambda d: d.update(schemaVersion=2),
     lambda d: d.update(secret="canary-secret"),

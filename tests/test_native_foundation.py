@@ -60,6 +60,8 @@ def test_dedicated_metadata_closed_sections_and_output_budget(compiled):
     assert metadata["value"]["context"]["provider"] == "bicep"
     schema = json.loads((ROOT / "contracts/deployment-metadata-v1.schema.json").read_text())
     assert set(metadata["value"]["resources"]) == set(schema["properties"]["resources"]["required"])
+    assert "additionalProjects" in metadata["value"]["resources"]["foundryProject"]
+    assert "additionalProjects" in schema["$defs"]["foundryProjectSlot"]["properties"]
     assert "DEPLOYMENT_METADATA" not in outputs["HOSTED_AGENT_DEPLOYMENT"]["value"]
 
 
