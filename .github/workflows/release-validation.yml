@@ -283,9 +283,22 @@ jobs:
           if [ "$job" != success ] || [ -z "$result" ]; then result=failed; fi
           echo "region=$region" >> "$GITHUB_OUTPUT"
           echo "result=$result" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Regional attempts"
+            echo "| Region | Result |"
+            echo "| --- | --- |"
+            echo "| $REGION_1 | ${INITIAL_RESULT:-$INITIAL_JOB} |"
+            if [ "$REGION_2_JOB" != skipped ]; then
+              echo "| $REGION_2 | ${REGION_2_RESULT:-$REGION_2_JOB} |"
+            fi
+            if [ "$REGION_3_JOB" != skipped ]; then
+              echo "| $REGION_3 | ${REGION_3_RESULT:-$REGION_3_JOB} |"
+            fi
+            echo "Each provider's job summary and artifact retain its failure details."
+          } >> "$GITHUB_STEP_SUMMARY"
           echo "Final region: $region, result: $result" >> "$GITHUB_STEP_SUMMARY"
           if [ "$result" = capacity ]; then
-            echo "::error::Regional capacity exhausted: $REGION_ORDER reported ManagedEnvironmentCapacityHeavyUsageError."
+            echo "::error::Regional capacity exhausted in the configured order: $REGION_ORDER."
           fi
           [ "$result" = passed ] || exit 1
 

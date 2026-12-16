@@ -41,10 +41,12 @@ change the file only through a reviewed pull request.
    (`max-parallel: 1`). Two spokes would create the same privatelink DNS zone
    names in the hub, and Terraform runs with `-lock=false` under `azd`.
    With both providers, it retries in the configured order only when the failed
-   evidence proves `ManagedEnvironmentCapacityHeavyUsageError`. This includes
-   the known Foundry capability-host wrapper only when its nested error contains
-   the exact Container Apps high-demand message. Other Azure wrapper codes and
-   unrelated `BadRequest` errors do not enable fallback. It stops at the first
+   evidence proves `ManagedEnvironmentCapacityHeavyUsageError` or
+   `ResourcesForSkuUnavailable` for at least one provider, even if the other
+   provider has a different failure. The known Foundry capability-host wrapper
+   counts only when its nested error contains the exact Container Apps
+   high-demand message. Other Azure wrapper codes and unrelated `BadRequest`
+   errors do not enable fallback. It stops at the first
    region where both providers pass, or reports exhausted regional capacity.
    Single-provider runs, baseline comparisons and a manual `location` override
    do not use regional fallback.
@@ -66,8 +68,9 @@ change the file only through a reviewed pull request.
    artifact. The report is uploaded as the
    `release-validation-<tag>-<provider>-<run id>-<region>` artifact. The job
    deallocates the VM and waits, so the next provider can start it. Evidence
-   from every attempted region remains available, but promotion and reporting
-   use only the final region.
+   from every attempted region remains available in its provider job summary
+   and artifact. The paired gate summarizes each attempted region. Promotion
+   and automatic issue reporting use only the final region.
 7. The `promote` job runs only when `promote` is set, both providers were
    requested and both passed in the same region. It uploads `validation-<tag>-<provider>-<run id>.md`
    as release assets, adds one marked evidence line per provider under

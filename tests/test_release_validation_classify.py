@@ -49,6 +49,22 @@ class ClassifyProviderTests(unittest.TestCase):
         self.assertEqual(result["category"], "environment")
         self.assertEqual(result["azure_codes"], ["SkuNotAvailable"])
 
+    def test_search_capacity_details_are_in_classification_and_summary(self):
+        output = ("ERROR: A resource with this name already exists or is in a conflicting state.\n"
+                  "Deployment Error Details:\n"
+                  "ResourcesForSkuUnavailable: The region does not have enough resources for the standard SKU.")
+        result = self.classify(PROVISION, provision_log(output))
+        self.assertEqual(result["category"], "environment")
+        self.assertEqual(result["azure_codes"], ["ResourcesForSkuUnavailable"])
+        self.assertIn("ResourcesForSkuUnavailable: The region", result["error_excerpt"])
+        self.assertIn("ResourcesForSkuUnavailable: The region", "\n".join(classify.summary_lines([result], "")))
+
+    def test_summary_redacts_failed_step_excerpt(self):
+        result = self.classify(PROVISION, provision_log("ERROR: request failed token=canary-secret"))
+        summary = "\n".join(classify.summary_lines([result], ""))
+        self.assertIn("request failed", summary)
+        self.assertNotIn("canary-secret", summary)
+
     def test_template_error_is_regression(self):
         result = self.classify(PROVISION, provision_log("main.bicep(12,3) : Error BCP035: missing property"))
         self.assertEqual(result["category"], "regression")

@@ -72,6 +72,7 @@ def test_foundry_wrapped_capacity_from_release_run_triggers_fallback(tmp_path):
     "ERROR: QuotaExceeded",
     "Error BCP035: missing property",
     f'{{"code": "{CAPACITY}Extra"}}',
+    '{"code": "ResourcesForSkuUnavailableExtra"}',
     f'  + "{CAPACITY}",',
     f'{{"code": "{CAPACITY}"}}\nError BCP035: missing property',
     f'{{"code": "{CAPACITY}"}}\nERROR: SkuNotAvailable',
@@ -91,10 +92,45 @@ def test_other_failures_and_non_code_mentions_do_not_trigger_fallback(tmp_path, 
     assert result(tmp_path) == "failed"
 
 
-def test_product_failure_in_other_provider_blocks_fallback(tmp_path):
-    write_evidence(tmp_path, "bicep", output=f'{{"code": "{CAPACITY}"}}')
-    write_evidence(tmp_path, "terraform", output="Error BCP035: invalid template")
+@pytest.mark.parametrize("capacity", [CAPACITY, "ResourcesForSkuUnavailable"])
+@pytest.mark.parametrize("capacity_provider", ["bicep", "terraform"])
+def test_capacity_retries_even_when_other_provider_has_product_failure(tmp_path, capacity, capacity_provider):
+    other_provider = "terraform" if capacity_provider == "bicep" else "bicep"
+    write_evidence(tmp_path, capacity_provider, output=f'{{"code": "{capacity}"}}')
+    write_evidence(tmp_path, other_provider, output="Error BCP035: invalid template")
+    assert result(tmp_path) == "capacity"
+
+
+@pytest.mark.parametrize("output", [
+    "ResourcesForSkuUnavailable: The region currently does not have enough resources available",
+    "ERROR CODE: ResourcesForSkuUnavailable",
+    '{"code": "ResourcesForSkuUnavailable"}',
+])
+def test_search_capacity_error_triggers_fallback(tmp_path, output):
+    write_evidence(tmp_path, "bicep", output=output)
+    write_evidence(tmp_path, "terraform")
+    assert result(tmp_path) == "capacity"
+
+
+def test_product_failure_in_same_provider_does_not_count_as_capacity_only(tmp_path):
+    write_evidence(tmp_path, "bicep", output=f'{{"code": "{CAPACITY}"}}\nError BCP035: invalid template')
+    write_evidence(tmp_path, "terraform")
     assert result(tmp_path) == "failed"
+
+
+def test_capacity_with_missing_other_provider_transcript_does_not_trigger_fallback(tmp_path):
+    write_evidence(tmp_path, "bicep", output=f'{{"code": "{CAPACITY}"}}')
+    path = write_evidence(tmp_path, "terraform", output="Error BCP035: invalid template")
+    (path / "transcript.log").unlink()
+    assert result(tmp_path) == "failed"
+
+
+def test_capacity_retries_when_other_provider_has_harness_failure(tmp_path):
+    write_evidence(tmp_path, "bicep", output=f'{{"code": "{CAPACITY}"}}')
+    write_evidence(tmp_path, "terraform", output="executor command failed", status_changes={"steps": [
+        {"name": "connect-hub", "kind": "harness", "exit": 1, "seconds": 1},
+    ]})
+    assert result(tmp_path) == "capacity"
 
 
 def test_previous_attempt_and_cleanup_are_not_fallback_evidence(tmp_path):

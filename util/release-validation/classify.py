@@ -30,7 +30,7 @@ from evidence import PRIVATE_ENV
 LOGGER = logging.getLogger(__name__)
 
 AZURE_CODES = re.compile(
-    r"ManagedEnvironmentCapacityHeavyUsageError|SkuNotAvailable|\w*QuotaExceeded|InsufficientQuota|exceed\w* (the )?(\w+ )?quota"
+    r"ManagedEnvironmentCapacityHeavyUsageError|\bResourcesForSkuUnavailable\b|SkuNotAvailable|\w*QuotaExceeded|InsufficientQuota|exceed\w* (the )?(\w+ )?quota"
     r"|\w*AllocationFailed|OverconstrainedAllocationRequest|CapacityNotAvailable"
     r"|insufficient capacity|out of capacity|ServiceUnavailable|InternalServerError"
     r"|ManagedEnvironmentOperationFailed|TooManyRequests|RequestTimeout|GatewayTimeout"
@@ -156,7 +156,7 @@ def error_excerpt(output: str, limit: int = EXCERPT_LINES) -> str:
     """The most relevant failed-step lines, redacted again before publication."""
     lines = [line.rstrip()[:300] for line in output.splitlines()
              if line.strip() and not line.startswith(("[exit ", "### ")) and not PLAN_LIST_ITEM.match(line)]
-    relevant = [line for line in lines if ERROR_LINE.search(line)]
+    relevant = [line for line in lines if ERROR_LINE.search(line) or AZURE_CODES.search(line)]
     return redact_secrets("\n".join((relevant or lines)[-limit:]))
 
 
@@ -249,7 +249,7 @@ def overall(results: list[dict]) -> str:
 
 
 def summary_lines(results: list[dict], run_url: str) -> list[str]:
-    """Concise first-screen outcome, without raw command output or secret-bearing values."""
+    """Concise outcome with the sanitized failed-step excerpt."""
     lines = ["## Validation outcome", ""]
     for result in results:
         provider = str(result.get("provider") or "unknown").capitalize()
@@ -264,6 +264,8 @@ def summary_lines(results: list[dict], run_url: str) -> list[str]:
         exit_text = f" (exit {exit_code})" if exit_code is not None else ""
         reason = " ".join(result.get("reasons") or ["No sanitized failure details were available."])
         lines.append(f"- **{provider} failed**{where}{failed_at}{exit_text}: {reason}")
+        if result.get("error_excerpt"):
+            lines.extend(["", "```text", redact_secrets(result["error_excerpt"]), "```", ""])
     if run_url:
         lines.extend(["", f"Details and artifacts: [workflow run]({run_url})."])
     lines.append("")

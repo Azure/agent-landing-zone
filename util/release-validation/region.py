@@ -12,14 +12,17 @@ from classify import ANSI, classify_provider, failed_step, step_output
 
 LOGGER = logging.getLogger(__name__)
 CAPACITY = "ManagedEnvironmentCapacityHeavyUsageError"
+SEARCH_CAPACITY = "ResourcesForSkuUnavailable"
+CAPACITY_CODES = {CAPACITY, SEARCH_CAPACITY}
+CAPACITY_PATTERN = "(?:" + "|".join(map(re.escape, sorted(CAPACITY_CODES))) + ")"
 CAPACITY_CODE = re.compile(
-    r'(?:"[Cc]ode"\s*:\s*"' + CAPACITY + r'"|'
+    r'(?:"[Cc]ode"\s*:\s*"' + CAPACITY_PATTERN + r'"|'
     r'\b(?:ERROR CODE|Code)\s*[:=]\s*"?'
-    + CAPACITY + r'(?![A-Za-z0-9_])"?|'
-    r'\(' + CAPACITY + r'\)|\b' + CAPACITY + r':)'
+    + CAPACITY_PATTERN + r'(?![A-Za-z0-9_])"?|'
+    r'\(' + CAPACITY_PATTERN + r'\)|\b' + CAPACITY_PATTERN + r':)'
 )
 CODE_FIELD = re.compile(r'(?i)\bcode["\']?\s*[:=]\s*["\']?([A-Za-z][A-Za-z0-9_]*)')
-AZURE_WRAPPERS = {CAPACITY, "DeploymentFailed", "ResourceDeploymentFailure"}
+AZURE_WRAPPERS = CAPACITY_CODES | {"DeploymentFailed", "ResourceDeploymentFailure"}
 FOUNDRY_WRAPPERS = {"OperationError", "ResourceProviderExtensionError", "BadRequest"}
 FOUNDRY_CAPACITY_FAILURE = re.compile(
     r"ExtendedErrorInfo::\s*Kind:\s*AmlRp,\s*Code:\s*BadRequest,\s*Message:\s*"
@@ -73,22 +76,31 @@ def region_result(root: Path, tag: str, providers: list[str], region: str, run_i
             outcomes.append("passed")
             continue
         step = failed_step(status)
-        if not step or step.get("kind") != "user" or not transcript_path.is_file():
+        if not step or not transcript_path.is_file():
             return "failed"
         output = step_output(
             transcript_path.read_text(encoding="utf-8", errors="replace"),
             int(step["exit"]), status["steps"].index(step),
         )
+        if not output:
+            return "failed"
+        if step.get("kind") != "user":
+            outcomes.append("failed")
+            continue
         output = ANSI.sub("", output)
         codes = set(CODE_FIELD.findall(output))
         foundry_capacity = FOUNDRY_CAPACITY_FAILURE.search(output) is not None
         allowed_codes = AZURE_WRAPPERS | (FOUNDRY_WRAPPERS if foundry_capacity else set())
-        if (result["category"] != "environment"
-                or result.get("azure_codes") != [CAPACITY]
-                or not CAPACITY_CODE.search(output) or codes - allowed_codes):
-            return "failed"
-        outcomes.append("capacity")
-    return "capacity" if "capacity" in outcomes else "passed"
+        azure_codes = set(result.get("azure_codes") or [])
+        if (result["category"] == "environment" and azure_codes
+                and azure_codes <= CAPACITY_CODES
+                and CAPACITY_CODE.search(output) and not codes - allowed_codes):
+            outcomes.append("capacity")
+        else:
+            outcomes.append("failed")
+    if "capacity" in outcomes:
+        return "capacity"
+    return "failed" if "failed" in outcomes else "passed"
 
 
 def main() -> int:
