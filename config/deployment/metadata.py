@@ -256,8 +256,23 @@ def validate_shape(document: object) -> None:
     except (OSError, ValueError):
         raise MetadataError("schema: Restore the deployment metadata v1 contract.") from None
     validator = Draft202012Validator(schema)
-    if not validator.is_valid(document):
-        raise MetadataError("schema: Invalid deployment metadata v1. Reprovision with a compatible foundation.")
+    error = next(validator.iter_errors(document), None)
+    if error is not None:
+        def schema_properties(node: object) -> set[str]:
+            if isinstance(node, dict):
+                names = set(node.get("properties", {}))
+                return names.union(*(schema_properties(value) for value in node.values()))
+            if isinstance(node, list):
+                return set().union(*(schema_properties(value) for value in node))
+            return set()
+
+        known = schema_properties(schema)
+        path = ".".join(str(part) for part in error.absolute_path if isinstance(part, int) or part in known)
+        location = f" at {path}" if path else ""
+        raise MetadataError(
+            f"schema: Invalid deployment metadata v1{location} ({error.validator}). "
+            "Reprovision with a compatible foundation."
+        ) from None
     # uniqueItems alone cannot reject distinct rows with the same canonical binding.
     arrays = [document["modelDeployments"], document["containerApps"], *document["dataResources"].values()]
     for rows in arrays:

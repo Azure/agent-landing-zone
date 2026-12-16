@@ -37,7 +37,7 @@
       "required": ["foundryAccount", "foundryProject", "registry", "appConfig", "keyVault", "storage", "search", "cosmos", "containerEnvironment", "network", "speech", "logAnalytics", "appInsights"],
       "properties": {
         "foundryAccount": { "$ref": "#/$defs/resourceSlot" },
-        "foundryProject": { "$ref": "#/$defs/resourceSlot" },
+        "foundryProject": { "$ref": "#/$defs/foundryProjectSlot" },
         "registry": { "$ref": "#/$defs/resourceSlot" },
         "appConfig": { "$ref": "#/$defs/resourceSlot" },
         "keyVault": { "$ref": "#/$defs/resourceSlot" },
@@ -156,6 +156,38 @@
       },
       "if": { "properties": { "status": { "const": "disabled" } } },
       "then": { "properties": { "resource": { "type": "null" } } },
+      "else": { "properties": { "resource": { "$ref": "#/$defs/resource" } } }
+    },
+    "foundryProjectSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "resource"],
+      "properties": {
+        "status": { "enum": ["disabled", "managed", "referenced"] },
+        "resource": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/resource" }
+          ]
+        },
+        "additionalProjects": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "resourceId", "endpoint", "principalId"],
+            "properties": {
+              "name": { "$ref": "#/$defs/nonempty" },
+              "resourceId": { "$ref": "#/$defs/armId" },
+              "endpoint": { "$ref": "#/$defs/endpoint" },
+              "principalId": { "$ref": "#/$defs/uuid" }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "status": { "const": "disabled" } } },
+      "then": { "properties": { "resource": { "type": "null" }, "additionalProjects": { "maxItems": 0 } } },
       "else": { "properties": { "resource": { "$ref": "#/$defs/resource" } } }
     },
     "identity": {
