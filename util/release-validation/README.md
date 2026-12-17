@@ -76,7 +76,10 @@ change the file only through a reviewed pull request.
    as release assets, adds one marked evidence line per provider under
    `## Validation` in the release notes (`evidence.py amend-notes`) and runs
    `gh release edit <tag> --prerelease=false --latest`. After promotion, the
-   job moves the `latest` branch to the tag's commit and verifies the SHA.
+   job synchronizes the `latest` branch to the tag's commit and verifies both
+   the release and branch. These GitHub operations are not atomic. A failed
+   synchronization fails the job and reports the divergence; inspect both
+   before retrying. Updates are fast-forward only, never forced.
    Deployment docs use `azd init --template Azure/agent-landing-zone --branch latest`
    instead of pinning a version.
 
@@ -90,6 +93,9 @@ Every day at 09:00 UTC the workflow picks its target with both providers:
 - Otherwise it revalidates the Latest release without promotion. A pass adds a
   compact line (date, providers, workflow run) under `## Validation` in the
   release notes (`evidence.py amend-history`), after the promotion evidence.
+  The workflow then checks that the release is still Latest and reconciles the
+  `latest` branch if a fast-forward is possible. It fails instead of moving a
+  divergent branch or using stale release information.
   Only the last 30 lines are kept. Confirmed regressions open a GitHub issue,
   or update the existing automation-owned issue for the tag.
 
