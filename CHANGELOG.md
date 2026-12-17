@@ -9,6 +9,8 @@
 - **Latest branch recovery.** Verify the branch after promotion and reconcile
   fast-forwardable divergence after a successful paired revalidation, without
   forcing an update.
+- **Release validation.** Leave ambiguous failures for investigation rather
+  than automatically starting a second comparison run.
 - **Automatic pre-releases.** Publish qualified release PR merges as
   pre-releases with verified PR and issue references. Reuse PR quality
   evidence only when its recorded tested tree matches the merged tree.

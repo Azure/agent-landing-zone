@@ -9,10 +9,8 @@ failures from regressions, without relying on consecutive failed runs.
   failed command, or the output has only Azure availability error codes.
 - regression: the failed step output has only product error codes (template,
   Terraform configuration, Python hook or smoke test failures).
-- ambiguous: both kinds of codes, or neither. The workflow then validates the
-  Latest release with the same provider and settings. A passing baseline
-  confirms a candidate regression. A failing baseline is not proof of an
-  outage: unresolved failures remain visible for maintainer investigation.
+- ambiguous: both kinds of codes, or neither. Unresolved failures remain visible
+  for maintainer investigation; a Latest baseline can be requested manually.
 """
 
 from __future__ import annotations

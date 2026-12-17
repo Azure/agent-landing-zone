@@ -12,7 +12,7 @@ name: Release validation (network isolated)
 # revalidates Latest without promotion: a pass adds a compact line to the
 # release notes history. Failures are classified using command evidence and
 # Azure Service Health. Only confirmed regressions open issues. Ambiguous
-# candidate failures trigger a comparison with Latest, without promotion.
+# failures remain visible for investigation without an automatic comparison.
 # release-validation-cleanup.yml removes leftovers daily.
 #
 # The GitHub-hosted jobs never reach private endpoints. They sign in with OIDC
@@ -425,7 +425,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: write # dispatch a Latest comparison for ambiguous candidate failures
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}

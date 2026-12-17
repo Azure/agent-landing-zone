@@ -142,13 +142,13 @@ comment. Availability, harness and ambiguous failures produce warnings without
 issues, irrespective of consecutive days. Issues are identified by a hidden
 marker, not just their title.
 
-For ambiguous candidate failures, the workflow dispatches a Latest baseline
-with the same ambiguous providers, region and hosted-agent resource scope,
-using internal `compare_for` and `compare_run` inputs. Promotion is forcibly
-disabled. A passing baseline reports the candidate regression. A failed
-baseline is inconclusive, not proof of an Azure outage, and cannot recursively
-dispatch another comparison. An ambiguous failure of Latest has no independent
-baseline. It opens no issue and its diagnosis stays in the run summary.
+An ambiguous candidate failure remains in the run summary for investigation;
+it does not automatically start another validation. A maintainer can manually
+run a Latest baseline with the same ambiguous providers, region and
+hosted-agent resource scope, setting `compare_for` to the candidate tag and
+`compare_run` to its workflow run URL. Promotion is forcibly disabled. A
+passing baseline reports the candidate regression; a failed baseline remains
+inconclusive. An ambiguous failure of Latest has no independent baseline.
 
 Both-provider success closes marked regression issues for that exact tag only,
 and the legacy `Scheduled release validation failed for <tag>` issues. The
@@ -158,9 +158,7 @@ If a fix requires a new version, review the new evidence and close the older
 issue explicitly. No release tag is moved.
 
 Comparisons share the existing single-run concurrency group. GitHub may replace
-a pending comparison with a newer queued validation or cleanup. The dispatch
-and its origin are recorded in the run summary. If it is replaced, redispatch
-the baseline or let the next scheduled candidate validation retry the diagnosis.
+a pending comparison with a newer queued validation or cleanup.
 
 Each run creates and removes two spokes, so it costs about the hourly price of
 one standard scenario for a few hours a day.
