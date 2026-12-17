@@ -1,5 +1,49 @@
 # Changelog
 
+## [v7.6.1] - 2026-12-17
+
+### Changed
+
+- **Release preparation.** Prepare the release branch with a shared workflow;
+  an authorized person or agent opens the PR separately using its summary.
+- **Latest branch recovery.** Verify the branch after promotion and reconcile
+  fast-forwardable divergence after a successful paired revalidation, without
+  forcing an update.
+- **Release validation.** Leave ambiguous failures for investigation rather
+  than automatically starting a second comparison run.
+- **Automatic pre-releases.** Publish qualified release PR merges as
+  pre-releases with verified PR and issue references. Reuse PR quality
+  evidence only when its recorded tested tree matches the merged tree.
+- Update Azure AI Projects from 2.11.0 to 2.12.0 and preserve the reviewed
+  GitHub Actions dependency updates.
+
+### Fixed
+
+- Retry paired regional validation after confirmed
+  `ResourcesForSkuUnavailable` capacity failures, including when the other
+  provider records a different failure. Keep the same-region paired success
+  requirement for promotion and retain sanitized failure details.
+- Accept the optional additional Foundry project metadata already emitted by
+  both infrastructure providers, while rejecting malformed records and
+  preserving safe schema diagnostics.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- Runtime component pins and infrastructure source are unchanged. Ambiguous
+  validation failures no longer start an automatic comparison run.
+- A qualified release PR merge authorizes automatic pre-release publication
+  after the merged commit passes its Quality gate. Live validation with both
+  providers is still required before promotion to Latest.
+
 ## [v7.6.0] - 2026-12-14
 
 ### Added

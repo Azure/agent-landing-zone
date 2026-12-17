@@ -9,8 +9,10 @@ It is not part of the shipped product.
 For an `Azure/agent-landing-zone` umbrella release, the exact candidate must pass its required CI and applicable unit, integration, quality, security, contract, and compatibility checks before the pre-release is published. The standard live Azure validation is not a pre-release publication gate. After publication, dispatch `.github/workflows/release-validation.yml` with both providers and promotion enabled. Only that workflow may promote the release to Latest, after both Bicep and Terraform pass. Component-specific publication, validation, compatibility, rollback, and human approval requirements remain in force.
 
 
-A release is published as a pre-release (`gh release create --prerelease`). It
-stays a pre-release until `.github/workflows/release-validation.yml` passes the
+A qualified release PR merge triggers automatic pre-release publication after
+the merged commit's Quality gate passes. The publisher records verified PR and
+issue references and never promotes the release. A release stays a pre-release
+until `.github/workflows/release-validation.yml` passes the
 standard scenario with both Bicep and Terraform. The workflow then attaches the
 evidence, amends the release notes and makes the release Latest. "Validated"
 means the Latest GitHub release.
@@ -39,10 +41,12 @@ change the file only through a reviewed pull request.
    (`max-parallel: 1`). Two spokes would create the same privatelink DNS zone
    names in the hub, and Terraform runs with `-lock=false` under `azd`.
    With both providers, it retries in the configured order only when the failed
-   evidence proves `ManagedEnvironmentCapacityHeavyUsageError`. This includes
-   the known Foundry capability-host wrapper only when its nested error contains
-   the exact Container Apps high-demand message. Other Azure wrapper codes and
-   unrelated `BadRequest` errors do not enable fallback. It stops at the first
+   evidence proves `ManagedEnvironmentCapacityHeavyUsageError` or
+   `ResourcesForSkuUnavailable` for at least one provider, even if the other
+   provider has a different failure. The known Foundry capability-host wrapper
+   counts only when its nested error contains the exact Container Apps
+   high-demand message. Other Azure wrapper codes and unrelated `BadRequest`
+   errors do not enable fallback. It stops at the first
    region where both providers pass, or reports exhausted regional capacity.
    Single-provider runs, baseline comparisons and a manual `location` override
    do not use regional fallback.
@@ -64,14 +68,18 @@ change the file only through a reviewed pull request.
    artifact. The report is uploaded as the
    `release-validation-<tag>-<provider>-<run id>-<region>` artifact. The job
    deallocates the VM and waits, so the next provider can start it. Evidence
-   from every attempted region remains available, but promotion and reporting
-   use only the final region.
+   from every attempted region remains available in its provider job summary
+   and artifact. The paired gate summarizes each attempted region. Promotion
+   and automatic issue reporting use only the final region.
 7. The `promote` job runs only when `promote` is set, both providers were
    requested and both passed in the same region. It uploads `validation-<tag>-<provider>-<run id>.md`
    as release assets, adds one marked evidence line per provider under
    `## Validation` in the release notes (`evidence.py amend-notes`) and runs
    `gh release edit <tag> --prerelease=false --latest`. After promotion, the
-   job moves the `latest` branch to the tag's commit and verifies the SHA.
+   job synchronizes the `latest` branch to the tag's commit and verifies both
+   the release and branch. These GitHub operations are not atomic. A failed
+   synchronization fails the job and reports the divergence; inspect both
+   before retrying. Updates are fast-forward only, never forced.
    Deployment docs use `azd init --template Azure/agent-landing-zone --branch latest`
    instead of pinning a version.
 
@@ -85,6 +93,9 @@ Every day at 09:00 UTC the workflow picks its target with both providers:
 - Otherwise it revalidates the Latest release without promotion. A pass adds a
   compact line (date, providers, workflow run) under `## Validation` in the
   release notes (`evidence.py amend-history`), after the promotion evidence.
+  The workflow then checks that the release is still Latest and reconciles the
+  `latest` branch if a fast-forward is possible. It fails instead of moving a
+  divergent branch or using stale release information.
   Only the last 30 lines are kept. Confirmed regressions open a GitHub issue,
   or update the existing automation-owned issue for the tag.
 
@@ -131,13 +142,13 @@ comment. Availability, harness and ambiguous failures produce warnings without
 issues, irrespective of consecutive days. Issues are identified by a hidden
 marker, not just their title.
 
-For ambiguous candidate failures, the workflow dispatches a Latest baseline
-with the same ambiguous providers, region and hosted-agent resource scope,
-using internal `compare_for` and `compare_run` inputs. Promotion is forcibly
-disabled. A passing baseline reports the candidate regression. A failed
-baseline is inconclusive, not proof of an Azure outage, and cannot recursively
-dispatch another comparison. An ambiguous failure of Latest has no independent
-baseline. It opens no issue and its diagnosis stays in the run summary.
+An ambiguous candidate failure remains in the run summary for investigation;
+it does not automatically start another validation. A maintainer can manually
+run a Latest baseline with the same ambiguous providers, region and
+hosted-agent resource scope, setting `compare_for` to the candidate tag and
+`compare_run` to its workflow run URL. Promotion is forcibly disabled. A
+passing baseline reports the candidate regression; a failed baseline remains
+inconclusive. An ambiguous failure of Latest has no independent baseline.
 
 Both-provider success closes marked regression issues for that exact tag only,
 and the legacy `Scheduled release validation failed for <tag>` issues. The
@@ -147,9 +158,7 @@ If a fix requires a new version, review the new evidence and close the older
 issue explicitly. No release tag is moved.
 
 Comparisons share the existing single-run concurrency group. GitHub may replace
-a pending comparison with a newer queued validation or cleanup. The dispatch
-and its origin are recorded in the run summary. If it is replaced, redispatch
-the baseline or let the next scheduled candidate validation retry the diagnosis.
+a pending comparison with a newer queued validation or cleanup.
 
 Each run creates and removes two spokes, so it costs about the hourly price of
 one standard scenario for a few hours a day.

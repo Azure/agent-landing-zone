@@ -14,6 +14,9 @@ and nullable HTTPS endpoint. Identities and model/data children are selected
 foundation bindings, never credentials, runtime setting bags or connection
 strings. Schema validation alone does not establish authorization or readiness;
 consumers must independently verify selected context, ownership and live bindings.
+The optional `foundryProject.additionalProjects` array records names, resource
+IDs, endpoints and principal IDs emitted by the foundation. Its entries are
+not runtime bindings and are not independently verified by the metadata check.
 
 `context.applicationId` comes from the typed `applicationId` input, not the
 App Configuration label. Both providers default to the checked-in definition ID

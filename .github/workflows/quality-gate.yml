@@ -9,6 +9,9 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  checks: read
+  pull-requests: read
 
 concurrency:
   group: quality-gate-${{ github.workflow }}-${{ github.ref }}
@@ -21,19 +24,40 @@ jobs:
     timeout-minutes: 5
     outputs:
       infrastructure: ${{ steps.classify.outputs.infrastructure }}
+      reused: ${{ steps.classify.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Test quality gate routing
-        run: python -m unittest discover -s tests -p test_quality_gate.py -v
+      - name: Record release PR tested tree
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          startsWith(github.event.pull_request.head.ref, 'release/')
+        run: python .github/scripts/release_evidence.py
+      - name: Upload release PR tested tree
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          startsWith(github.event.pull_request.head.ref, 'release/')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-quality-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-quality-evidence.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Test quality gate routing and release automation
+        run: python -m unittest discover -s tests -p 'test_quality_gate.py' -v && python -m unittest discover -s tests -p 'test_release_automation.py' -v
       - name: Classify complete PR diff
         id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/quality-gate.py classify
 
   terraform-contracts:
@@ -166,6 +190,8 @@ jobs:
           retention-days: 14
 
   agentic-assets:
+    needs: changes
+    if: needs.changes.outputs.reused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
