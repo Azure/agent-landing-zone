@@ -12,7 +12,7 @@ name: Release validation (network isolated)
 # revalidates Latest without promotion: a pass adds a compact line to the
 # release notes history. Failures are classified using command evidence and
 # Azure Service Health. Only confirmed regressions open issues. Ambiguous
-# candidate failures trigger a comparison with Latest, without promotion.
+# failures remain visible for investigation without an automatic comparison.
 # release-validation-cleanup.yml removes leftovers daily.
 #
 # The GitHub-hosted jobs never reach private endpoints. They sign in with OIDC
@@ -364,23 +364,8 @@ jobs:
           [ "$latest" = "$RELEASE_TAG" ] || { echo "::error::Latest is $latest, expected $RELEASE_TAG"; exit 1; }
           echo "### $RELEASE_TAG validated with Bicep and Terraform and promoted to Latest" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Move the latest branch to the promoted release
-        run: |
-          set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          ref="$repo/git/ref/heads/latest"
-          sha="$(gh api "$repo/commits/$RELEASE_TAG" --jq .sha)"
-          if headers="$(gh api --include --silent "$ref")"; then
-            gh api -X PATCH "$repo/git/refs/heads/latest" -f sha="$sha" -F force=true --silent
-          elif [[ "$headers" =~ ^HTTP/[^[:space:]]+[[:space:]]404[[:space:]] ]]; then
-            gh api -X POST "$repo/git/refs" -f ref=refs/heads/latest -f sha="$sha" --silent
-          else
-            echo "::error::Could not read refs/heads/latest"
-            exit 1
-          fi
-          actual="$(gh api "$ref" --jq .object.sha)"
-          [ "$actual" = "$sha" ] || { echo "::error::latest points to $actual, expected $sha"; exit 1; }
-          printf 'Branch latest now points to %s (%.7s).\n' "$RELEASE_TAG" "$sha" >> "$GITHUB_STEP_SUMMARY"
+      - name: Synchronize latest branch with promoted release
+        run: python3 util/release-validation/sync_latest.py
 
   record-revalidation:
     name: Record revalidation of ${{ needs.prepare.outputs.tag }} in release notes
@@ -388,11 +373,12 @@ jobs:
     if: >-
       always() && !cancelled() &&
       needs.prepare.outputs.revalidation == 'true' &&
+      needs.prepare.outputs.providers == '["bicep","terraform"]' &&
       needs.gate.result == 'success' &&
       needs.gate.outputs.result == 'passed'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # release notes
+      contents: write # release notes and latest branch
     env:
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
       REGION: ${{ needs.gate.outputs.region }}
@@ -428,6 +414,9 @@ jobs:
           grep -qF "$RUN_URL" published.md || { echo "::error::Revalidation entry is missing"; exit 1; }
           echo "### $RELEASE_TAG revalidated with Bicep and Terraform, recorded in the release notes" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Reconcile latest branch with revalidated release
+        run: python3 util/release-validation/sync_latest.py
+
   report-failure:
     name: Classify failures and report confirmed regressions
     needs: [prepare, gate]
@@ -436,7 +425,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-      actions: write # dispatch a Latest comparison for ambiguous candidate failures
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.prepare.outputs.tag }}

@@ -1,4 +1,4 @@
-"""Report confirmed release regressions, or compare ambiguous failures to Latest."""
+"""Report confirmed release regressions and diagnose ambiguous failures."""
 
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ LEGACY_TITLE = "Scheduled release validation failed for {tag}"
 NEXT_STEPS = {
     "regression": "Product errors were found. Fix on a feature branch from develop, validate the fix and cut a "
                   "patch release.",
-    "ambiguous": "The cause is not proven. Compare this run with the last good run and the Latest baseline "
-                 "before choosing a fix. Do not patch only because of this failure.",
+    "ambiguous": "The cause is not proven. Investigate this run and the last good run; a maintainer may "
+                 "compare Latest manually before choosing a fix. Do not patch only because of this failure.",
     "environment": "Azure or the validation harness failed, not the product. Revalidate later. A product patch "
                    "is only needed if the same signature repeats.",
 }
@@ -164,7 +164,7 @@ def close_issues(repo: str, tag: str, run_url: str) -> None:
 
 def report(
     results: list[dict], *, repo: str, tag: str, latest: str, run_url: str,
-    ref: str, location: str, scope: str, validate_result: str,
+    location: str, scope: str, validate_result: str,
     compare_for: str = "", compare_run: str = "",
 ) -> list[str]:
     """Return summary lines. Only confirmed regressions create/update issues."""
@@ -203,13 +203,7 @@ def report(
             close_issues(repo, tag, run_url)
             lines.append("Closed regression issues for this exact tag after both providers passed.")
     elif ambiguous and tag != latest:
-        providers = "both" if len(ambiguous) == 2 else ambiguous[0]
-        gh("workflow", "run", "release-validation.yml", "--repo", repo, "--ref", ref,
-           "-f", f"release_tag={latest}", "-f", f"providers={providers}",
-           "-f", f"location={location}", "-f", f"hosted_agent_resource_scope={scope}",
-           "-f", "promote=false", "-f", "keep_environment=false",
-           "-f", f"compare_for={tag}", "-f", f"compare_run={run_url}")
-        lines.append(f"Requested a Latest baseline comparison ({latest}, {providers}) without promotion.")
+        lines.append("Ambiguous failure: no automatic baseline comparison was started. Investigate the evidence.")
     elif ambiguous:
         lines.append("Latest has no independent baseline: no issue opened. Use the diagnosis above before acting.")
 
@@ -245,8 +239,8 @@ def main() -> int:
     ]
     Path("classification.json").write_text(json.dumps({"providers": results}, indent=2), encoding="utf-8")
     lines = report(results, repo=repo, tag=tag, latest=latest, run_url=run_url,
-                   ref=os.environ["GITHUB_REF_NAME"], location=os.environ["AZ_LOCATION"],
-                   scope=os.environ["HOSTED_SCOPE"], validate_result=os.environ["VALIDATE_RESULT"],
+                   location=os.environ["AZ_LOCATION"], scope=os.environ["HOSTED_SCOPE"],
+                   validate_result=os.environ["VALIDATE_RESULT"],
                    compare_for=compare_for, compare_run=compare_run)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as handle:
         handle.write("\n".join(lines) + "\n")

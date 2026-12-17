@@ -76,7 +76,10 @@ change the file only through a reviewed pull request.
    as release assets, adds one marked evidence line per provider under
    `## Validation` in the release notes (`evidence.py amend-notes`) and runs
    `gh release edit <tag> --prerelease=false --latest`. After promotion, the
-   job moves the `latest` branch to the tag's commit and verifies the SHA.
+   job synchronizes the `latest` branch to the tag's commit and verifies both
+   the release and branch. These GitHub operations are not atomic. A failed
+   synchronization fails the job and reports the divergence; inspect both
+   before retrying. Updates are fast-forward only, never forced.
    Deployment docs use `azd init --template Azure/agent-landing-zone --branch latest`
    instead of pinning a version.
 
@@ -90,6 +93,9 @@ Every day at 09:00 UTC the workflow picks its target with both providers:
 - Otherwise it revalidates the Latest release without promotion. A pass adds a
   compact line (date, providers, workflow run) under `## Validation` in the
   release notes (`evidence.py amend-history`), after the promotion evidence.
+  The workflow then checks that the release is still Latest and reconciles the
+  `latest` branch if a fast-forward is possible. It fails instead of moving a
+  divergent branch or using stale release information.
   Only the last 30 lines are kept. Confirmed regressions open a GitHub issue,
   or update the existing automation-owned issue for the tag.
 
@@ -136,13 +142,13 @@ comment. Availability, harness and ambiguous failures produce warnings without
 issues, irrespective of consecutive days. Issues are identified by a hidden
 marker, not just their title.
 
-For ambiguous candidate failures, the workflow dispatches a Latest baseline
-with the same ambiguous providers, region and hosted-agent resource scope,
-using internal `compare_for` and `compare_run` inputs. Promotion is forcibly
-disabled. A passing baseline reports the candidate regression. A failed
-baseline is inconclusive, not proof of an Azure outage, and cannot recursively
-dispatch another comparison. An ambiguous failure of Latest has no independent
-baseline. It opens no issue and its diagnosis stays in the run summary.
+An ambiguous candidate failure remains in the run summary for investigation;
+it does not automatically start another validation. A maintainer can manually
+run a Latest baseline with the same ambiguous providers, region and
+hosted-agent resource scope, setting `compare_for` to the candidate tag and
+`compare_run` to its workflow run URL. Promotion is forcibly disabled. A
+passing baseline reports the candidate regression; a failed baseline remains
+inconclusive. An ambiguous failure of Latest has no independent baseline.
 
 Both-provider success closes marked regression issues for that exact tag only,
 and the legacy `Scheduled release validation failed for <tag>` issues. The
@@ -152,9 +158,7 @@ If a fix requires a new version, review the new evidence and close the older
 issue explicitly. No release tag is moved.
 
 Comparisons share the existing single-run concurrency group. GitHub may replace
-a pending comparison with a newer queued validation or cleanup. The dispatch
-and its origin are recorded in the run summary. If it is replaced, redispatch
-the baseline or let the next scheduled candidate validation retry the diagnosis.
+a pending comparison with a newer queued validation or cleanup.
 
 Each run creates and removes two spokes, so it costs about the hourly price of
 one standard scenario for a few hours a day.

@@ -67,8 +67,8 @@ version tables into agent instructions because they become stale.
 - `util/`: operational and prerequisite utilities.
 - `contracts/`: shared, versioned schemas and their integrity metadata.
 - `docs/adr/`: architectural decisions for this platform repository.
-- `.github/copilot-instructions.md`: branching, versioning, release, changelog,
-  and documentation rules.
+- `.github/copilot-instructions.md`: general branching, issue-reference, and
+  documentation rules.
 - `.github/skills/`: reusable engineering procedures loaded when relevant.
 - `.github/instructions/`: path-specific implementation rules.
 
@@ -210,17 +210,10 @@ does not require a release can still be closed manually.
 
 ## Branching, releases, and documentation
 
-The existing repository-specific rules are mandatory and remain in
-`.github/copilot-instructions.md`, including:
-
-- feature and release branch flow;
-- semantic versioning and changelog format;
-- release-note component version tables sourced from `manifest.json`;
-- sanitization of private Azure validation environment names;
-- user-facing documentation updates in the central AI Landing Zones
-  documentation site.
-
-Use the `multi-repo-release` skill for release work and the
+Use the `multi-repo-release` skill for release work, including release branch
+flow, versioning, changelogs, release notes, and validation evidence. Follow
+`.github/copilot-instructions.md` for general repository and documentation
+rules. Use the
 `documentation-consistency` skill whenever behavior, configuration,
 deployment, operation, or user experience changes.
 

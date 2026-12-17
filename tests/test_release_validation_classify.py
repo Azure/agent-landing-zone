@@ -192,7 +192,7 @@ class ReportingTests(unittest.TestCase):
     CONTEXT = {
         "repo": "Azure/agent-landing-zone", "tag": "v1.2.4", "latest": "v1.2.3",
         "run_url": "https://github.com/Azure/agent-landing-zone/actions/runs/123",
-        "ref": "main", "location": "swedencentral", "scope": "https://ai.azure.com/.default",
+        "location": "swedencentral", "scope": "https://ai.azure.com/.default",
         "validate_result": "failure",
     }
 
@@ -219,16 +219,14 @@ class ReportingTests(unittest.TestCase):
             self.assertIn("bicep", body)
             self.assertIn(self.CONTEXT["run_url"], body)
 
-    def test_ambiguous_candidate_dispatches_same_settings_without_promotion(self):
-        with patch.object(report, "gh") as github:
-            report.report([self.result("ambiguous", "terraform"), self.result("passed")], **self.CONTEXT)
-            args = github.call_args.args
-            self.assertIn("release_tag=v1.2.3", args)
-            self.assertIn("providers=terraform", args)
-            self.assertIn("location=swedencentral", args)
-            self.assertIn("hosted_agent_resource_scope=https://ai.azure.com/.default", args)
-            self.assertIn("promote=false", args)
-            self.assertIn("compare_for=v1.2.4", args)
+    def test_ambiguous_candidate_does_not_dispatch_or_open_an_issue(self):
+        for bicep in ("passed", "ambiguous"):
+            with self.subTest(bicep=bicep), patch.object(report, "gh") as github, \
+                    patch.object(report, "open_issue") as issue:
+                lines = report.report([self.result("ambiguous", "terraform"), self.result(bicep)], **self.CONTEXT)
+                github.assert_not_called()
+                issue.assert_not_called()
+                self.assertIn("no automatic baseline comparison", lines[-1])
 
     def test_passing_comparison_reports_candidate_not_latest(self):
         context = {**self.CONTEXT, "tag": "v1.2.3", "validate_result": "success",

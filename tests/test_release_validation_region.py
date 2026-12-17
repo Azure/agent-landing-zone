@@ -285,6 +285,7 @@ def test_cancelled_workflows_do_not_promote_or_record_revalidation():
 
 @pytest.mark.parametrize("override", [
     {"needs.prepare.outputs.revalidation": "false"},
+    {"needs.prepare.outputs.providers": '["bicep"]'},
     {"needs.gate.result": "failure"},
     {"needs.gate.outputs.result": "failed"},
 ])
