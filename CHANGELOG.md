@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v7.6.1] - 2026-12-17
 
 ### Changed
 
@@ -26,6 +26,23 @@
 - Accept the optional additional Foundry project metadata already emitted by
   both infrastructure providers, while rejecting malformed records and
   preserving safe schema diagnostics.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.0 |
+| agent-app-ingestion | v3.1.12 |
+
+### Migration
+
+- Runtime component pins and infrastructure source are unchanged. Ambiguous
+  validation failures no longer start an automatic comparison run.
+- A qualified release PR merge authorizes automatic pre-release publication
+  after the merged commit passes its Quality gate. Live validation with both
+  providers is still required before promotion to Latest.
 
 ## [v7.6.0] - 2026-12-14
 
