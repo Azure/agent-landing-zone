@@ -1,189 +1,186 @@
-# ADR-0046: Optional workload AI gateway
+# ADR-0046: Use only the dedicated Azure AI Gateway for Agent LZ model routing
 
-**Status:** Proposed, not implemented or validated<br>
-**Date:** 2026-12-14<br>
+**Status:** Proposed<br>
+**Date:** 2026-12-18<br>
 **Owners:** Agent Landing Zone maintainers<br>
 **Related issue:** [#1023](https://github.com/Azure/agent-landing-zone/issues/1023)
 
 ## Context
 
-Workloads need an optional gateway to govern access to models and MCP tools.
-The gateway may be dedicated to the workload or an existing centralized
-gateway. This decision covers the platform repository, the orchestrator and
-MCP component repositories, and their coordinated documentation and releases.
+Workloads need an optional, governed path for model inference while existing
+deployments retain direct model routing by default. The integration spans
+Agent LZ infrastructure/configuration, the Orchestrator, MCP NL2SQL model
+inference, and central operator documentation.
 
-The current platform can reserve an APIM outbound integration subnet and can
-disable local model deployments. Neither establishes an end-to-end gateway
-integration. Existing deployments must retain their behavior when no gateway
-is selected.
+The feature offers only the dedicated Azure AI Gateway product
+(`Microsoft.ApiManagement/aigateways`). Azure API Management service
+(`Microsoft.ApiManagement/service`) is outside Agent LZ and remains the
+responsibility of the separate
+[AI Gateway Landing Zone](https://github.com/Azure/terraform-ai-gateway-landing-zone).
+Although both resources use the `Microsoft.ApiManagement` provider namespace,
+they are distinct resource types and products.
 
-Priorities are unchanged defaults, fail-closed authorization and routing,
-private connectivity, Bicep and Terraform parity, and verifiable operations
-without exposing sensitive content.
+Prioritized characteristics are unchanged defaults, fail-closed model
+authorization/routing, explicit ownership, bidirectional Bicep/Terraform
+parity, and operational evidence without unverified network claims.
 
 ## Alternatives considered
 
-### Optional Azure AI Gateway or API Management
+### Dedicated Azure AI Gateway only
 
-Offer a workload-specific gateway or connect to an existing one. This supports
-different platform needs without changing existing deployments by default.
-It requires separate capability, authentication, networking, cost and
-validation evidence for each gateway and coordinated component changes.
+- Benefits: Provides the requested native model-routing path, one enablement
+  contract, and clear ownership for new or administrator-managed Gateways.
+- Costs and risks: Requires coordinated infrastructure/runtime changes and
+  proof of model APIs, caller identity, and regional support.
+- Security and identity: Separates caller-to-Gateway identity from
+  Gateway-to-backend identity; requires exact token audience and permission
+  evidence.
+- Operational consequences: Adds Gateway ownership, monitoring, configuration,
+  and cost when enabled.
+- Component compatibility: Orchestrator and MCP NL2SQL must support the
+  Gateway's chat and required embedding operations.
+- Reversibility: Disable Gateway routing to restore direct model calls; retain
+  created resources for separate explicit cleanup.
 
-### Support only one gateway product
+### Add APIM service as an Agent LZ provider
 
-This reduces implementation and validation effort, but does not support both
-new AI Gateway deployments and existing APIM investments. It is not selected.
+- Benefits: Could serve organizations requiring APIM-specific API lifecycle
+  features.
+- Costs and risks: Adds a second service, provider/mode selection, a separate
+  network model, and duplicated validation to Agent LZ.
+- Security and identity: Adds distinct policy, credentials, and network
+  boundaries that are not required for this feature.
+- Operational consequences: Duplicates APIM ownership already assigned to the
+  separate AI Gateway Landing Zone.
+- Component compatibility: Would require independent APIM contracts and
+  runtime validation.
+- Reversibility: Adds a second provider/migration path and is not required for
+  the native Gateway outcome.
 
 ### Do not change
 
-Retain direct connections and existing external configuration. This avoids
-gateway cost and new dependencies, but does not deliver the requested
-end-to-end governance and gateway integration.
+- Benefits: Preserves all existing direct calls and avoids new Gateway cost or
+  dependencies.
+- Costs and risks: Does not deliver governed model routing through the native
+  Gateway.
 
 ## Decision
 
-Select the optional two-product approach, subject to the issue's specification
-and validation. Use gateway type `none`, `aiGateway` or `apim`, with `none`
-as the default. Support `new` workload-specific and `existing` centralized
-gateway modes. Recommend Azure AI Gateway for new AI workloads when a gateway
-is enabled, and APIM for workloads with existing APIM investments or required
-APIM capabilities.
+Use the dedicated Azure AI Gateway only for Agent LZ model routing. Define one
+`AI_GATEWAY_ENABLED` Boolean, defaulting to `false`. False preserves current
+direct model routing; true routes supported Orchestrator and MCP NL2SQL model
+inference through the native Gateway.
 
-APIM Standard v2 is the initial private reference path. Include Premium v2
-only after its networking mode is specified and validated. Azure AI Gateway is
-also in scope, including its preview private networking. If its private test
-cannot run, record it as blocked, never as passed.
+Preserve `new` workload-specific and `existing` administrator-managed
+ownership modes. Existing Gateways and their networks are read-only to the
+workload deployment. Disabling routing stops Gateway calls but does not delete
+a workload-created Gateway; cleanup is a separate explicit operation.
 
-Support both isolated and non-isolated deployments, with their own security
-requirements and validation. Public connectivity is not evidence of private
-connectivity.
+Reject any supplied `AI_GATEWAY_TYPE` with an actionable diagnostic. The
+current `develop` runtime/contracts do not consume that proposed enum. Do not
+translate `apim` to the native product or silently route directly when an
+enabled path is invalid or unsupported.
 
-### Identity and authorization
+Foundry IQ Search-to-model stays outside this integration. MCP/Toolbox tool
+discovery, invocation, transport, and authorization remain unchanged. Only the
+MCP NL2SQL model-inference path uses the shared model-routing contract.
 
-- Agent to gateway: use Microsoft Entra ID and managed identity where
-  supported. Block an unsupported path until a safe alternative is decided.
-- Gateway to model: prefer managed identity. Allow a protected provider
-  credential when the provider requires it. Do not provide backend credentials
-  to the agent.
-- Gateway to MCP: preserve the user's identity where tool authorization
-  depends on it. Otherwise use managed identity where supported. Block
-  undecided authentication alternatives rather than weakening authorization.
-- If a required MCP integration is unsupported or unvalidated, block that path
-  with an actionable error. Do not silently route directly to the MCP server.
+## Networking evidence and constraints
 
-These are desired security contracts, not claims that a particular product,
-provider or MCP transport already supports them. Confirm the exact token
-audiences, delegation, credentials, roles and behavior for each path.
+Microsoft documents the dedicated Gateway resource separately from APIM
+service. The current
+[Gateway ARM schema](https://learn.microsoft.com/azure/templates/microsoft.apimanagement/2026-11-01/aigateways)
+exposes optional `backend.subnet` for Gateway-to-backend connectivity. If
+provided, the subnet must be delegated to `Microsoft.App/environments` and be
+in the Gateway region. The schema does not state a CIDR requirement.
 
-### Ownership and configuration
+The [Gateway quickstart](https://learn.microsoft.com/azure/ai-gateway/quickstart-create-ai-gateway)
+uses public routing and public network access, directs other network scenarios
+to in-product guidance, and says networking settings are read-only after
+creation. The [region availability page](https://learn.microsoft.com/azure/ai-gateway/region-availability)
+currently lists 16 regions. The current template documentation contains a
+stable API version (`2026-11-01`) and a preview version (`2026-09-01-preview`);
+this does not establish service-wide preview or GA status.
 
-The workload deployer configures a new workload-specific gateway. An existing
-gateway is configured by its administrator. Deployment verifies the supplied
-integration and reports missing prerequisites without automatically changing
-that gateway or its network. The exact permissions and verification mechanism
-remain to be specified.
+The Gateway API exposes a private-endpoint-connection resource, but the
+[Microsoft private-endpoint supported-resource list](https://learn.microsoft.com/azure/private-link/private-endpoint-overview#private-link-resource)
+does not list `Microsoft.ApiManagement/aigateways`. The reviewed Gateway
+documentation does not establish inbound Private Link prerequisites, a
+Gateway-specific private DNS zone, or private-ingress regional/preview
+constraints.
 
-Publish runtime configuration through App Configuration in the standard mode.
-Define equivalent safe configuration for the other supported runtime
-configuration modes. If a mode cannot provide the required configuration
-securely, block it explicitly rather than silently reverting to direct access.
-No gateway-specific runtime keys, credential formats or output shapes are
-selected by this ADR.
+Therefore:
 
-### Limits and observability
-
-Expose request, token and cost limits where the selected gateway supports
-them. Reject an explicitly requested unsupported limit. Do not impose new
-generic limit values by default. Operators remain responsible for configuring
-the limits their workload needs, in addition to existing organizational or
-service limits.
-
-Require call and outcome records. Capture workload, agent, model, tool and
-token dimensions where supported and document unavailable dimensions. Do not
-log sensitive content by default. A cost report is not an enforced cost limit.
-
-## Networking constraints and evidence
-
-The existing `ai-gateway-subnet` reservation is for APIM Standard v2 outbound
-integration and must not be automatically re-delegated when reused or
-occupied. Microsoft documents `Microsoft.Web/serverFarms` for Standard v2
-and `Microsoft.ApiManagement/service` for Premium v2 outbound integration.
-Premium v2 VNet injection is a separate mode. The Premium v2 wording in
-[ADR-0027](ADR-0027-architecture-subnet-layout.md) must be reconciled in the
-coordinated specification and implementation. It is not evidence that Premium
-v2 currently works with the existing reservation.
-
-For a new standalone Azure AI Gateway with private routing, use a dedicated,
-configurable subnet delegated to `Microsoft.App/environments`, or an
-explicitly supplied compatible subnet. Use a separate subnet for the inbound
-private endpoint. Private routing and inbound Private Link are preview
-capabilities. Inbound Private Link requires subscription enablement.
-Verify DNS, region, subnet, NSG, firewall and identity prerequisites for the
-selected product and actual deployment.
-
-Sources: [APIM outbound integration](https://learn.microsoft.com/en-us/azure/api-management/integrate-vnet-outbound),
-[APIM inbound private endpoint](https://learn.microsoft.com/en-us/azure/api-management/private-endpoint),
-and [Azure AI Gateway private networking lab](https://azure.github.io/aigateway/labs/18-private-networking/).
-The sources describe service capabilities, not validation of this repository.
+- Do not infer an APIM subnet, CIDR, private-ingress pattern, or DNS zone.
+- Do not create, redelegate, or alter any subnet. Preserve the existing
+  APIM-specific subnet reservation unchanged and do not reuse it for the native
+  Gateway.
+- Use an explicitly supplied compatible subnet only if private backend
+  connectivity is required; otherwise keep that path blocked.
+- Mark inbound private access and private end-to-end validation blocked until
+  authoritative Gateway-specific Microsoft guidance establishes support,
+  DNS, regions, and prerequisites.
 
 ## Consequences
 
-The default has no gateway cost or routing change. Enabling a gateway adds
-service cost, operational ownership, identities, configuration and networking.
-Gateway features, regional availability and preview requirements differ.
-Neither existing-gateway mode nor disabling local model deployments alone
-proves that model or MCP traffic is governed by a gateway.
+The default creates no Gateway resource and preserves the existing direct
+model path. Enabling Gateway adds service cost, operational ownership,
+identities, and configuration. The native Gateway docs demonstrate Chat
+Completions and backend managed identity but do not by themselves establish
+all runtime caller token audiences or the NL2SQL embedding operations.
+Required capability gaps block those paths; they do not justify direct
+fallback.
 
-Preserving user authorization takes precedence over service-identity
-fallback. Unknown support for identity forwarding or telemetry is a validation
-gap, not permission to weaken the contract.
+The APIM service is not an Agent LZ option. Keeping the separate repository
+boundary avoids duplicate ownership and does not change the existing Agent LZ
+subnet reservation.
 
 ## Adoption and migration
 
-Complete the issue's Spec Kit workflow before implementation, including the
-remaining capability and contract questions. Coordinate Bicep and Terraform,
-deployment hooks, runtime components and documentation. Identify compatible
-component commits or tags and validate the combination before updating the
-release manifest.
+1. Review and merge the specification-only PR before implementation.
+2. Implement Bicep and Terraform together and publish `AI_GATEWAY_ENABLED`
+   under App Configuration label `agent-lz`.
+3. Update Orchestrator model inference and MCP NL2SQL model inference to
+   consume the same typed contract. Preserve Foundry IQ and MCP/Toolbox flows.
+4. Validate the exact pinned component combination before updating the
+   manifest.
+5. Disable routing to restore direct model calls. Do not delete the Gateway
+   or change its network during rollback. Clean up only through a separate
+   explicit operation.
+6. Reject any legacy `AI_GATEWAY_TYPE` value; do not alias or migrate APIM
+   configuration into the native Gateway.
 
-For existing deployments, keep `none` as the default. Enable a gateway only
-after its backend registrations, authorization, network paths and runtime
-configuration are ready. Changing the selection to `none` stops gateway
-use but retains a workload-created gateway for separate explicit removal.
-If safe retention cannot be guaranteed, block the change without deleting the
-gateway. Rollback must restore the prior coordinated runtime
-configuration and compatible components without deleting shared gateways or
-changing their network. Review private endpoint and managed resource ownership
-before reversing a new-gateway deployment. Detailed migration and recovery
-steps remain part of the specification.
+Live Azure validation and any resource mutation require explicit
+authorization. The specification-only PR does not authorize implementation
+deployment, release publication, or production changes.
 
 ## Compliance verification
 
-- Offline contracts cover both providers and all gateway type and mode
-  combinations, including unchanged `none` behavior, invalid inputs and
-  unsupported requested limits.
-- Authorization tests cover denied callers, credential isolation and
-  preservation of user-specific MCP permissions, including failure paths.
-- For each gateway, validate from the deployed agent a model call, MCP tool
-  discovery and an MCP tool call using private DNS with public ingress disabled.
-  The private integration is not complete or validated until all three pass.
-  Code may be prepared and reviewed while private validation is blocked.
-- Validate the supported non-isolated scenario separately. A public smoke
-  test, compilation, mocked tests or a successful deployment does not establish
-  private end-to-end parity.
-- Verify telemetry fields and redaction, applicable limits, migration and
-  rollback, and the exact cross-repository component versions.
+- Offline contracts prove `AI_GATEWAY_ENABLED=false` defaults, direct routing,
+  enabled selection, legacy-key rejection, new/existing ownership, and
+  equivalent Bicep/Terraform behavior.
+- Component tests prove Orchestrator and MCP NL2SQL use the Gateway for
+  supported model operations with no direct fallback.
+- Regression tests prove Foundry IQ Search-to-model and MCP/Toolbox tool flow
+  are unchanged.
+- Identity tests verify caller token audience, backend identity, credential
+  isolation, and least privilege.
+- Network checks verify only documented backend subnet delegation and region
+  requirements without changing any subnet. Private ingress remains blocked
+  until official evidence and authorized live validation exist.
+- Mocks, compilation, plans, public smoke tests, and a successful deployment
+  are not private deployed parity evidence.
 
 ## Documentation impact
 
-Update the central `Azure/AI-Landing-Zones` documentation with product
-selection, setup, identity, network prerequisites, preview status, limits,
-telemetry, costs, migration and verified limitations. This ADR records a
-proposed decision, not shipped behavior.
+Update the central `Azure/AI-Landing-Zones` documentation for the native
+Gateway model-routing behavior, configuration, identity, verified networking,
+limitations, and rollback. Preserve the engineering workflow diagram and keep
+it consistent with the accepted delivery steps. Mention APIM only to state its
+separate ownership boundary.
 
 ## Review trigger
 
-Review before implementation and again when preview networking, gateway
-authentication, MCP support, supported APIM networking modes, cost controls
-or regional availability change.
+Review when Microsoft publishes Gateway-specific private-ingress/DNS
+guidance, changes Gateway model/API or identity support, changes regional
+availability or preview/GA status, or when the component contract changes.
