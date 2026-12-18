@@ -1,76 +1,80 @@
-# Implementation Plan: Optional AI gateway
+# Implementation Plan: Native Azure AI Gateway model routing
 
-**Branch**: `feature/ai-gateway-architecture` | **Date**: 2026-12-14 | **Spec**: [spec.md](spec.md)
+**Branch**: `placerda-native-ai-gateway-scope` | **Date**: 2026-12-18 | **Spec**: [spec.md](spec.md)
 
 **Input**: Azure/agent-landing-zone#1023 and [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md)
 
 ## Summary
 
-Design opt-in Azure AI Gateway and APIM paths with new or administrator-owned
-existing gateways. Preserve `none` as the default. Route supported model and MCP
-operations through the selected gateway, protect delegated permissions, and
-fail closed where the required identity, routing or verification is unavailable.
-Do not treat this plan as proof that either product currently supports every path.
+Add one opt-in, default-off native Azure AI Gateway model-routing contract.
+Preserve `new` and `existing` ownership modes. Route supported Orchestrator and
+MCP NL2SQL model inference through the Gateway; keep Foundry IQ Search-to-model
+direct and MCP/Toolbox tool transport unchanged. APIM remains outside Agent LZ
+and belongs to the separate AI Gateway Landing Zone. Private ingress remains
+blocked pending authoritative Gateway-specific networking and DNS evidence.
+
+This feature is gated on review and merge of its specification-only PR.
 
 ## Technical Context
 
 **Language/Version**: Bicep, Terraform with the committed provider lock and
-module pins, Python and paired PowerShell/shell azd hooks. Use repository CI
-tool versions rather than introducing new pins in this specification.
+module pins, Python, and paired PowerShell/shell azd hooks. Use repository CI
+tool versions; do not add toolchain pins in the specification.
 
-**Primary Dependencies**: Azure AI Gateway, APIM, Foundry model and MCP
-backends, Entra ID, managed identity, private networking, monitoring, App
-Configuration and the orchestrator and MCP components pinned by `manifest.json`.
-Specific API versions, gateway-to-MCP authentication and product feature
-availability require the evidence gates in [research.md](research.md).
+**Primary Dependencies**: Dedicated Azure AI Gateway
+(`Microsoft.ApiManagement/aigateways`), Microsoft Foundry model backends,
+Entra ID, managed identity, App Configuration, workload monitoring, and the
+Orchestrator and MCP components pinned by `manifest.json`. API support for the
+required NL2SQL embedding operation and runtime token audiences must be
+verified before claiming those paths supported.
 
-**Storage**: Existing configuration, metadata and monitoring resources.
-No new state store is selected. Provider-safe retention of disabled
-workload-created gateways is a design gate, not an assumed Terraform behavior.
+**Storage**: Existing configuration, metadata, and monitoring resources. No
+new state store is selected.
 
 **Testing**: Bicep compiled contracts, Terraform native tests and interface
-checks, Python unit and integration tests with mocked Azure boundaries,
-PowerShell/shell hook parity, component contract tests and separate live Azure
-acceptance on both providers and gateway products.
+checks, Python unit/integration tests with mocked Azure boundaries,
+PowerShell/shell hook parity, component contract tests, and separately
+authorized live Azure acceptance.
 
-**Target Platform**: Azure with isolated and non-isolated paths. Private
-standalone networking and inbound Private Link have preview prerequisites.
+**Target Platform**: Azure. Gateway region and backend subnet requirements
+must be checked against current Microsoft documentation. Private Gateway
+ingress is blocked pending authoritative service-specific evidence.
 
 **Project Type**: Cross-repository infrastructure, runtime configuration,
-identity and deployment lifecycle.
+identity, and deployment lifecycle.
 
-**Performance Goals**: Do not invent traffic, latency or cost targets.
-Enforce only explicitly configured supported limits, prove their behavior,
-and report throttling and failures without silent bypass.
+**Performance Goals**: Do not invent traffic, latency, or cost targets.
+Enforce only explicitly configured supported limits; report throttling and
+failures without silent bypass.
 
-**Constraints**: `none` retains established behavior and creates no gateway.
-No direct fallback for enabled model or required MCP routes. User-delegated
-authorization must not become service-wide access. Do not expose backend
-credentials to agents. An existing gateway and its network are administrator
-owned. `none` after a managed gateway retains it or fails before deletion.
-Do not change delegation of reused or occupied subnets.
+**Constraints**: `AI_GATEWAY_ENABLED` defaults to false and preserves direct
+model routing. Reject supplied `AI_GATEWAY_TYPE`; do not map APIM to the
+native Gateway. Both new and existing Gateway ownership modes remain
+available. No direct fallback for enabled model calls. Foundry IQ
+Search-to-model and MCP/Toolbox tool transport remain unchanged. Do not create,
+redelegate, or alter subnets. Keep Gateway-created resources on disablement;
+cleanup is explicit. Do not deploy or run live validation without explicit
+authorization.
 
-**Scale/Scope**: One selected product and one ownership mode per workload.
-The existing gateway may be shared. This does not imply a limit on backend
-count or prescribe a cross-tenant topology.
+**Scale/Scope**: One native Gateway model-routing setting per workload. One
+selected ownership mode while enabled. No Agent LZ APIM deployment or APIM
+configuration.
 
 ## Constitution Check
 
 | Principle | Design gate |
 |---|---|
-| I. Repository boundaries | Foundation in both infrastructure providers. Provisioning and runtime stay with their existing owners. No component code is copied into this repository. |
-| II. Compatible contracts | Default behavior unchanged. Specify additive typed configuration and metadata with explicit label `agent-lz` and coordinated consumer rollout. |
-| III. Identity and confidentiality | Verify each direction separately, preserve user delegation and source RBAC, fail closed, use protected gateway-side credentials only when required. |
-| IV. Observable failures | Invalid, inaccessible, unsupported or unverifiable paths fail with actionable diagnostics and never silently use direct routes. |
-| V. Evidence | Require focused offline, security, lifecycle and exact-component integration evidence. Live private acceptance is separate and cannot be replaced by mocks. |
-| VI. Provider parity | Plan and validate both providers' defaults, resources, identity, network, outputs, metadata, runtime publication and full lifecycle. Any necessary difference needs explicit maintainer approval. |
-| Documentation | Update affected central documentation in the coordinated implementation, not as a claim of shipped behavior in this spec. |
-| Architecture | ADR-0046 is proposed. Complete evidence and maintainer review before implementation. This spec-only PR must merge before implementation starts. |
+| I. Repository boundaries | Agent LZ owns foundation/configuration; Orchestrator and MCP own runtime model calls. No component code is copied into Agent LZ. |
+| II. Compatible contracts | Define typed `AI_GATEWAY_ENABLED=false`, publish under `agent-lz`, and coordinate every consumer. Reject the unshipped provider enum rather than aliasing it. |
+| III. Identity and confidentiality | Verify caller token audience and backend identity separately; prefer managed identity; never expose backend credentials. Keep MCP/Toolbox authorization unchanged. |
+| IV. Observable failures | Invalid, inaccessible, unsupported, or unverified enabled model paths fail actionably and never silently use direct endpoints. |
+| V. Evidence | Require focused offline, security, lifecycle, and exact-component evidence. Live Azure/private validation is separate, explicitly authorized, and cannot be replaced by mocks. |
+| VI. Provider parity | Implement Bicep and Terraform together; compare defaults, resources, identity, network, outputs, App Configuration, and lifecycle. |
+| Documentation | Update affected central AI Landing Zones pages with shipped behavior; preserve the engineering workflow diagram. |
+| Architecture | ADR-0046 must record the native-only boundary and evidence-based network blocker before implementation. |
 
-Post-design review: no principle is waived. Capability support, lifecycle
-retention, delegated MCP authorization and live private validation remain
-explicit blocking evidence gates. An unsupported product capability is not
-silently treated as implemented or as a provider parity exception.
+No principle is waived. Native Gateway API/embedding support, caller identity,
+private ingress, and provider-safe resource retention remain evidence gates.
 
 ## Project Structure
 
@@ -92,52 +96,46 @@ docs/adr/ADR-0046-optional-ai-gateway.md
 ### Implementation and evidence boundaries
 
 ```text
-main.parameters.json
-infra/bicep/main.bicep and focused gateway/network/security modules
-infra/terraform/ and infra/terraform/tests/
-infra/shared/ and infra/tests/contracts/
-config/deployment/ and focused gateway setup
-scripts/preProvision.* and scripts/postProvision.*
-tests/ and affected shared lifecycle tests
-Azure/agent-app-orchestrator and Azure/agent-app-mcp
-Azure/AI-Landing-Zones documentation source
+Agent LZ: main.parameters.json, infra/bicep/, infra/terraform/,
+          config/deployment/, scripts/, tests/
+Azure/agent-app-orchestrator: src/native/, tests/
+Azure/agent-app-mcp: src/tools/nl2sql/, tests/
+Azure/AI-Landing-Zones: affected central documentation source and diagram
 ```
 
-The list identifies owners, not permission to change these paths in the
-specification PR. Product registration and workload application changes must
-respect the foundation/application boundary. New shared wire contracts, if
-needed, require versioning and integrity updates in implementation.
+This file is a design artifact, not permission to edit implementation paths.
 
 ## Implementation Approach
 
-1. Establish capability and security evidence for each selected product,
-   gateway direction and MCP transport. Record unsupported paths, requested
-   limits and unavailable telemetry. Resolve provider-safe retention before
-   creating resources. Stop for maintainer review when a required path has no
-   proven compliant design.
-2. Define typed provider-neutral inputs, selection semantics and metadata.
-   Cover `none`, both enabled types and both ownership modes, including
-   invalid combinations, conflict checks, independent local-model deployment
-   selection and equivalent runtime configuration modes.
-3. Implement Bicep and Terraform resource ownership, private networking and
-   scoped identity in the same coordinated change. Preserve APIM Standard v2
-   reservation and use a separate compatible standalone subnet. Correct
-   ADR-0027 wording as part of implementation. Never mutate existing gateways.
-4. Configure and verify new or existing routes and supported policies, using
-   gateway-side credential references if required. Fail closed if capability
-   or verification is unavailable. Publish no sensitive data in outputs.
-5. Coordinate runtime changes in the pinned-component repositories. Validate
-   both model and MCP paths, transport and audience behavior, user permission
-   preservation and no direct fallback. Pin only the validated combination.
-6. Exercise both provider contracts and PowerShell/shell hooks, then live
-   non-isolated and private scenarios separately. Keep preview blockers visible.
-   Update operator guidance and produce migration and rollback evidence.
+1. Reconcile the merged spec-only baseline with the clarified scope, verify the
+   exact current component pins, and document Gateway API, chat/embedding,
+   authentication, and network evidence. Stop for a maintainer decision if a
+   required capability cannot be supported safely.
+2. Define one typed Boolean contract (`AI_GATEWAY_ENABLED`, default false),
+   ownership mode and non-secret endpoint/resource identifiers. Define
+   explicit rejection for legacy `AI_GATEWAY_TYPE`. Confirm an absent or false
+   value preserves every current direct model route.
+3. Implement Bicep and Terraform together for the new/existing ownership modes,
+   least-privilege identity, outputs, and lifecycle. Do not provision APIM or
+   alter any subnet. Only accept an already compatible backend subnet when
+   private backend connectivity is required.
+4. Coordinate Orchestrator model routing and MCP NL2SQL model inference.
+   Preserve Foundry IQ Search-to-model, MCP/Toolbox tool transport, user
+   authorization, and no-direct-fallback behavior. Keep any unsupported
+   embedding operation blocked.
+5. Add focused offline provider, configuration, and component regressions.
+   Verify controls and telemetry only where the native Gateway documents real
+   support. Map acceptance criteria to evidence and explicit blockers.
+6. Update central operator documentation in the same coordinated delivery.
+   Preserve the engineering workflow diagram and update depicted steps only
+   when the supported workflow changes.
+7. Request explicit authorization before live Azure validation. Do not report
+   private ingress or deployed parity as validated until authoritative network
+   prerequisites and live evidence exist.
 
 ## Complexity Tracking
 
-Both infrastructure providers and multiple runtime repositories are required
-by the requested product and security boundaries. Their complexity does not
-justify deferring provider parity or relaxing identity and private validation.
-No additional persistent state or credential-distribution mechanism has been
-approved. If a safe retention implementation requires one, return to the
-maintainer before adoption.
+This feature crosses both infrastructure providers and two runtime consumers.
+The complexity is required by the existing repository boundaries; it does not
+justify deferring provider parity or weakening identity requirements. No
+private-ingress design or subnet allocation is approved by this plan.

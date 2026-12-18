@@ -1,24 +1,27 @@
 # Validation guide
 
-This guide describes future validation after implementation. It does not claim
-these checks have been executed or that any gateway integration exists today.
+This guide describes validation after implementation. It does not claim that
+the feature is implemented, deployed, or live-validated.
 
 ## Prerequisites
 
-- An approved specification and ADR, coordinated component changes and an
-  authorized Azure test subscription and operator.
-- Existing repository toolchain, locked Terraform providers and Bicep registry
-  dependencies. No credentials or generated environment values in source.
-- For private standalone AI Gateway validation, inbound Private Link preview
-  enabled in the subscription and private client connectivity. If unavailable,
-  record the private result as blocked.
-- A disposable test workload and explicit permission before creating, changing
-  or deleting any Azure resources. An existing centralized gateway and its
-  network remain administrator-owned.
+- The native-only specification and ADR have been reviewed and merged before
+  implementation begins.
+- Agent LZ, Orchestrator, and MCP changes use a compatible component
+  combination; the exact pins are recorded from `manifest.json` and the
+  component PRs.
+- Existing repository toolchains and the committed Terraform provider lock
+  and module pins are used. Do not add credentials or generated environment
+  values to source.
+- Explicit authorization is required before creating, changing, or deleting
+  Azure resources or running live Azure validation.
+- Private Gateway ingress and Gateway-specific DNS remain blocked until
+  authoritative Microsoft guidance establishes the supported setup. Do not
+  create, redelegate, or alter subnets.
 
-## Offline provider and shared checks
+## Offline validation
 
-From the repository root, after the implementation has added focused tests:
+From the Agent LZ repository root, after focused tests have been added:
 
 ```powershell
 pwsh -NoProfile -File infra\tests\Invoke-OfflineContracts.ps1
@@ -26,35 +29,46 @@ terraform -chdir=infra\terraform fmt -check
 terraform -chdir=infra\terraform init -backend=false -lockfile=readonly
 terraform -chdir=infra\terraform validate
 terraform -chdir=infra\terraform test
-python -m pytest tests\test_terraform_interface.py -q
+python -m pytest tests\test_deployment_inputs.py tests\test_deployment_modes.py -q
 ```
 
-Run the relevant component tests and both PowerShell and shell hook tests
-identified by the implementation. Confirm Terraform discovers the intended
-tests and produces a nonzero test count. Verify the matrix in
-[gateway-contract.md](contracts/gateway-contract.md), fail-closed access,
-retention on `none`, direct-route rejection, identity, limits and telemetry.
-These checks do not prove deployed Azure parity.
+Run the relevant existing hook checks for both PowerShell and shell if
+lifecycle hooks change. In `Azure/agent-app-orchestrator`, run the focused
+native runtime tests covering `src/native/agent.py` and `src/native/config.py`.
+In `Azure/agent-app-mcp`, run the focused NL2SQL model runtime tests in
+`tests/test_models_runtime.py`.
 
-## Live acceptance
+Verify the contract matrix: default/false direct routing; true new/existing
+Gateway routing; explicit rejection of every legacy `AI_GATEWAY_TYPE` value;
+no direct fallback; unchanged Foundry IQ Search-to-model; unchanged
+MCP/Toolbox tool transport; and the same supported defaults and behavior in
+Bicep and Terraform. Confirm the Terraform suite discovers the intended tests
+and reports a nonzero test count. Offline checks do not prove deployed Azure
+parity or private connectivity.
 
-1. Record approved target, product, mode, provider, region, network settings,
-   non-sensitive resource identifiers and exact component commits or tags.
-   Never publish private environment names or credentials.
-2. With no gateway and with type `none`, verify the current runtime behavior
-   and absence of gateway creation.
-3. For each product and each provider, test new and existing ownership modes
-   against administrator-prepared backends. Confirm no mutation of an existing
-   gateway. Exercise authorized and unauthorized model and MCP paths.
-4. In a private environment, resolve the gateway hostname privately and verify
-   public ingress is disabled. From the deployed agent, perform one model call,
-   MCP discovery and one MCP invocation. Record each result separately.
-5. Verify user-specific MCP denial, gateway-side credential isolation,
-   available call/outcome telemetry and configured supported limits. Record
-   unavailable dimensions and blocked or unsupported capabilities explicitly.
-6. Test non-isolated connectivity independently. Verify safe update, retry,
-   retention when selecting `none`, rollback and separately authorized cleanup.
+## Live acceptance gate
 
-If any prerequisite or operation fails, record the affected row as blocked or
-failed with evidence. A public smoke test, mock, deployment success or DNS
-lookup alone does not establish private validation.
+Run only after explicit user authorization and after the required
+Gateway-specific service, identity, and network prerequisites are
+authoritatively established.
+
+1. Record approved target, Gateway ownership mode, region, non-sensitive
+   resource identifiers, and exact component commits/tags. Do not publish
+   private environment names or credentials.
+2. With the setting omitted/false, verify direct model behavior and absence of
+   Gateway calls/resources.
+3. For each supported model operation, verify the enabled route through a
+   new and an administrator-configured existing Gateway. Confirm the existing
+   Gateway and its network are not changed.
+4. Verify caller authentication, Gateway-to-model identity, backend
+   credential isolation, call/outcome telemetry, and supported configured
+   limits.
+5. Verify Foundry IQ Search-to-model and MCP/Toolbox tool transport remain
+   unchanged.
+6. Test disablement, retry, retention, rollback, and separately authorized
+   Gateway cleanup.
+7. Keep private ingress and private validation marked blocked until the
+   Gateway-specific inbound Private Link and DNS evidence gate is resolved.
+
+A public smoke test, mock, deployment success, or DNS lookup alone is not
+private validation. Record missing prerequisites as blocked, not passed.

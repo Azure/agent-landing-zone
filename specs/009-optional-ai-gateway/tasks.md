@@ -1,126 +1,119 @@
 ---
-description: "Implementation tasks for optional AI gateway"
+description: "Implementation tasks for native Azure AI Gateway model routing"
 ---
 
-# Tasks: Optional AI gateway
+# Tasks: Native Azure AI Gateway model routing
 
 **Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md),
-[data-model.md](data-model.md), [gateway contract](contracts/gateway-contract.md)
+[data-model.md](data-model.md), [Gateway contract](contracts/gateway-contract.md),
 and [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md).
 
-**Gate**: This is a specification-only change. Do not start implementation
-until the spec-only PR merges into `develop`, the ADR is reviewed, and the
-relevant capability and safety gates are resolved. Required tests are part of
-the feature, not optional. Never mark blocked live evidence as passed.
+**Gate**: This package is specification-only. Do not start implementation
+until its spec-only PR is reviewed and merged. Do not open a PR without an
+explicit request. Do not deploy or run Azure validation without explicit
+authorization. Private ingress remains blocked pending authoritative
+Gateway-specific evidence.
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm the merged specification, ADR review and current component pins in `manifest.json`; record exact versions and implementation ownership in `specs/009-optional-ai-gateway/research.md`.
-- [ ] T002 [P] Inspect central documentation references in `Azure/AI-Landing-Zones` and record affected pages in `specs/009-optional-ai-gateway/research.md`.
-- [ ] T003 [P] Verify product and region capability, actual runtime model protocol and all three identity paths against `specs/009-optional-ai-gateway/research.md`; record exact evidence and explicit blockers before claiming support.
+- [ ] T001 Confirm the merged spec-only decision, current component pins in `manifest.json`, and implementation owners in `specs/009-optional-ai-gateway/research.md`.
+- [ ] T002 [P] Identify affected central documentation source pages and the engineering workflow diagram in `Azure/AI-Landing-Zones`; record their exact paths in `specs/009-optional-ai-gateway/research.md`.
+- [ ] T003 [P] Verify native Gateway chat, embedding, caller identity, and regional support against the pinned Orchestrator/MCP component contracts and current first-party documentation; record blockers in `specs/009-optional-ai-gateway/research.md`.
 
-## Phase 2: Foundational gates
+## Phase 2: Foundational contracts
 
-- [ ] T004 Prove or design safe provider-native retention of workload-created gateways when selecting `none`, including Terraform plan/apply and Bicep update behavior, in `specs/009-optional-ai-gateway/research.md`; stop for maintainer review if safe retention cannot be demonstrated.
-- [ ] T005 Prove the MCP identity and authorization design using two differently authorized users against the actual pinned component boundaries documented in `specs/009-optional-ai-gateway/research.md`; if unsupported, retain the affected path as blocked.
-- [ ] T006 Define compatible runtime publication, output and metadata contracts, migration ordering and rollback in `specs/009-optional-ai-gateway/contracts/gateway-contract.md`; do not invent unsupported service capabilities or expose secrets.
-- [ ] T007 Add both-provider invalid selection and identity contract tests in `infra/tests/contracts/` and `infra/terraform/tests/` for the six combinations in `specs/009-optional-ai-gateway/contracts/gateway-contract.md`.
-- [ ] T008 Implement typed selection bindings in `main.parameters.json`, `infra/bicep/main.bicep`, `infra/terraform/variables.tf` and `config/deployment/input_types.py`, following [Gateway selection.type, Gateway selection.mode and Gateway selection.endpoint and resource ID](data-model.md#gateway-selection).
-- [ ] T009 Implement parity for supported configuration modes and network prerequisites in `config/deployment/`, `infra/bicep/main.bicep` and `infra/terraform/`, following [Gateway selection.runtime configuration mode and Gateway selection.network](data-model.md#gateway-selection). Reject insecure or unsupported combinations.
-- [ ] T010 Implement provider-neutral non-secret metadata and `agent-lz` publication in `config/deployment/`, `infra/bicep/main.bicep` and `infra/terraform/`, with matching consumers and contract integrity updates if a versioned schema changes.
+- [ ] T004 Define the typed `AI_GATEWAY_ENABLED` default, ownership mode, endpoint/resource identity, legacy-key failure, and `agent-lz` publication contract in `specs/009-optional-ai-gateway/contracts/gateway-contract.md` and `specs/009-optional-ai-gateway/data-model.md`.
+- [ ] T005 Add Bicep and Terraform contract tests for default-off direct routing, enabled selection, invalid configuration, and legacy-key rejection in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [ ] T006 Prove no subnet creation, redelegation, or alteration in the native Gateway contract and provider tests in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [ ] T007 Resolve Gateway caller identity, token audience, and required chat/embedding API support for the exact component versions in `specs/009-optional-ai-gateway/research.md`; block unsupported paths before implementation.
 
-**Checkpoint**: Affected product paths have evidence, and unknown identity,
-retention or security behavior cannot silently authorize implementation.
+## Phase 3: User Story 1 - Preserve direct model routing by default (P1)
 
-## Phase 3: User Story 1 - Preserve deployments without a gateway (P1)
+**Goal**: Preserve all existing direct model behavior when Gateway routing is absent or false.
 
-**Independent test**: Omitted and `none` selection preserve existing behavior
-with no gateway created. Switching to `none` retains a managed gateway.
+**Independent Test**: `AI_GATEWAY_ENABLED` omitted/false produces direct model requests and no Gateway creation or calls.
 
-- [ ] T011 [P] [US1] Add compiled Bicep and Terraform regression tests for default `none`, both ignored mode values and no new gateway resources in `infra/tests/contracts/` and `infra/terraform/tests/`.
-- [ ] T012 [P] [US1] Add retention, no-delete and failed-inventory lifecycle regressions in `infra/terraform/tests/`, `infra/tests/contracts/` and `tests/`.
-- [ ] T013 [US1] Implement and validate default-off and safe retention behavior in `infra/bicep/main.bicep` and `infra/terraform/`; stop before destructive plans when ownership or retention is uncertain.
-- [ ] T014 [US1] Preserve independent `deployModelDeployments` behavior and existing model metadata in `infra/tests/contracts/Test-ExternalGatewayModelFreeContract.ps1` and `infra/terraform/tests/`.
+- [ ] T008 [P] [US1] Add provider regressions for the false default and absence of Gateway resources in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [ ] T009 [P] [US1] Add configuration regressions for default false and actionable failure on `AI_GATEWAY_TYPE` in `tests/test_deployment_inputs.py` and `tests/test_deployment_modes.py`.
+- [ ] T010 [US1] Implement equivalent default-off settings and outputs in `main.parameters.json`, `infra/bicep/main.bicep`, and `infra/terraform/variables.tf`.
+- [ ] T011 [US1] Publish the typed runtime setting through `config/deployment/ai_gateway.py` using App Configuration label `agent-lz`, preserving direct model configuration when disabled.
 
-## Phase 4: User Story 2 - Use a workload-specific gateway (P1)
+## Phase 4: User Story 2 - Use the native Gateway (P1)
 
-**Independent test**: Create each supported product with a verified model
-route and MCP route, then reject unsupported identities and bypass attempts.
+**Goal**: Support new workload-owned and existing administrator-owned native Gateways without any APIM mode.
 
-- [ ] T015 [P] [US2] Add resource, scoped identity, route and no-secret contracts in `infra/tests/contracts/` and `infra/terraform/tests/` for both gateway products.
-- [ ] T016 [P] [US2] Add agent-to-gateway, gateway-to-model and gateway-to-MCP positive and negative tests in `Azure/agent-app-orchestrator/tests/` and `Azure/agent-app-mcp/tests/`, including two-user authorization and no direct fallback.
-- [ ] T017 [US2] Implement new-gateway foundation and least-privilege RBAC in `infra/bicep/`, `infra/terraform/` and `infra/shared/` using only product APIs and identities verified by T003 and T005.
-- [ ] T018 [US2] Implement new-gateway backend registration, protected credentials, route verification and explicit errors in focused `config/deployment/` modules and both `scripts/postProvision` variants.
-- [ ] T019 [US2] Coordinate compatible model and MCP routing in `Azure/agent-app-orchestrator/src/` and `Azure/agent-app-mcp/src/`, preserving user permissions and blocking unverified paths.
-- [ ] T020 [US2] Update shared contract fixtures and exact component compatibility tests in `contracts/`, `tests/` and the affected runtime repositories if implementation changes a versioned boundary.
+**Independent Test**: New mode creates only the native Gateway; existing mode validates the supplied Gateway without mutation.
 
-## Phase 5: User Story 3 - Connect to an existing gateway (P1)
+- [ ] T012 [P] [US2] Add Bicep contract tests for native Gateway resource ownership, new/existing inputs, identity, outputs, and no subnet mutation in `infra/tests/contracts/Test-AiGatewayContract.ps1`.
+- [ ] T013 [P] [US2] Add Terraform tests for new/existing Gateway ownership, validation, and no mutation of administrator-owned resources in `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [ ] T014 [US2] Implement only the dedicated `Microsoft.ApiManagement/aigateways` resource and verified outputs in `infra/bicep/main.bicep`; do not deploy `Microsoft.ApiManagement/service`.
+- [ ] T015 [US2] Implement equivalent Terraform Gateway ownership and outputs in `infra/terraform/main.tf`, preserving `infra/terraform/.terraform.lock.hcl` and explicit module pins.
+- [ ] T016 [US2] Implement Gateway backend registration, safe identity, and actionable capability errors in `config/deployment/ai_gateway.py`.
 
-**Independent test**: Validate an administrator-configured endpoint and
-resource ID without creating, changing or deleting the shared gateway.
+## Phase 5: User Story 3 - Keep distinct retrieval and tool flows separate (P1)
 
-- [ ] T021 [P] [US3] Add both-provider tests for existing gateway inputs, wrong resource type, endpoint mismatch, inaccessible or incomplete routes and zero shared-resource mutation in `infra/tests/contracts/` and `infra/terraform/tests/`.
-- [ ] T022 [P] [US3] Add administrator-owned gateway validation and failure-path tests in `tests/` for `config/deployment/`.
-- [ ] T023 [US3] Implement read-only verification and actionable diagnostics in `config/deployment/`, `scripts/preProvision.ps1` and `scripts/preProvision.sh`, with no modification of existing gateways or their networks.
-- [ ] T024 [US3] Validate existing mode endpoint and resource identity consistently in `infra/bicep/main.bicep` and `infra/terraform/` against [Gateway selection.endpoint and resource ID](data-model.md#gateway-selection).
+**Goal**: Route supported model inference while preserving Foundry IQ Search-to-model and MCP/Toolbox tool behavior.
 
-## Phase 6: User Story 5 - Validate private and non-isolated connectivity (P1)
+**Independent Test**: Only the agreed Orchestrator and MCP NL2SQL model calls change when the setting is true; Foundry IQ and tool flows do not.
 
-**Independent test**: From a deployed agent, perform all three operations via
-private DNS with public gateway ingress disabled for each gateway product.
+- [ ] T017 [P] [US3] Add Orchestrator tests for direct mode, Gateway model routing, token refresh, and no direct fallback in `Azure/agent-app-orchestrator/tests/test_native_runtime.py`.
+- [ ] T018 [P] [US3] Add MCP NL2SQL chat/embedding route tests and capability failure behavior in `Azure/agent-app-mcp/tests/test_models_runtime.py`.
+- [ ] T019 [US3] Implement the typed Gateway model route in `Azure/agent-app-orchestrator/src/native/config.py` and `Azure/agent-app-orchestrator/src/native/agent.py` without changing `src/native/knowledge.py` Foundry IQ routing or `src/native/tools.py` Toolbox transport.
+- [ ] T020 [US3] Implement the MCP NL2SQL model route in `Azure/agent-app-mcp/src/tools/nl2sql/config.py` and `Azure/agent-app-mcp/src/tools/nl2sql/models.py`; block any required unsupported model operation without direct fallback.
+- [ ] T021 [US3] Add regressions proving Foundry IQ Search-to-model and MCP/Toolbox tool discovery/invocation remain unchanged in `Azure/agent-app-orchestrator/tests/test_native_runtime.py` and `Azure/agent-app-mcp/tests/test_models_runtime.py`.
 
-- [ ] T025 [P] [US5] Add provider networking contracts for APIM Standard v2, standalone preview, custom dedicated subnet, private endpoints, DNS and forbidden re-delegation in `infra/tests/contracts/` and `infra/terraform/tests/`.
-- [ ] T026 [P] [US5] Add preflight and lifecycle parity tests for unsupported regions, preview registration, wrong delegation and existing gateway no-mutation in `infra/tests/scripts/` and `tests/`.
-- [ ] T027 [US5] Implement equivalent supported isolated and non-isolated networks in `infra/bicep/` and `infra/terraform/`; use Standard v2 as APIM private reference and keep Premium v2 unclaimed until its chosen mode is validated.
-- [ ] T028 [US5] Reconcile Premium v2 delegation and networking language in `docs/adr/ADR-0027-architecture-subnet-layout.md` as part of implementation.
-- [ ] T029 [US5] With explicit Azure authorization, run the three deployed-agent private operations per product and provider in `specs/009-optional-ai-gateway/quickstart.md`; report unavailable preview access as blocked and retain evidence without private names.
-- [ ] T030 [US5] Verify authorized non-isolated scenarios separately and record their evidence in `specs/009-optional-ai-gateway/quickstart.md`; do not use it as private-path proof.
+## Phase 6: User Story 5 - Know the verified network boundary (P1)
+
+**Goal**: Validate only documented backend subnet prerequisites and keep private ingress blocked until authoritative support is established.
+
+**Independent Test**: A supplied compatible backend subnet is validated without mutation; no unsupported inbound private or DNS claim is made.
+
+- [ ] T022 [P] [US5] Add provider tests for optional `backend.subnet`, `Microsoft.App/environments` delegation, same-region validation, and no subnet mutation in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [ ] T023 [US5] Keep private ingress and private end-to-end tests blocked in `specs/009-optional-ai-gateway/quickstart.md` until official Gateway-specific endpoint/DNS prerequisites are available.
 
 ## Phase 7: User Story 4 - Govern usage and investigate calls (P2)
 
-**Independent test**: Enforce supported configured limits, reject unsupported
-ones and observe call/outcome records without sensitive content by default.
+**Goal**: Expose only verified model limits and telemetry without implying unsupported enforcement.
 
-- [ ] T031 [P] [US4] Add provider and setup tests for supported request/token/cost controls, unsupported requested limits, no new default limits and product-specific concurrency behavior in `infra/terraform/tests/`, `infra/tests/contracts/` and `tests/`.
-- [ ] T032 [P] [US4] Add call/outcome telemetry, available attribution, unavailable dimension and redaction tests in `tests/` and affected `Azure/agent-app-orchestrator/tests/` and `Azure/agent-app-mcp/tests/`.
-- [ ] T033 [US4] Implement verified limits and attribution controls for each gateway in `infra/bicep/`, `infra/terraform/` and focused `config/deployment/`; reject unsupported requests rather than implying enforcement.
-- [ ] T034 [US4] Connect gateway telemetry to workload monitoring in `infra/bicep/` and `infra/terraform/`, with explicit failure when mandatory call/outcome capture cannot be established.
+**Independent Test**: Supported controls have observable enforcement; unsupported controls fail; call/outcome data excludes sensitive content by default.
 
-## Phase 8: Cross-cutting completion
+- [ ] T024 [P] [US4] Add focused tests for supported/unsupported model limits and available telemetry fields in `tests/test_ai_gateway_policy.py`.
+- [ ] T025 [US4] Implement verified Gateway model controls and monitoring publication in `infra/bicep/main.bicep`, `infra/terraform/main.tf`, and `config/deployment/ai_gateway.py`.
 
-- [ ] T035 Run the real provider, shared, Python and paired hook checks in `specs/009-optional-ai-gateway/quickstart.md`, retaining per-provider results and unverified scenarios.
-- [ ] T036 Verify upgrade, repeat deployment, mode change, retained gateway, safe rollback and authorized cleanup for both providers in `specs/009-optional-ai-gateway/quickstart.md`.
-- [ ] T037 Update the affected central `Azure/AI-Landing-Zones` documentation for supported behavior, configuration, limits, monitoring, preview, network, security, cost and migration identified by T002.
-- [ ] T038 Record compatible component commits or tags and validate them together before updating `manifest.json`; coordinate release and rollback order without publishing a release.
-- [ ] T039 Map every acceptance criterion in `specs/009-optional-ai-gateway/spec.md` to its evidence or blocker and obtain maintainer approval for any required provider difference.
+## Phase 8: Polish and cross-cutting completion
+
+- [ ] T026 Update the affected documentation pages enumerated in `specs/009-optional-ai-gateway/research.md` under `Azure/AI-Landing-Zones/docs/`, register new pages in `Azure/AI-Landing-Zones/mkdocs.yml`, and retain the engineering workflow diagram.
+- [ ] T027 Run the established offline contract, Terraform, Python, and affected component checks documented in `specs/009-optional-ai-gateway/quickstart.md`.
+- [ ] T028 Verify both-provider compatibility, upgrade, disablement, retention, rollback, and explicit cleanup in `specs/009-optional-ai-gateway/quickstart.md`.
+- [ ] T029 Record exact compatible component commits/tags and acceptance evidence in `specs/009-optional-ai-gateway/research.md`; update compatible pins in `manifest.json` only after acceptance evidence is complete, and do not publish or deploy.
+- [ ] T030 Obtain explicit authorization before any live Azure validation; record private ingress as blocked in `specs/009-optional-ai-gateway/quickstart.md` until its authoritative evidence gate is resolved.
 
 ## Dependencies and execution order
 
-- T001 and T002-T003 establish current inputs and independent investigation.
-- T004-T006 are blocking security, lifecycle and contract gates. T007-T010
-  depend on the resolved contracts and block story implementation.
-- US1 establishes safe default and retention. US2 and US3 share foundational
-  contracts but have separate new/existing ownership tests. US5 depends on
-  relevant US2 or US3 routes before live validation. US4 depends on verified
-  product capabilities and actual route implementations.
-- Within each story, write focused tests before implementation. Do not run
-  competing edits on the same files in parallel. Tasks marked `[P]` can run
-  concurrently only after their prerequisites and on distinct files.
-- Cross-cutting completion requires all applicable story work and evidence.
-  An unavailable private preview keeps the corresponding acceptance blocked.
+- T001-T003 establish current versions, owners, documentation, and capability
+  evidence.
+- T004-T007 are blocking contract and identity gates. T008-T011 establish the
+  unchanged default before any enabled route is implemented.
+- US2 creates or validates the Gateway. US3 consumes the shared contract;
+  chat and embedding operations are independently gated. Foundry IQ and
+  MCP/Toolbox remain regression-tested unchanged flows.
+- US5 does not create or alter subnets. Private ingress stays blocked unless
+  the evidence gate is resolved with authoritative Microsoft guidance.
+- T026-T030 depend on the applicable implementation and offline checks.
+  Live validation remains a separate authorization gate.
 
 ## Parallel examples
 
-- US1: T011 and T012 can prepare separate default and retention tests.
-- US2: T015 and T016 can prepare separate provider and component tests.
-- US3: T021 and T022 can prepare separate infrastructure and setup tests.
-- US5: T025 and T026 can prepare separate network and lifecycle tests.
-- US4: T031 and T032 can prepare separate policy and telemetry tests.
+- T008 and T009 can prepare separate provider and configuration regressions.
+- T012 and T013 can prepare Bicep and Terraform contract tests on distinct
+  files after T004.
+- T017 and T018 can prepare Orchestrator and MCP model tests after T007.
 
 ## Implementation strategy
 
-Start with the safety gates and unchanged default, then implement independently
-testable new and existing ownership paths with both providers together. Add
-private networking and supported governance. No individual increment may be
-presented as complete gateway support until its required routing, identity,
-provider parity and applicable deployed evidence have passed.
+Start with default-off behavior and typed cross-repository contract. Implement
+the native Gateway new/existing paths with both providers together, then
+coordinate Orchestrator and MCP NL2SQL model inference. Keep unsupported model
+operations and private ingress blocked rather than bypassing to direct routes.
+Complete offline evidence and documentation before separately authorized live
+validation.
