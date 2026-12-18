@@ -162,7 +162,7 @@ class PrepareReleaseTests(unittest.TestCase):
                         if scenario == "ref-mismatch":
                             return {"ref": data["ref"], "object": {"sha": "d" * 40}}
                         return {"ref": data["ref"], "object": {"sha": data["sha"]}}
-                    self.fail(f"Unexpected write: {path}")
+                    raise self.failureException(f"Unexpected write: {path}")
 
                 original = Path.cwd()
                 output = io.StringIO()
