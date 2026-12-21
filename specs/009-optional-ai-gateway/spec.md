@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: Azure/agent-landing-zone#1023 and maintainer decisions recorded in [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md).
+**Input**: Azure/agent-landing-zone#1023, [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md), and proposed [ADR-0050](../../docs/adr/ADR-0050-ai-gateway-owned-resource-cleanup.md).
 
 ## Clarifications
 
@@ -19,6 +19,13 @@
 - The single opt-in is `AI_GATEWAY_ENABLED`, default `false`. When false, preserve current direct model routing; when true, use the native Gateway for supported model-inference requests.
 - Microsoft documents `backend.subnet` for Gateway-to-backend private connectivity, requiring delegation to `Microsoft.App/environments` and the Gateway region, without a documented CIDR size. Do not create, redelegate, or alter any subnet. The existing APIM reservation is not a native Gateway subnet and must not be reused.
 - Gateway-specific inbound Private Link, private DNS, and preview/GA prerequisites are not established by the reviewed official documentation. Mark private ingress and private end-to-end validation blocked until authoritative Gateway-specific guidance is available. Do not infer service GA status from an ARM API version.
+
+### Session 2026-12-20
+
+- Q: What does disabling Gateway routing do to resources? -> A: It first restores direct model routing, then removes only the Agent LZ-owned native Gateway when the prior ownership mode was `new`. Agent LZ creates the required Gateway caller/backend role assignments when enabling `new` mode but does not explicitly delete them on disable; stale assignments may require manual cleanup. It never deletes Foundry accounts or deployments, resource groups, networks, subnets, private endpoints, or unrelated role assignments. In `existing` mode, disabling stops Gateway calls and leaves the Gateway and its administrator-owned access unchanged.
+- Provider lifecycle must prove Gateway ownership before deletion. Bicep must use a Gateway-only deployment stack with resource deletion enabled and resource-group deletion detached; Terraform may destroy only the Gateway while retaining role-assignment state. Do not use ARM complete mode or broad cleanup. If ownership cannot be proven, fail closed and leave the Gateway untouched.
+- This lifecycle clarification requires a reviewed and merged spec-only PR before implementation.
+- The caller and backend roles are distinct assignments. The selected lifecycle does not explicitly delete either one on disable; verify provider behavior and document stale-assignment recovery before implementation.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -35,7 +42,8 @@ An operator deploys or updates a workload without opting in and retains the curr
 1. **Given** `AI_GATEWAY_ENABLED` is omitted or `false`, **When** the workload handles a model inference request, **Then** it uses the current direct route and does not create or call an Azure AI Gateway.
 2. **Given** `AI_GATEWAY_ENABLED` is false, **When** Foundry IQ performs Search-to-model work or MCP/Toolbox handles tools, **Then** those existing flows remain unchanged.
 3. **Given** any value is supplied for legacy `AI_GATEWAY_TYPE`, **When** configuration is validated, **Then** it fails with an actionable migration message rather than being ignored or translated.
-4. **Given** a workload-created Gateway is disabled, **When** the workload is updated, **Then** it stops routing through the Gateway but does not delete the Gateway; removal is a separate explicit operation.
+4. **Given** a workload-created Gateway is disabled, **When** the workload is updated, **Then** direct model routing is restored before only the Agent LZ-owned Gateway is removed. Agent LZ does not explicitly delete its Gateway-related role assignments; stale assignments may remain for operator cleanup. No Foundry account/deployment, resource group, network, subnet, private endpoint, or unrelated role assignment is removed.
+5. **Given** an administrator-owned Gateway is selected, **When** Gateway routing is disabled, **Then** the workload stops calling it without deleting or changing the Gateway or its administrator-owned access.
 
 ### User Story 2 - Use the native Gateway (Priority: P1)
 
@@ -107,7 +115,8 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - Private ingress, Gateway-specific private DNS, or regional/preview prerequisites cannot be verified from authoritative sources.
 - A deployment has no App Configuration store or cannot securely provide equivalent runtime settings.
 - The selected Gateway is shared, its routes are changed externally, or a retry follows partial provisioning.
-- A workload-created Gateway is disabled or omitted from a subsequent deployment. Retention must not rely on unverified provider behavior.
+- A prior Gateway resource is missing from provider ownership state or a deployment stack is out of sync; Gateway cleanup must fail closed rather than infer ownership from a name or tag. Required role-assignment principals and scopes must be verified before creation.
+- Disablement follows a partial cleanup failure; direct routing remains selected and a retry removes only the remaining Agent LZ-owned Gateway resources.
 - A required model operation fails; enabled model routing must not switch to a direct endpoint.
 
 ## Requirements *(mandatory)*
@@ -127,7 +136,7 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - **FR-011**: Runtime configuration MUST use App Configuration in the standard mode and an equivalent secure mechanism in other supported modes. Unsafe or unsupported configuration modes MUST fail explicitly.
 - **FR-012**: Operators MUST be able to configure supported model request, token, or cost limits where available. Unsupported requested limits MUST be rejected. No new generic limits are imposed by default.
 - **FR-013**: Model-call and outcome records MUST be sent to workload monitoring where supported. Available caller, workload, agent, model, and token dimensions MUST be documented; sensitive content MUST NOT be logged by default.
-- **FR-014**: Disabling Gateway routing MUST stop Gateway calls without deleting a workload-created Gateway. Gateway removal MUST be a separate explicit operation. Existing administrator-owned Gateways and networks MUST remain unchanged.
+- **FR-014**: When `AI_GATEWAY_ENABLED` becomes false or is absent, Agent LZ MUST restore direct model routing before cleanup. If the prior ownership mode is `new`, it MUST remove only the Agent LZ-owned native Gateway and MUST NOT explicitly delete Gateway-related role assignments created for that Gateway. Such assignments may become stale and require operator cleanup; provider behavior when deleting a Gateway-scoped assignment MUST be verified and documented. Agent LZ MUST preserve Foundry accounts and deployments, resource groups, networks, subnets, private endpoints, and unrelated role assignments. In `existing` mode, it MUST NOT delete or modify the administrator-owned Gateway or its access.
 - **FR-015**: The optional Gateway backend subnet MUST be used only when private backend connectivity is required. If supplied, its `Microsoft.App/environments` delegation and same-region requirement MUST be validated without creating, redelegating, or altering any subnet. No CIDR size may be inferred from APIM requirements.
 - **FR-016**: Gateway-specific inbound Private Link, DNS, regional, and preview prerequisites MUST NOT be claimed until authoritative Microsoft evidence is available. Private ingress and private end-to-end validation MUST remain blocked meanwhile.
 - **FR-017**: The local model deployment setting MUST remain independent. Disabling local model deployments MUST NOT be represented as Gateway support.
@@ -135,7 +144,8 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - **FR-019**: Offline contracts MUST cover both infrastructure providers, default-off behavior, enabled route selection, invalid/legacy configuration, ownership modes, failure behavior, and unchanged Foundry IQ and MCP/Toolbox paths.
 - **FR-020**: Required chat and NL2SQL embedding model operations MUST be verified against native Gateway capabilities before being declared supported. A blocked capability MUST NOT use a direct fallback.
 - **FR-021**: Provider compilation, mocks, and plans MUST NOT be reported as deployed Azure parity or private-network validation. Missing evidence MUST be identified as blocked or unverified.
-- **FR-022**: Lifecycle guidance MUST cover upgrades, repeated deployment, mode changes, retention, rollback, and explicit cleanup without silently deleting or changing a shared Gateway or its network.
+- **FR-022**: Lifecycle guidance MUST cover upgrades, repeated deployment, mode changes, false-triggered cleanup, rollback, and partial-failure recovery without silently deleting or changing a shared Gateway or its network.
+- **FR-023**: Bicep and Terraform MUST implement the same false-triggered cleanup boundary: direct routing is applied before deleting only the new Gateway. Both providers MUST create the verified least-privilege caller/backend role assignments when enabling `new` mode and MUST NOT explicitly destroy those assignments when disabling it. Bicep deletion MUST use a Gateway-only deployment stack with resource-group deletion detached; Terraform MUST destroy only the state-owned Gateway while retaining role-assignment state. Provider behavior and stale-assignment recovery MUST be tested and documented. If Gateway ownership cannot be proven, cleanup MUST fail closed.
 
 ### Key Entities
 
@@ -149,7 +159,7 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 
 ### Measurable Outcomes
 
-- **SC-001**: Every tested existing configuration with `AI_GATEWAY_ENABLED` absent or false preserves direct model routing and creates zero Gateway resources.
+- **SC-001**: Every tested configuration with `AI_GATEWAY_ENABLED` absent or false preserves direct model routing and creates no new Agent LZ-owned Gateway resources; disabling a prior `new` deployment removes only its approved, state-tracked resources.
 - **SC-002**: Every tested supported model-inference request with Gateway enabled uses the selected native Gateway; unsupported required operations fail without direct calls.
 - **SC-003**: All tested `AI_GATEWAY_TYPE` values fail with a clear migration diagnostic.
 - **SC-004**: Tests confirm Foundry IQ Search-to-model and MCP/Toolbox tool transport are unchanged when Gateway model routing is toggled.
@@ -157,6 +167,7 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - **SC-006**: Both infrastructure providers satisfy the same default, input, ownership, output, identity, and runtime configuration contract.
 - **SC-007**: Private ingress, private DNS, and private deployed validation are reported as blocked until their Gateway-specific prerequisites are established by authoritative evidence.
 - **SC-008**: Each supported model call produces a call and outcome record with available attribution and no sensitive content by default.
+- **SC-009**: Provider tests and authorized lifecycle acceptance show that disabling `new` mode restores direct routing and removes only the Agent LZ-owned Gateway without explicitly deleting its Gateway-related role assignments. Tests document any stale assignments and safe operator cleanup, while proving that Foundry accounts/deployments, resource groups, networks, subnets, private endpoints, unrelated role assignments, and administrator-owned Gateways remain unchanged. Disabling `existing` mode leaves the admin Gateway and its access unchanged.
 
 ## Assumptions
 

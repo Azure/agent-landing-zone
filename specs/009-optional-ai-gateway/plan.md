@@ -2,16 +2,23 @@
 
 **Branch**: `placerda-native-ai-gateway-scope` | **Date**: 2026-12-18 | **Spec**: [spec.md](spec.md)
 
-**Input**: Azure/agent-landing-zone#1023 and [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md)
+**Input**: Azure/agent-landing-zone#1023, [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md), and proposed [ADR-0050](../../docs/adr/ADR-0050-ai-gateway-owned-resource-cleanup.md)
 
 ## Summary
 
 Add one opt-in, default-off native Azure AI Gateway model-routing contract.
 Preserve `new` and `existing` ownership modes. Route supported Orchestrator and
 MCP NL2SQL model inference through the Gateway; keep Foundry IQ Search-to-model
-direct and MCP/Toolbox tool transport unchanged. APIM remains outside Agent LZ
-and belongs to the separate AI Gateway Landing Zone. Private ingress remains
-blocked pending authoritative Gateway-specific networking and DNS evidence.
+direct and MCP/Toolbox tool transport unchanged. When disabled, restore direct
+routing before removing only the Agent LZ-owned Gateway in `new` mode. Agent
+LZ creates required caller/backend role assignments when enabling the Gateway
+but does not explicitly delete them on disable; stale assignments may require
+operator cleanup. Preserve Foundry accounts and
+deployments, resource groups, networks, subnets, private endpoints, unrelated
+role assignments, and administrator-owned Gateways. APIM remains outside Agent
+LZ and belongs to the separate AI Gateway Landing Zone. Private ingress
+remains blocked pending authoritative Gateway-specific networking and DNS
+evidence.
 
 This feature is gated on review and merge of its specification-only PR.
 
@@ -28,8 +35,10 @@ Orchestrator and MCP components pinned by `manifest.json`. API support for the
 required NL2SQL embedding operation and runtime token audiences must be
 verified before claiming those paths supported.
 
-**Storage**: Existing configuration, metadata, and monitoring resources. No
-new state store is selected.
+**Storage**: Existing configuration, metadata, and monitoring resources. A
+resource-group-scoped Bicep deployment stack tracks only the workload-owned
+Gateway. Role assignments are managed separately and retained when routing
+is disabled; no new data store is selected.
 
 **Testing**: Bicep compiled contracts, Terraform native tests and interface
 checks, Python unit/integration tests with mocked Azure boundaries,
@@ -52,9 +61,14 @@ model routing. Reject supplied `AI_GATEWAY_TYPE`; do not map APIM to the
 native Gateway. Both new and existing Gateway ownership modes remain
 available. No direct fallback for enabled model calls. Foundry IQ
 Search-to-model and MCP/Toolbox tool transport remain unchanged. Do not create,
-redelegate, or alter subnets. Keep Gateway-created resources on disablement;
-cleanup is explicit. Do not deploy or run live validation without explicit
-authorization.
+redelegate, or alter subnets. Disabling restores direct routing before
+false-triggered cleanup of only the workload-owned Gateway in `new` mode.
+Agent LZ creates verified least-privilege caller/backend role assignments on
+enable but does not explicitly delete them on disable; provider behavior and
+stale-assignment recovery must be verified. Existing/admin-owned resources remain
+untouched. Ownership must be proven by Terraform state or the dedicated
+Bicep deployment stack. Never use ARM complete mode or broad resource-group
+cleanup. Do not deploy or run live validation without explicit authorization.
 
 **Scale/Scope**: One native Gateway model-routing setting per workload. One
 selected ownership mode while enabled. No Agent LZ APIM deployment or APIM
@@ -68,13 +82,13 @@ configuration.
 | II. Compatible contracts | Define typed `AI_GATEWAY_ENABLED=false`, publish under `agent-lz`, and coordinate every consumer. Reject the unshipped provider enum rather than aliasing it. |
 | III. Identity and confidentiality | Verify caller token audience and backend identity separately; prefer managed identity; never expose backend credentials. Keep MCP/Toolbox authorization unchanged. |
 | IV. Observable failures | Invalid, inaccessible, unsupported, or unverified enabled model paths fail actionably and never silently use direct endpoints. |
-| V. Evidence | Require focused offline, security, lifecycle, and exact-component evidence. Live Azure/private validation is separate, explicitly authorized, and cannot be replaced by mocks. |
-| VI. Provider parity | Implement Bicep and Terraform together; compare defaults, resources, identity, network, outputs, App Configuration, and lifecycle. |
+| V. Evidence | Require focused offline, security, lifecycle, ownership-boundary, and exact-component evidence. Live Azure/private validation is separate, explicitly authorized, and cannot be replaced by mocks. |
+| VI. Provider parity | Implement Bicep and Terraform together; compare defaults, resources, identity, network, outputs, App Configuration, and false-triggered cleanup. |
 | Documentation | Update affected central AI Landing Zones pages with shipped behavior; preserve the engineering workflow diagram. |
-| Architecture | ADR-0046 must record the native-only boundary and evidence-based network blocker before implementation. |
+| Architecture | ADR-0046 records the native-only boundary and network blocker; proposed ADR-0050 records the owned-resource cleanup lifecycle before implementation. |
 
 No principle is waived. Native Gateway API/embedding support, caller identity,
-private ingress, and provider-safe resource retention remain evidence gates.
+private ingress, and provider-safe owned-resource cleanup remain evidence gates.
 
 ## Project Structure
 
@@ -91,6 +105,7 @@ specs/009-optional-ai-gateway/
   checklists/requirements.md
   tasks.md
 docs/adr/ADR-0046-optional-ai-gateway.md
+docs/adr/ADR-0050-ai-gateway-owned-resource-cleanup.md
 ```
 
 ### Implementation and evidence boundaries
@@ -109,16 +124,23 @@ This file is a design artifact, not permission to edit implementation paths.
 
 1. Reconcile the merged spec-only baseline with the clarified scope, verify the
    exact current component pins, and document Gateway API, chat/embedding,
-   authentication, and network evidence. Stop for a maintainer decision if a
-   required capability cannot be supported safely.
+   authentication, role-assignment principals/scopes, and network evidence.
+   Verify that both providers can retain assignments when deleting the
+   Gateway. Stop if a required capability or ownership boundary cannot be
+   supported safely.
 2. Define one typed Boolean contract (`AI_GATEWAY_ENABLED`, default false),
    ownership mode and non-secret endpoint/resource identifiers. Define
    explicit rejection for legacy `AI_GATEWAY_TYPE`. Confirm an absent or false
    value preserves every current direct model route.
 3. Implement Bicep and Terraform together for the new/existing ownership modes,
-   least-privilege identity, outputs, and lifecycle. Do not provision APIM or
-   alter any subnet. Only accept an already compatible backend subnet when
-   private backend connectivity is required.
+   least-privilege identity, outputs, and lifecycle. Use a dedicated Bicep
+   deployment stack containing only the new Gateway; manage required role
+   assignments separately and retain them on disable. Publish direct routing
+   first, then delete only the stack/state-owned Gateway. Existing mode remains
+   read-only. Never
+   use ARM complete mode or broad cleanup. Do not provision APIM or alter any
+   subnet. Only accept an already compatible backend subnet when private
+   backend connectivity is required.
 4. Coordinate Orchestrator model routing and MCP NL2SQL model inference.
    Preserve Foundry IQ Search-to-model, MCP/Toolbox tool transport, user
    authorization, and no-direct-fallback behavior. Keep any unsupported
@@ -138,4 +160,8 @@ This file is a design artifact, not permission to edit implementation paths.
 This feature crosses both infrastructure providers and two runtime consumers.
 The complexity is required by the existing repository boundaries; it does not
 justify deferring provider parity or weakening identity requirements. No
-private-ingress design or subnet allocation is approved by this plan.
+private-ingress design or subnet allocation is approved by this plan. The
+Bicep stack and Terraform state must prove Gateway ownership and limit
+false-triggered deletion to the Gateway. Required role assignments are created
+with least privilege and retained when disabled; verify state handling and
+manual cleanup guidance in both providers.
