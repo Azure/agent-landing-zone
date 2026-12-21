@@ -14,10 +14,17 @@ the feature is implemented, deployed, or live-validated.
   and module pins are used. Do not add credentials or generated environment
   values to source.
 - Explicit authorization is required before creating, changing, or deleting
-  Azure resources or running live Azure validation.
+  Azure resources or running live Azure validation. In the proposed lifecycle,
+  an operator-initiated disable in `new` mode deletes only resources proven to
+  be owned by this feature; this specification work authorizes no Azure change.
 - Private Gateway ingress and Gateway-specific DNS remain blocked until
   authoritative Microsoft guidance establishes the supported setup. Do not
   create, redelegate, or alter subnets.
+- Agent LZ creates verified caller/backend RBAC assignments when enabling
+  `new` mode but does not explicitly delete them on disable. Verify how Azure
+  handles a Gateway-scoped assignment when deleting its Gateway; identify any
+  stale Foundry-scope assignment and document operator cleanup. Do not claim
+  provider parity until both implementations retain assignment state.
 
 ## Offline validation
 
@@ -42,9 +49,17 @@ Verify the contract matrix: default/false direct routing; true new/existing
 Gateway routing; explicit rejection of every legacy `AI_GATEWAY_TYPE` value;
 no direct fallback; unchanged Foundry IQ Search-to-model; unchanged
 MCP/Toolbox tool transport; and the same supported defaults and behavior in
-Bicep and Terraform. Confirm the Terraform suite discovers the intended tests
-and reports a nonzero test count. Offline checks do not prove deployed Azure
-parity or private connectivity.
+Bicep and Terraform. Add a configuration regression proving the independent
+local model-deployment setting is unchanged. Add lifecycle regressions proving
+a disable in `new` mode restores direct routing before deleting only the
+stack/state-owned Gateway and does not explicitly delete role assignments.
+Verify and document stale-assignment behavior while preserving Foundry
+accounts/deployments, resource groups, networks, subnets, private endpoints,
+and unrelated role assignments. Prove disabling
+`existing` mode does not delete or modify its administrator-owned Gateway or
+access. Confirm the Terraform suite discovers the intended tests and reports
+a nonzero test count. Offline checks do not prove deployed Azure parity or
+private connectivity.
 
 ## Live acceptance gate
 
@@ -65,8 +80,17 @@ authoritatively established.
    limits.
 5. Verify Foundry IQ Search-to-model and MCP/Toolbox tool transport remain
    unchanged.
-6. Test disablement, retry, retention, rollback, and separately authorized
-   Gateway cleanup.
+6. In `new` mode, disable routing and verify direct configuration is active
+   before the Gateway-only Bicep deployment stack or Terraform state removes
+   the owned Gateway. Verify that Agent LZ does not explicitly delete role
+   assignments; record any stale assignment and its manual cleanup procedure.
+   Verify Foundry accounts and deployments, resource groups, networks,
+   subnets, private endpoints, unrelated role assignments, and other
+   resources remain unchanged. In `existing` mode, verify disablement leaves
+   the administrator-owned Gateway and its access unchanged. Exercise
+   partial-cleanup retry, mode changes, and rollback; fail closed if ownership
+   is not proven. Do not run this step until the spec-only PR is reviewed and
+   merged and Azure validation is separately authorized.
 7. Keep private ingress and private validation marked blocked until the
    Gateway-specific inbound Private Link and DNS evidence gate is resolved.
 
