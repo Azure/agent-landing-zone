@@ -18,6 +18,11 @@
   pull request descriptions when issues are associated with the work, without
   requiring issues or adding blocking checks for contributors.
 
+### Fixed
+
+- **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
+  reasoning and answer parts without aborting valid response streams.
+
 ## [v7.5.29] - 2026-12-08
 
 ### Changed
