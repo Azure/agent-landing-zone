@@ -159,7 +159,8 @@ try {
     $projection = Get-ModelDeploymentsOptionalProjection
     Assert-Equal 'aiFoundry module consumes _deploymentMetadataModels' $t.resources.aiFoundry.properties.parameters.aiModelDeployments @{ value = "[variables('_deploymentMetadataModels')]" }
     Assert-Equal '_deploymentMetadataModels gated by deployModelDeployments' $t.variables._deploymentMetadataModels $projection.changes.variables.changes._deploymentMetadataModels.after
-    $namesLoop = @($t.variables.copy | Where-Object { $_.name -ceq '_modelDeploymentNamesSettings' })
+    $directGraph = ConvertTo-PreAiGatewayRootGraph $t
+    $namesLoop = @($directGraph.variables.copy | Where-Object { $_.name -ceq '_modelDeploymentNamesSettings' })
     $settingsLoop = @($t.variables.copy | Where-Object { $_.name -ceq '_modelDeploymentSettings' })
     Assert-Equal 'Single _modelDeploymentNamesSettings loop' $namesLoop.Count 1
     Assert-Equal 'Single _modelDeploymentSettings loop' $settingsLoop.Count 1

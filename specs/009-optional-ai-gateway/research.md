@@ -660,3 +660,20 @@ afterwards.
   assignment, which returned 404 together with the Gateway.
 - The precondition correctly rejected the disable plan while request limits
   were still configured.
+
+## Component integration candidates
+
+The following PR heads passed component CI. They are evidence for the
+component implementations, not release pins or a validated deployed combination.
+
+| Component PR | Observed commit | Test evidence |
+|---|---|---|
+| Azure/agent-app-orchestrator#509 | `366e54c388212043c8d93a811cefd89e606dcad0` | [Orchestrator CI](https://github.com/Azure/agent-app-orchestrator/actions/runs/51084664259) |
+| Azure/agent-app-mcp#129 | `b17439245db28ca4adb443c7c3890c24fee508f8` | [MCP CI](https://github.com/Azure/agent-app-mcp/actions/runs/51086031731) |
+
+After both component releases are available, verify the released combination
+in the integrated workload, then update the umbrella manifest with those exact
+tags and commits. Azure/AI-Landing-Zones#199 accompanies that release. If
+rolling back, restore direct routing before reverting component pins. The
+deferred private endpoint smoke test is separate from the public `new` and
+`existing` integrated cases.

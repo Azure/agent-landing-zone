@@ -218,6 +218,7 @@ function Get-ArchitectureSubnetProjection {
 . (Join-Path $PSScriptRoot 'DeploymentMetadataNormalization.ps1')
 . (Join-Path $PSScriptRoot 'SubnetConditionalReferencesNormalization.ps1')
 . (Join-Path $PSScriptRoot 'ModelDeploymentsOptionalNormalization.ps1')
+. (Join-Path $PSScriptRoot 'AiGatewayRootNormalization.ps1')
 . (Join-Path $PSScriptRoot 'PrivateMonitoringTraceRbacNormalization.ps1')
 . (Join-Path $PSScriptRoot 'CosmosContainerPolicyNormalization.ps1')
 

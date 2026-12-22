@@ -128,8 +128,8 @@ Executed, with evidence in `research.md`:
 Not yet executed:
 
 - A full `azd provision` of the Agent LZ topology in `new` and `existing` mode.
-- Steps 2, 3 and 5 against Orchestrator and MCP. These require the component
-  changes T018–T022.
+- Steps 2, 3 and 5 against the deployed Orchestrator and MCP. The component
+  PRs pass their own CI, but those checks do not prove integrated routing.
 - Partial-cleanup retry and rollback on a full deployment.
 - Private ingress (step 7): implemented and covered offline (Terraform runs,
   Bicep contract, lifecycle tests). Live endpoint creation is blocked: the
@@ -137,4 +137,6 @@ Not yet executed:
   (`ApprovalRequired`) on the validation subscription. Verified live: the
   Gateway Private Link resource (group `Gateway`, zone
   `privatelink.eastus2-01.ai.gateway.azure.com`) and switching public network
-  access to `Disabled`.
+  access to `Disabled`. Deliver the implementation with the prerequisite
+  intact; only the live private test (T034) is deferred. Subscriptions that
+  lack the feature fail closed, without public ingress as a fallback.

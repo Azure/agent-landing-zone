@@ -4431,7 +4431,7 @@ var _configuredModelDeploymentNamesSettings = [
   ): {
     name: modelDeployment.canonical_name
     value: modelDeployment.name
-    label: aiGatewayEnabled ? 'agent-lz' : appConfigLabel
+    label: appConfigLabel
     contentType: 'text/plain'
   }
 ]
