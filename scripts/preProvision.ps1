@@ -287,6 +287,13 @@ try {
 Invoke-PythonModule -ModuleName 'config.deployment.foundry_projects' -Arguments @('--input', $parameterDestination, '--provider', $infrastructureProvider, '--guard-only')
 if ($LASTEXITCODE -ne 0) { Write-Error "Foundry project preflight is required; provisioning has not started."; exit $LASTEXITCODE }
 
+# BEGIN AI Gateway direct-route preparation
+# Restore direct model routing and confirm fresh caller replicas before a
+# provision can remove the published Gateway (ADR-0050). Fails closed.
+Invoke-PythonModule -ModuleName 'config.deployment.ai_gateway_lifecycle' -Arguments @('prepare', '--repo-root', $projectRoot)
+if ($LASTEXITCODE -ne 0) { Write-Error "AI Gateway direct-route preparation failed; provisioning has not started."; exit $LASTEXITCODE }
+# END AI Gateway direct-route preparation
+
 # BEGIN PostgreSQL creation intent
 Invoke-PythonModule -ModuleName 'config.deployment.postgresql' -Arguments @(
     'preflight', '--input', $parameterDestination, '--provider', $infrastructureProvider,

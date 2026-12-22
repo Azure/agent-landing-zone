@@ -108,8 +108,7 @@ def test_native_model_defaults_match_the_metadata_verifier():
     )
     terraform = (ROOT / "infra" / "terraform" / "main.foundry.tf").read_text(encoding="utf-8")
     fallback = re.search(
-        r"services_model_deployments = var\.deployModelDeployments \? concat\(var\.modelDeploymentList, \[for deployment in "
-        r"(\[.*?\]) : deployment if", terraform, re.S,
+        r"services_default_model_deployments = tolist\((\[.*?\])\)", terraform, re.S,
     )[1]
     terraform_models = hcl2.loads(
         "locals { models = " + fallback + " }",

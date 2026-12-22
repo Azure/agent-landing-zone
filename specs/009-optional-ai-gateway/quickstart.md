@@ -96,3 +96,26 @@ authoritatively established.
 
 A public smoke test, mock, deployment success, or DNS lookup alone is not
 private validation. Record missing prerequisites as blocked, not passed.
+
+## Validation status (2026-12-22)
+
+Executed, with evidence in `research.md`:
+
+- Offline: `terraform test` (`tests/ai_gateway.tftest.hcl`, 12 runs),
+  `infra/tests/contracts/Test-AiGatewayContract.ps1`, and focused Python
+  suites for the resolver, policies, lifecycle (`prepare`/`reconcile`),
+  provider hooks, App Configuration, and inputs.
+- Live, resource-pattern level, in temporary resource groups:
+  - Bicep: Gateway-only stack in two passes, with roles outside the stack.
+  - Terraform: state-owned Gateway with PUT-only roles.
+  - Calls: chat, Responses, and embeddings.
+  - Limits and audience: request limit and caller audience enforced.
+  - Disable: removes only Gateway resources, with no role-assignment DELETE.
+
+Not yet executed:
+
+- A full `azd provision` of the Agent LZ topology in `new` and `existing` mode.
+- Steps 2, 3 and 5 against Orchestrator and MCP. These require the component
+  changes T018–T022.
+- Partial-cleanup retry and rollback on a full deployment.
+- Private ingress (step 7), which remains blocked.

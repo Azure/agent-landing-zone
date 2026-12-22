@@ -59,6 +59,12 @@ is_truthy() {
   exit 1
 }
 # END PostgreSQL protection
+# Remove only resources owned by this Bicep azd environment when Gateway routing
+# is disabled or leaves new mode. Terraform keeps its state-managed lifecycle.
+(cd "$PROJECT_ROOT" && python3 -m config.deployment.ai_gateway_lifecycle reconcile --repo-root "$PROJECT_ROOT") || {
+  echo "Native AI Gateway lifecycle reconciliation failed; post-provisioning has not continued." >&2
+  exit 1
+}
 
 network_exit=0
 (cd "$PROJECT_ROOT" && python3 -m config.deployment.private_network --stage post-provision) || network_exit=$?

@@ -190,6 +190,24 @@ def test_disabled_model_deployments_release_canonical_model_names(tmp_path):
     assert "CHAT_DEPLOYMENT_NAME" not in gateway_loaded.canonical_names
     assert "EMBEDDING_DEPLOYMENT_NAME" not in gateway_loaded.canonical_names
 
+    routed_gateway = intent.resolve_intent(
+        declaration(tmp_path, []),
+        {
+            **ENVIRONMENT,
+            "AI_GATEWAY_ENABLED": "true",
+            "AI_GATEWAY_MODE": "existing",
+            "DEPLOY_MODEL_DEPLOYMENTS": "false",
+            "AI_GATEWAY_RESOURCE_ID": (
+                "/subscriptions/11111111-1111-1111-1111-111111111111/"
+                "resourceGroups/rg-shared/providers/Microsoft.ApiManagement/aigateways/shared"
+            ),
+            "AI_GATEWAY_ENDPOINT": "https://shared.eastus2-01.ai.gateway.azure.com",
+        },
+    )
+    assert {"CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"} <= (
+        routed_gateway.canonical_names
+    )
+
 
 def test_empty_label_is_distinct_from_default_and_duplicate_pairs_fail():
     records = intent.normalize_settings([

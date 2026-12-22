@@ -105,6 +105,8 @@ function python {
         return
     }
     if ($call -match 'config.deployment.egress') { $global:LASTEXITCODE = 0; return }
+    # The AI Gateway lifecycle is covered by test_ai_gateway_lifecycle.
+    if ($call -match 'config.deployment.ai_gateway_lifecycle') { $global:LASTEXITCODE = 0; return }
     if ($call -match 'config.deployment.resource_groups') { $global:LASTEXITCODE = 0; return }
     if ($call -match 'config.deployment.postgresql' -and $call -match 'protect') {
         # PostgreSQL is disabled in this network fixture. Its independent gate
@@ -185,6 +187,7 @@ exit "$FAKE_AZD_EXIT"
 case "$*" in
   *config.deployment.metadata*) [ "${FAKE_RG_MISSING:-0}" != 1 ]; exit $? ;;
   *config.deployment.egress*) exit 0 ;;
+  *config.deployment.ai_gateway_lifecycle*) exit 0 ;;
   *config.deployment.resource_groups*) exit 0 ;;
   *config.deployment.postgresql*protect*) exit 0 ;;
   *config.deployment.outputs*) [ "${FAKE_RG_MISSING:-0}" != 1 ]; exit $? ;;

@@ -62,12 +62,20 @@ def test_verified_service_selections_supply_omitted_hook_controls(verified):
 
 def test_external_gateway_mode_resolves_empty_models_with_disabled_flag(verified):
     verified.document["modelDeployments"] = []
-    verified.parameters["deployModelDeployments"] = False
+    verified.parameters.update(
+        aiGatewayEnabled=True,
+        deployModelDeployments=False,
+        modelDeploymentList=[
+            {"name": "gateway-chat", "canonical_name": "GPT_MODEL"},
+            {"name": "gateway-embedding", "canonical_name": "EMBEDDING_MODEL"},
+        ],
+    )
     settings = setup_settings.resolve_setup_settings(verified)
     assert settings["DEPLOY_AI_FOUNDRY"] == "true"
     assert settings["DEPLOY_MODEL_DEPLOYMENTS"] == "false"
     assert settings["MODEL_DEPLOYMENTS"] == []
-    assert "CHAT_DEPLOYMENT_NAME" not in settings
+    assert settings["CHAT_DEPLOYMENT_NAME"] == "gateway-chat"
+    assert settings["EMBEDDING_DEPLOYMENT_NAME"] == "gateway-embedding"
 
 
 def test_resource_preferences_cannot_override_destinations(verified):

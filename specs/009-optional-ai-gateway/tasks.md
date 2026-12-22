@@ -24,9 +24,9 @@ Gateway-specific evidence.
 ## Phase 2: Foundational contracts
 
 - [X] T004 Define `GatewaySelection.aiGatewayEnabled`, `.ownershipMode`, `.endpoint`, `.resourceId`, `.legacyType`, and `.cleanupOwnership`, including default, allowed values, validation, `agent-lz` publication, Gateway-only disable cleanup, and retained RBAC assignments in `specs/009-optional-ai-gateway/contracts/gateway-contract.md` and `specs/009-optional-ai-gateway/data-model.md`.
-- [ ] T005 Add Bicep and Terraform contract tests for default-off direct routing, enabled selection, invalid configuration, legacy-key rejection, Gateway-only false-triggered cleanup, and retained role-assignment state in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
-- [ ] T006 Prove `GatewaySelection.backendSubnet` causes no subnet creation, redelegation, or alteration in the native Gateway contract and provider tests in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
-- [ ] T007 Verify Gateway caller identity, token audience, required chat/embedding API support, and the role definitions, principals, and scopes created in `new` mode for the pinned component versions; prove both providers can retain role-assignment state when the Gateway is disabled, verify Azure behavior for Gateway-scoped assignments, and document orphaned-assignment recovery in `specs/009-optional-ai-gateway/research.md`.
+- [X] T005 Add Bicep and Terraform contract tests for default-off direct routing, enabled selection, invalid configuration, legacy-key rejection, Gateway-only false-triggered cleanup, and retained role-assignment state in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [X] T006 Prove `GatewaySelection.backendSubnet` causes no subnet creation, redelegation, or alteration in the native Gateway contract and provider tests in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [X] T007 Verify Gateway caller identity, token audience, required chat/embedding API support, and the role definitions, principals, and scopes created in `new` mode for the pinned component versions; prove both providers can retain role-assignment state when the Gateway is disabled, verify Azure behavior for Gateway-scoped assignments, and document orphaned-assignment recovery in `specs/009-optional-ai-gateway/research.md`.
 
 ## Phase 3: User Story 1 - Preserve direct model routing by default (P1)
 
@@ -34,10 +34,10 @@ Gateway-specific evidence.
 
 **Independent Test**: `AI_GATEWAY_ENABLED` omitted/false produces direct model requests and no Gateway creation or calls.
 
-- [ ] T008 [P] [US1] Add provider regressions for the false default and absence of Gateway resources in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
-- [ ] T009 [P] [US1] Add configuration regressions for `GatewaySelection.aiGatewayEnabled` default false, actionable failure on `GatewaySelection.legacyType` (`AI_GATEWAY_TYPE`), and independence of the existing local model-deployment setting in `tests/test_deployment_inputs.py` and `tests/test_deployment_modes.py`.
-- [ ] T010 [US1] Implement equivalent `GatewaySelection.aiGatewayEnabled` default-off settings and outputs in `main.parameters.json`, `infra/bicep/main.bicep`, and `infra/terraform/variables.tf`.
-- [ ] T011 [US1] Publish the typed runtime setting through `config/deployment/ai_gateway.py` using App Configuration label `agent-lz`, preserving direct model configuration when disabled and respecting `GatewaySelection.runtimeConfigurationMode`.
+- [X] T008 [P] [US1] Add provider regressions for the false default and absence of Gateway resources in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [X] T009 [P] [US1] Add configuration regressions for `GatewaySelection.aiGatewayEnabled` default false, actionable failure on `GatewaySelection.legacyType` (`AI_GATEWAY_TYPE`), and independence of the existing local model-deployment setting in `tests/test_deployment_inputs.py` and `tests/test_deployment_modes.py`.
+- [X] T010 [US1] Implement equivalent `GatewaySelection.aiGatewayEnabled` default-off settings and outputs in `main.parameters.json`, `infra/bicep/main.bicep`, and `infra/terraform/variables.tf`.
+- [X] T011 [US1] Publish the typed runtime setting through `config/deployment/ai_gateway.py` using App Configuration label `agent-lz`, preserving direct model configuration when disabled and respecting `GatewaySelection.runtimeConfigurationMode`.
 
 ## Phase 4: User Story 2 - Use the native Gateway (P1)
 
@@ -45,12 +45,12 @@ Gateway-specific evidence.
 
 **Independent Test**: New mode creates only the native Gateway; existing mode validates the supplied Gateway without mutation.
 
-- [ ] T012 [P] [US2] Add Bicep contract tests for `GatewaySelection.ownershipMode`, `.endpoint`, `.resourceId`, identity, outputs, a Gateway-only deployment stack that detaches resource groups, least-privilege role assignment creation outside the stack, and no role-assignment deletion on disable in `infra/tests/contracts/Test-AiGatewayContract.ps1`.
-- [ ] T013 [P] [US2] Add Terraform tests for `GatewaySelection.ownershipMode`, `.endpoint`, `.resourceId`, validation, role assignment creation/retention, and a false plan that destroys only the state-owned Gateway while retaining role-assignment state and leaving administrator-owned resources unchanged in `infra/terraform/tests/ai_gateway.tftest.hcl`.
-- [ ] T014 [US2] Implement the dedicated `Microsoft.ApiManagement/aigateways` resource and verified outputs in a Gateway-only Bicep deployment stack; create required least-privilege caller/backend role assignments outside the deletion stack. Use resource deletion with resource-group detachment, and never ARM complete mode or `Microsoft.ApiManagement/service`.
-- [ ] T015 [US2] Implement equivalent Terraform Gateway ownership, outputs, least-privilege caller/backend assignments, and state-scoped false-triggered Gateway cleanup while retaining role-assignment resources on disable in `infra/terraform/main.tf`; preserve `infra/terraform/.terraform.lock.hcl` and explicit module pins.
-- [ ] T016 [US2] Ensure `AI_GATEWAY_ENABLED=false` is published and applied to runtime consumers before deleting the Gateway; retain role assignments and test partial failure/retry. If hooks change, update PowerShell and shell implementations together in `azure.yaml` and the relevant `scripts/*Provision*` files.
-- [ ] T017 [US2] Implement Gateway backend registration, safe identity, and actionable capability errors in `config/deployment/ai_gateway.py`.
+- [X] T012 [P] [US2] Add Bicep contract tests for `GatewaySelection.ownershipMode`, `.endpoint`, `.resourceId`, identity, outputs, a Gateway-only deployment stack that detaches resource groups, least-privilege role assignment creation outside the stack, and no role-assignment deletion on disable in `infra/tests/contracts/Test-AiGatewayContract.ps1`.
+- [X] T013 [P] [US2] Add Terraform tests for `GatewaySelection.ownershipMode`, `.endpoint`, `.resourceId`, validation, role assignment creation/retention, and a false plan that destroys only the state-owned Gateway while retaining role-assignment state and leaving administrator-owned resources unchanged in `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [X] T014 [US2] Implement the dedicated `Microsoft.ApiManagement/aigateways` resource and verified outputs in a Gateway-only Bicep deployment stack; create required least-privilege caller/backend role assignments outside the deletion stack. Use resource deletion with resource-group detachment, and never ARM complete mode or `Microsoft.ApiManagement/service`.
+- [X] T015 [US2] Implement equivalent Terraform Gateway ownership, outputs, least-privilege caller/backend assignments, and state-scoped false-triggered Gateway cleanup while retaining role-assignment resources on disable in `infra/terraform/main.tf`; preserve `infra/terraform/.terraform.lock.hcl` and explicit module pins.
+- [X] T016 [US2] Ensure `AI_GATEWAY_ENABLED=false` is published and applied to runtime consumers before deleting the Gateway; retain role assignments and test partial failure/retry. If hooks change, update PowerShell and shell implementations together in `azure.yaml` and the relevant `scripts/*Provision*` files.
+- [X] T017 [US2] Implement Gateway backend registration, safe identity, and actionable capability errors in `config/deployment/ai_gateway.py`.
 
 ## Phase 5: User Story 3 - Keep distinct retrieval and tool flows separate (P1)
 
@@ -70,8 +70,8 @@ Gateway-specific evidence.
 
 **Independent Test**: A supplied compatible backend subnet is validated without mutation; no unsupported inbound private or DNS claim is made.
 
-- [ ] T023 [P] [US5] Add provider tests for `GatewaySelection.backendSubnet`, `Microsoft.App/environments` delegation, same-region validation, and no subnet mutation in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
-- [ ] T024 [US5] Keep private ingress and private end-to-end tests blocked in `specs/009-optional-ai-gateway/quickstart.md` until official Gateway-specific endpoint/DNS prerequisites are available.
+- [X] T023 [P] [US5] Add provider tests for `GatewaySelection.backendSubnet`, `Microsoft.App/environments` delegation, same-region validation, and no subnet mutation in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [X] T024 [US5] Keep private ingress and private end-to-end tests blocked in `specs/009-optional-ai-gateway/quickstart.md` until official Gateway-specific endpoint/DNS prerequisites are available.
 
 ## Phase 7: User Story 4 - Govern usage and investigate calls (P2)
 
@@ -79,16 +79,16 @@ Gateway-specific evidence.
 
 **Independent Test**: Supported controls have observable enforcement; unsupported controls fail; call/outcome data excludes sensitive content by default.
 
-- [ ] T025 [P] [US4] Add focused tests for supported/unsupported model limits and available telemetry fields in `tests/test_ai_gateway_policy.py`.
+- [X] T025 [P] [US4] Add focused tests for supported/unsupported model limits and available telemetry fields in `tests/test_ai_gateway_policy.py`.
 - [ ] T026 [US4] Implement verified Gateway model controls and monitoring publication in `infra/bicep/main.bicep`, `infra/terraform/main.tf`, and `config/deployment/ai_gateway.py`.
 
 ## Phase 8: Polish and cross-cutting completion
 
 - [ ] T027 Update the affected documentation pages enumerated in `specs/009-optional-ai-gateway/research.md` under `Azure/AI-Landing-Zones/docs/`, document retained/stale role assignments and operator cleanup, register new pages in `Azure/AI-Landing-Zones/mkdocs.yml`, and retain the engineering workflow diagram.
 - [ ] T028 Run the established offline contract, Terraform, Python, and affected component checks documented in `specs/009-optional-ai-gateway/quickstart.md`; include PowerShell/shell parity if lifecycle hooks change.
-- [ ] T029 Verify both-provider compatibility, upgrade, Gateway-only false-triggered cleanup, retained role-assignment state, mode changes, rollback, and partial-cleanup recovery in `specs/009-optional-ai-gateway/quickstart.md`.
+- [X] T029 Verify both-provider compatibility, upgrade, Gateway-only false-triggered cleanup, retained role-assignment state, mode changes, rollback, and partial-cleanup recovery in `specs/009-optional-ai-gateway/quickstart.md`.
 - [ ] T030 Record exact compatible component commits/tags and acceptance evidence in `specs/009-optional-ai-gateway/research.md`; update compatible pins in `manifest.json` only after acceptance evidence is complete, and do not publish or deploy.
-- [ ] T031 Obtain explicit authorization before any live Azure validation; record private ingress as blocked in `specs/009-optional-ai-gateway/quickstart.md` until its authoritative evidence gate is resolved.
+- [X] T031 Obtain explicit authorization before any live Azure validation; record private ingress as blocked in `specs/009-optional-ai-gateway/quickstart.md` until its authoritative evidence gate is resolved.
 
 ## Dependencies and execution order
 

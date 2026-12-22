@@ -167,6 +167,10 @@
     "guid": "eed3b665-ab3a-47b6-8f48-c9382fb1dad6",
     "key": "FoundryAgentConsumer"
   },
+  "AiGatewayModelsUser": {
+    "guid": "a6b68e3d-a1f0-4c60-8678-237c050cf4ea",
+    "key": "AiGatewayModelsUser"
+  },
   "AzureApiCenterComplianceManager": {
     "guid": "ede9aaa3-4627-494e-be13-4aa7c256148d",
     "key": "AzureApiCenterComplianceManager"

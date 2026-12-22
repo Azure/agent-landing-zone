@@ -192,6 +192,103 @@ variable "additionalAppConfigurationSettings" {
     error_message = "Obsolete application settings are unsupported. Configure ORCHESTRATION_HOST=hosted|container_apps and APPLICATION_MODE=conversational|workflow|both with independent native feature flags."
   }
 }
+variable "aiGatewayEnabled" {
+  description = "Opt in to native Azure AI Gateway model routing. Disabled preserves direct model routing and creates no Gateway."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+variable "aiGatewayMode" {
+  description = "Ownership mode for the native Azure AI Gateway."
+  type        = string
+  default     = "existing"
+  nullable    = false
+  validation {
+    condition     = contains(["new", "existing"], var.aiGatewayMode)
+    error_message = "aiGatewayMode must be new or existing."
+  }
+}
+variable "aiGatewayName" {
+  description = "Name of a new native Azure AI Gateway."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition     = var.aiGatewayName == "" || can(regex("^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$", var.aiGatewayName))
+    error_message = "aiGatewayName must be empty or a 3-24 character lowercase Azure AI Gateway name."
+  }
+}
+variable "aiGatewayBackendSubnetId" {
+  description = "Optional existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. It is never created or changed."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.aiGatewayBackendSubnetId == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+/subnets/[^/]+$",
+      var.aiGatewayBackendSubnetId
+    ))
+    error_message = "aiGatewayBackendSubnetId must be empty or identify a Microsoft.Network subnet."
+  }
+}
+variable "existingAiGatewayResourceId" {
+  description = "Resource ID of an administrator-owned native Azure AI Gateway."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.existingAiGatewayResourceId == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.ApiManagement/aigateways/[^/]+$",
+      var.existingAiGatewayResourceId
+    ))
+    error_message = "existingAiGatewayResourceId must identify a Microsoft.ApiManagement/aigateways resource."
+  }
+}
+variable "existingAiGatewayEndpoint" {
+  description = "HTTPS frontend hostname URL returned by an existing native Azure AI Gateway."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.existingAiGatewayEndpoint == "" || (
+      can(regex("^https://[^/@?#]+/?$", var.existingAiGatewayEndpoint)) &&
+      !strcontains(var.existingAiGatewayEndpoint, " ")
+    )
+    error_message = "existingAiGatewayEndpoint must be an HTTPS hostname URL without credentials, path, query, or fragment."
+  }
+}
+variable "aiGatewayPolicyLimits" {
+  description = "Optional per-caller request and token policies for workload-owned model aliases. Each count defaults to zero (no policy)."
+  type = object({
+    requestLimitCount  = number
+    requestLimitPeriod = string
+    tokenLimitCount    = number
+    tokenLimitPeriod   = string
+  })
+  default = {
+    requestLimitCount  = 0
+    requestLimitPeriod = "minute"
+    tokenLimitCount    = 0
+    tokenLimitPeriod   = "minute"
+  }
+  nullable = false
+  validation {
+    condition = (
+      var.aiGatewayPolicyLimits.requestLimitCount >= 0 &&
+      floor(var.aiGatewayPolicyLimits.requestLimitCount) == var.aiGatewayPolicyLimits.requestLimitCount &&
+      var.aiGatewayPolicyLimits.tokenLimitCount >= 0 &&
+      floor(var.aiGatewayPolicyLimits.tokenLimitCount) == var.aiGatewayPolicyLimits.tokenLimitCount
+    )
+    error_message = "AI Gateway policy counts must be nonnegative whole numbers."
+  }
+  validation {
+    condition = (
+      contains(["minute", "hour", "day"], var.aiGatewayPolicyLimits.requestLimitPeriod) &&
+      contains(["minute", "hour", "day"], var.aiGatewayPolicyLimits.tokenLimitPeriod)
+    )
+    error_message = "AI Gateway request and token periods must be minute, hour, or day."
+  }
+}
 variable "networkIsolation" {
   type     = bool
   default  = false

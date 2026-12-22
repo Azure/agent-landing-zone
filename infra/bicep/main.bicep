@@ -99,6 +99,33 @@ param applicationId string = 'agent-lz-default'
 @description('Optional. Accelerator-specific App Configuration key-values appended verbatim to the App Configuration store. This lets a consuming accelerator publish its own settings without the landing zone needing to know about them. Values are stored as plaintext in App Configuration, so never pass secrets here (use Key Vault references instead). Each entry must have a unique name+label. On a name+label collision with a workload configuration key the landing zone already emits, the passthrough entry wins. Do not redefine reserved infrastructure keys emitted by other modules (the Cosmos identifiers COSMOS_DB_ACCOUNT_RESOURCE_ID and COSMOS_DB_ENDPOINT, and the per-app <APP>_APIKEY Key Vault references); reusing those names would create a duplicate key-value and fail the deployment. Note: this is only applied on non network-isolated deployments, where the landing zone writes App Configuration at deploy time. Network-isolated deployments configure App Configuration from the accelerator post-provision step, so pass these values through that path instead.')
 param additionalAppConfigurationSettings additionalAppConfigurationSettingType[] = []
 
+@description('Opt in to native Azure AI Gateway model routing. Disabled preserves direct model routing and creates no Gateway.')
+param aiGatewayEnabled bool = false
+
+@description('Gateway ownership mode. Use new to create a workload-owned Gateway or existing to reference an administrator-owned Gateway.')
+@allowed(['new', 'existing'])
+param aiGatewayMode string = 'new'
+
+@description('Name of a new native Azure AI Gateway. Required only when aiGatewayEnabled is true and aiGatewayMode is new.')
+param aiGatewayName string = ''
+
+@description('Optional existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. It is never created or changed.')
+param aiGatewayBackendSubnetId string = ''
+
+@description('Resource ID of an existing native Azure AI Gateway. Required only when aiGatewayEnabled is true and aiGatewayMode is existing.')
+param existingAiGatewayResourceId string = ''
+
+@description('HTTPS frontend hostname URL returned by an existing native Azure AI Gateway.')
+param existingAiGatewayEndpoint string = ''
+
+@description('Optional per-caller request and token policies for workload-owned model aliases. Each count defaults to zero (no policy).')
+param aiGatewayPolicyLimits object = {
+  requestLimitCount: 0
+  requestLimitPeriod: 'minute'
+  tokenLimitCount: 0
+  tokenLimitPeriod: 'minute'
+}
+
 @description('Enable network isolation for the deployment. This will restrict public access to resources and require private endpoints where applicable.')
 param networkIsolation bool = false
 
@@ -2818,6 +2845,23 @@ module aiFoundryStorageAccount 'modules/ai-foundry/storage-account.bicep' = if (
 
 
 // 16.1 AI Foundry Configuration
+assert aiGatewayPolicyPeriodsAreSupported = contains(['minute', 'hour', 'day'], aiGatewayPolicyLimits.requestLimitPeriod) && contains(['minute', 'hour', 'day'], aiGatewayPolicyLimits.tokenLimitPeriod) && aiGatewayPolicyLimits.requestLimitCount >= 0 && aiGatewayPolicyLimits.tokenLimitCount >= 0
+
+assert aiGatewayExistingModeIsReadOnlyReference = !(aiGatewayEnabled && aiGatewayMode == 'existing') || (!empty(existingAiGatewayResourceId) && startsWith(existingAiGatewayEndpoint, 'https://'))
+
+assert aiGatewayNewModeHasName = !_aiGatewayNew || !empty(aiGatewayName)
+
+assert aiGatewayRequiresAppConfigRuntime = !aiGatewayEnabled || appRuntimeConfigurationMode == 'appConfig'
+
+assert aiGatewayBackendSubnetRequiresNewMode = empty(aiGatewayBackendSubnetId) || (aiGatewayEnabled && aiGatewayMode == 'new')
+
+assert aiGatewayLimitsRequireEnabledNewMode = (aiGatewayPolicyLimits.requestLimitCount == 0 && aiGatewayPolicyLimits.tokenLimitCount == 0) || (aiGatewayEnabled && aiGatewayMode == 'new')
+
+// New mode: the post-provision hook deploys the Gateway in a dedicated
+// Gateway-only deployment stack and publishes its verified endpoint
+// (ADR-0050). This template only selects routing and exposes typed inputs.
+var _aiGatewayNew = aiGatewayEnabled && aiGatewayMode == 'new'
+
 module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid && _additionalProjectsValidation.valid ? deployAiFoundry : false) {
   scope: resourceGroup(_foundryResourceGroupName)
   name: 'aiFoundryDeployment'
@@ -4371,14 +4415,41 @@ module publicIngressM 'modules/networking/public-ingress.bicep' = if (_publicIng
 }
 
 // prepare the model deployment names for the app configuration store
-var _modelDeploymentNamesSettings = [
-  for modelDeployment in (deployModelDeployments ? modelDeploymentList : []): {
+var _gatewayChatModel = aiGatewayEnabled
+  ? first(filter(modelDeploymentList, modelDeployment => contains(['CHAT_DEPLOYMENT_NAME', 'GPT_MODEL'], modelDeployment.canonical_name)))
+  : {}
+var _gatewayEmbeddingModel = aiGatewayEnabled
+  ? first(filter(modelDeploymentList, modelDeployment => contains(['EMBEDDING_DEPLOYMENT_NAME', 'EMBEDDING_MODEL'], modelDeployment.canonical_name)))
+  : {}
+var _configuredModelDeploymentNamesSettings = [
+  for modelDeployment in filter(
+    deployModelDeployments ? modelDeploymentList : [],
+    modelDeployment => !aiGatewayEnabled || !contains(['CHAT_DEPLOYMENT_NAME', 'EMBEDDING_DEPLOYMENT_NAME'], modelDeployment.canonical_name)
+  ): {
     name: modelDeployment.canonical_name
     value: modelDeployment.name
-    label: appConfigLabel
+    label: aiGatewayEnabled ? 'agent-lz' : appConfigLabel
     contentType: 'text/plain'
   }
 ]
+var _gatewayModelDeploymentNamesSettings = aiGatewayEnabled ? [
+    {
+      name: 'CHAT_DEPLOYMENT_NAME'
+      value: _gatewayChatModel.name
+      label: 'agent-lz'
+      contentType: 'text/plain'
+    }
+    {
+      name: 'EMBEDDING_DEPLOYMENT_NAME'
+      value: _gatewayEmbeddingModel.name
+      label: 'agent-lz'
+      contentType: 'text/plain'
+    }
+  ] : []
+var _modelDeploymentNamesSettings = concat(
+  _configuredModelDeploymentNamesSettings,
+  _gatewayModelDeploymentNamesSettings
+)
 
 // prepare the database container names for the app configuration store
 var _databaseContainerNamesSettings = [
@@ -4627,7 +4698,6 @@ output AZURE_RESOURCE_GROUP string = resourceGroup().name
 
 @description('Effective application resource group; defaults to the Foundry/root group.')
 output AZURE_APP_RESOURCE_GROUP string = _applicationResourceGroupName
-
 @description('Effective locally owned networking resource group; explicit BYO resources retain their actual IDs.')
 output AZURE_NETWORK_RESOURCE_GROUP string = _networkResourceGroupName
 

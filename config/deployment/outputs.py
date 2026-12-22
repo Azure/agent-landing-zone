@@ -182,6 +182,11 @@ def foundation_settings(
         value = projection.get(_FOUNDATION_SOURCES.get(name, name))
         if name not in owned and isinstance(value, str) and value.strip():
             settings[name] = value.strip()
+    if projection.get("AI_GATEWAY_ENABLED") == "true":
+        for name in ("CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"):
+            value = projection.get(name)
+            if isinstance(value, str) and value.strip():
+                settings[name] = value.strip()
     for name, value in _FOUNDATION_DEFAULTS.items():
         settings.setdefault(name, value)
     manifest = (repo_root or find_repo_root()) / "manifest.json"

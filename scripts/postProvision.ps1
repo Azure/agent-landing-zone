@@ -51,6 +51,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Invoke-PythonModule -ModuleName 'config.deployment.postgresql' -Arguments @('protect', '--azure-dir', (Join-Path $repoRoot '.azure'))
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # END PostgreSQL protection
+# Remove only resources owned by this Bicep azd environment when Gateway routing
+# is disabled or leaves new mode. Terraform keeps its state-managed lifecycle.
+Invoke-PythonModule -ModuleName 'config.deployment.ai_gateway_lifecycle' -Arguments @('reconcile', '--repo-root', $repoRoot)
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Invoke-PythonModule -ModuleName 'config.deployment.private_network' -Arguments @('--stage', 'post-provision')
 $networkExitCode = $LASTEXITCODE
 if ($networkExitCode -eq 20) {
