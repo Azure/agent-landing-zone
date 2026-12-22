@@ -37,6 +37,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Bicep compilation failed.' }
     $t = Get-Content $compiledFile -Raw | ConvertFrom-Json -AsHashtable -Depth 100
     . (Join-Path $PSScriptRoot 'ScopedResourceGroupNormalization.ps1')
+    $t = ConvertTo-PreAiGatewayRootGraph $t
     $t = ConvertTo-PreMultipleFoundryProjectsGraph $t
     $t = ConvertTo-PreCustomerManagedRoutingGraph $t
     $t = ConvertTo-PrePrivateEndpointNamesGraph $t
