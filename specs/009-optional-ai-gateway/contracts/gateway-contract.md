@@ -78,8 +78,9 @@ Private ingress (`networkIsolation=true`, `new` mode only):
 |---|---|
 | Gateway | `publicNetworkAccess: Disabled`; backend subnet required |
 | Private endpoint | `pe-<gatewayName>` in the Gateway resource group, existing landing-zone private-endpoint subnet, group `Gateway` |
-| Private DNS zone | Name read from the Gateway Private Link resource `requiredZoneNames` (`privatelink.<cluster>.ai.gateway.azure.com`); Gateway-owned, in the Gateway resource group, linked to the spoke VNet; omitted with `policyManagedPrivateDns=true` |
-| DNS zone group | `aiGatewayDnsZoneGroup` on the endpoint; omitted with `policyManagedPrivateDns=true` |
+| Private DNS zone | Name read from the Gateway Private Link resource `requiredZoneNames` (`privatelink.<cluster>.ai.gateway.azure.com`); Gateway-owned, in the Gateway resource group, linked to the spoke VNet; omitted with `policyManagedPrivateDns=true` or an existing zone |
+| Existing DNS zone | Optional azd environment value `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID` (no `main.bicep` parameter). Must be a `privatelink.<cluster>.ai.gateway.azure.com` zone ID. Only referenced by the zone group; never created, linked or deleted. Rejected when the Gateway is disabled, not private `new` mode, or with `policyManagedPrivateDns=true` |
+| DNS zone group | `aiGatewayDnsZoneGroup` on the endpoint, pointing to the created or existing zone; omitted with `policyManagedPrivateDns=true` |
 | Preview gate | `Microsoft.Network/AllowPrivateEndpoints` must be `Registered`; otherwise fail closed before creating the Gateway; never registered by Agent LZ |
 | Lifecycle | Endpoint, zone, link and zone group are removed with the Gateway; the subnet and VNet are never changed |
 

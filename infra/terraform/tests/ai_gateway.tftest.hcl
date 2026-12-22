@@ -361,3 +361,46 @@ run "private_gateway_fails_closed_without_the_approved_feature" {
 
   expect_failures = [terraform_data.ai_gateway_private_endpoint_feature]
 }
+
+run "private_gateway_uses_an_existing_dns_zone_without_creating_one" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled                          = true
+    aiGatewayMode                             = "new"
+    aiGatewayName                             = "gateway-contract"
+    networkIsolation                          = true
+    aiGatewayBackendSubnetId                  = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+    existingPrivateDnsZoneAiGatewayResourceId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-hub-dns/providers/Microsoft.Network/privateDnsZones/privatelink.swedencentral-01.ai.gateway.azure.com"
+  }
+
+  override_data {
+    target          = data.azapi_resource.ai_gateway_private_endpoint_feature[0]
+    override_during = plan
+    values = {
+      output = { properties = { state = "Registered" } }
+    }
+  }
+  assert {
+    condition = (
+      length(azapi_resource.ai_gateway_private_endpoint) == 1 &&
+      length(azapi_resource.ai_gateway_private_dns_zone) == 0 &&
+      length(azapi_resource.ai_gateway_private_dns_link) == 0 &&
+      azapi_resource.ai_gateway_private_dns_group[0].body.properties.privateDnsZoneConfigs[0].properties.privateDnsZoneId == var.existingPrivateDnsZoneAiGatewayResourceId
+    )
+    error_message = "An existing Gateway DNS zone must be referenced by the zone group only; Terraform must not create or link a zone."
+  }
+}
+
+run "existing_dns_zone_requires_a_private_new_gateway" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled                          = true
+    aiGatewayMode                             = "new"
+    aiGatewayName                             = "gateway-contract"
+    existingPrivateDnsZoneAiGatewayResourceId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-hub-dns/providers/Microsoft.Network/privateDnsZones/privatelink.swedencentral-01.ai.gateway.azure.com"
+  }
+
+  expect_failures = [terraform_data.ai_gateway_contract]
+}

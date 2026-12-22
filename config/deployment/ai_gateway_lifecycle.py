@@ -30,7 +30,9 @@ from uuid import UUID
 
 from config import find_repo_root
 from config.appdefinition.roles import load_role_guids
-from config.deployment.ai_gateway import _boolean, _configured, gateway_models, resolve_inputs
+from config.deployment.ai_gateway import (
+    _boolean, _configured, existing_private_dns_zone, gateway_models, resolve_inputs,
+)
 from config.deployment.composition import is_bundled_application
 from config.deployment.context import bound_resource_id, parse_resource_id
 from config.deployment.provider import resolve_provider
@@ -657,13 +659,21 @@ def reconcile(
         stack_parameters.update({
             **private,
             "privateEndpointName": private_endpoint_name(name),
+            "existingPrivateDnsZoneResourceId": existing_private_dns_zone(environment),
         })
     principal = _gateway_principal(environment, name, run_az) if existing is not None else None
     if principal is None:
         # The first pass creates only the Gateway so its backend role exists
         # before the provider is registered. With an existing stack it replaces
         # a renamed Gateway; prepare already restored direct routing.
-        _deploy_stack(environment, {**stack_parameters, "publishModels": False}, templates / "gateway.bicep", run_az)
+        # DNS waits for pass 2, after the cluster zone is read from the Gateway.
+        _deploy_stack(
+            environment,
+            {**stack_parameters, "publishModels": False, "existingPrivateDnsZoneResourceId": ""}
+            if private is not None else {**stack_parameters, "publishModels": False},
+            templates / "gateway.bicep",
+            run_az,
+        )
         principal = _gateway_principal(environment, name, run_az)
     if principal is None:
         raise GatewayLifecycleError("The new AI Gateway has no system-assigned identity.")
@@ -682,7 +692,14 @@ def reconcile(
     )
     if private is not None and private["manageDnsZoneGroup"]:
         # The zone is cluster-specific; read it from the created Gateway.
-        stack_parameters["privateDnsZoneName"] = gateway_private_dns_zone(environment, name, run_az)
+        zone = gateway_private_dns_zone(environment, name, run_az)
+        existing_zone = str(stack_parameters["existingPrivateDnsZoneResourceId"])
+        if not existing_zone:
+            stack_parameters["privateDnsZoneName"] = zone
+        elif existing_zone.rsplit("/", 1)[-1].casefold() != zone.casefold():
+            raise GatewayLifecycleError(
+                f"EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID must be the {zone} zone required by the Gateway."
+            )
     _deploy_stack(environment, {**stack_parameters, "publishModels": True}, templates / "gateway.bicep", run_az)
     applied = _stack(environment, run_az)
     if applied is None or verify_stack_scope(environment, applied) != _gateway_id(environment, name).casefold():

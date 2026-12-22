@@ -259,3 +259,39 @@ def test_private_new_gateway_accepts_an_existing_backend_subnet():
     selection = _new_selection(NETWORK_ISOLATION="true", AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID)
 
     assert selection["aiGatewayBackendSubnetId"] == SUBNET_ID
+
+
+EXISTING_ZONE = (
+    "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-hub-dns/providers/"
+    "Microsoft.Network/privateDnsZones/privatelink.eastus2-01.ai.gateway.azure.com"
+)
+
+
+def test_private_new_gateway_accepts_an_existing_dns_zone_without_a_bicep_parameter():
+    selection = _new_selection(
+        NETWORK_ISOLATION="true", AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID,
+        EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID=EXISTING_ZONE,
+    )
+
+    assert EXISTING_ZONE not in selection.values()
+
+
+@pytest.mark.parametrize(("environment", "message"), [
+    ({"NETWORK_ISOLATION": "true", "AI_GATEWAY_BACKEND_SUBNET_ID": SUBNET_ID,
+      "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": EXISTING_ZONE.replace("ai.gateway", "openai")},
+     "must identify a privatelink"),
+    ({"EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": EXISTING_ZONE}, "NETWORK_ISOLATION=true"),
+    ({"NETWORK_ISOLATION": "true", "AI_GATEWAY_BACKEND_SUBNET_ID": SUBNET_ID, "POLICY_MANAGED_PRIVATE_DNS": "true",
+      "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": EXISTING_ZONE}, "POLICY_MANAGED_PRIVATE_DNS"),
+])
+def test_existing_dns_zone_is_rejected_outside_a_private_new_gateway(environment, message):
+    with pytest.raises(ValueError, match=message):
+        _new_selection(**environment)
+
+
+def test_disabled_gateway_rejects_an_existing_dns_zone():
+    with pytest.raises(ValueError, match="EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID"):
+        resolve_inputs(
+            {}, {"AI_GATEWAY_ENABLED": "false", "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": EXISTING_ZONE},
+            bundled=True, validate_deployment_prerequisites=False,
+        )

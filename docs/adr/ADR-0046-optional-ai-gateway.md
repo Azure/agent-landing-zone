@@ -136,7 +136,9 @@ Decision: with `networkIsolation=true`, `new` mode creates a private Gateway
 with public access disabled, a Gateway-owned private endpoint in the existing
 landing-zone private-endpoint subnet and, unless `policyManagedPrivateDns=true`,
 a Gateway-owned private DNS zone, spoke VNet link and zone group. These are
-removed with the Gateway. The backend subnet becomes required because Foundry is
+removed with the Gateway. A hub-owned zone can be supplied instead through the
+environment-only `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID`; the
+zone group references it and Agent LZ never creates, links or deletes it. The backend subnet becomes required because Foundry is
 private. Provisioning fails closed unless the feature is `Registered`; Agent LZ
 never registers it or falls back to public access. No subnet is created or
 changed, and `existing` mode keeps the owner-managed private access. The

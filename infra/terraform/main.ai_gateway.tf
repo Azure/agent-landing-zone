@@ -2,8 +2,8 @@
 # workload-owned Gateway with its Foundry provider, models and aliases.
 # Existing mode references an administrator-owned Gateway read-only. Under
 # network isolation a new Gateway disables public access and owns its private
-# endpoint and, unless Azure Policy manages private DNS, its private DNS zone,
-# VNet link, and DNS zone group.
+# endpoint, its DNS zone group and, unless an existing zone is supplied or Azure
+# Policy manages private DNS, its private DNS zone and VNet link.
 locals {
   ai_gateway_chat_deployment_candidates = [
     for deployment in local.services_gateway_model_deployments : deployment
@@ -40,8 +40,10 @@ locals {
     }] : [],
   )
   # Orchestrator and MCP identities call the Gateway (AI Gateway Models User).
-  ai_gateway_private          = local.ai_gateway_new_ready && var.networkIsolation
-  ai_gateway_private_dns_zone = local.ai_gateway_private && !var.policyManagedPrivateDns
+  ai_gateway_private           = local.ai_gateway_new_ready && var.networkIsolation
+  ai_gateway_private_dns_byo   = var.existingPrivateDnsZoneAiGatewayResourceId != ""
+  ai_gateway_private_dns_zone  = local.ai_gateway_private && !local.ai_gateway_private_dns_byo && !var.policyManagedPrivateDns
+  ai_gateway_private_dns_group = local.ai_gateway_private && !var.policyManagedPrivateDns
   ai_gateway_caller_principals = local.ai_gateway_new_ready ? {
     for service in ["orchestrator", "mcp"] : service => local.compute_context.app_identities[service].principal_id
     if contains(keys(local.compute_context.app_identities), service)
@@ -58,6 +60,12 @@ resource "terraform_data" "ai_gateway_contract" {
         local.ai_gateway_embedding_deployment != null
       )
       error_message = "AI Gateway routing requires exactly one declared chat and one embedding deployment alias, even when deployModelDeployments=false."
+    }
+    precondition {
+      condition = var.existingPrivateDnsZoneAiGatewayResourceId == "" || (
+        var.aiGatewayEnabled && var.aiGatewayMode == "new" && var.networkIsolation && !var.policyManagedPrivateDns
+      )
+      error_message = "existingPrivateDnsZoneAiGatewayResourceId applies only to a new Gateway with networkIsolation=true and policyManagedPrivateDns=false; existing Gateways keep their owner-managed private access."
     }
     precondition {
       condition     = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || !var.networkIsolation || var.aiGatewayBackendSubnetId != ""
@@ -315,6 +323,10 @@ resource "terraform_data" "ai_gateway_private_dns_contract" {
       condition     = can(regex("^privatelink\\.[a-z0-9-]+\\.ai\\.gateway\\.azure\\.com$", self.output))
       error_message = "The AI Gateway must return exactly one privatelink.<cluster>.ai.gateway.azure.com private DNS zone."
     }
+    postcondition {
+      condition     = !local.ai_gateway_private_dns_byo || lower(element(split("/", var.existingPrivateDnsZoneAiGatewayResourceId), length(split("/", var.existingPrivateDnsZoneAiGatewayResourceId)) - 1)) == self.output
+      error_message = "existingPrivateDnsZoneAiGatewayResourceId must be the private DNS zone required by the AI Gateway (requiredZoneNames)."
+    }
   }
 }
 
@@ -371,7 +383,7 @@ resource "azapi_resource" "ai_gateway_private_dns_link" {
 }
 
 resource "azapi_resource" "ai_gateway_private_dns_group" {
-  count     = local.ai_gateway_private_dns_zone ? 1 : 0
+  count     = local.ai_gateway_private_dns_group ? 1 : 0
   type      = "Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-07-01"
   parent_id = azapi_resource.ai_gateway_private_endpoint[0].id
   name      = "aiGatewayDnsZoneGroup"
@@ -380,10 +392,12 @@ resource "azapi_resource" "ai_gateway_private_dns_group" {
       privateDnsZoneConfigs = [{
         name = "gateway"
         properties = {
-          privateDnsZoneId = azapi_resource.ai_gateway_private_dns_zone[0].id
+          privateDnsZoneId = local.ai_gateway_private_dns_byo ? var.existingPrivateDnsZoneAiGatewayResourceId : azapi_resource.ai_gateway_private_dns_zone[0].id
         }
       }]
     }
   }
   locks = [local.network_vnet_id]
+  # An existing zone is linked only after it matches the Gateway cluster zone.
+  depends_on = [terraform_data.ai_gateway_private_dns_contract]
 }

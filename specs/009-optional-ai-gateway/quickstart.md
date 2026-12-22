@@ -99,7 +99,10 @@ authoritatively established.
    the Gateway hostname resolves to the endpoint IP from the VNet, a call from
    the public internet is rejected, and Orchestrator/MCP calls from the VNet
    succeed. Disable and verify the endpoint, zone and link are removed with the
-   Gateway while the subnet and VNet are unchanged.
+   Gateway while the subnet and VNet are unchanged. For hub-owned DNS, repeat
+   with `azd env set EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID <zone-id>`
+   (a zone already linked to the VNet): the zone group must reference that
+   zone, no zone or link is created, and disabling leaves the zone intact.
 
 A public smoke test, mock, deployment success, or DNS lookup alone is not
 private validation. Record missing prerequisites as blocked, not passed.

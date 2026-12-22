@@ -107,9 +107,12 @@ existing landing-zone `pe-subnet` and, unless `policyManagedPrivateDns=true`, a
 Gateway-owned zone named from `requiredZoneNames`, its spoke VNet link and the
 zone group. Both providers keep these resources in the Gateway resource group
 so they are removed together. The backend subnet is required because Foundry is
-private. Provisioning fails closed unless the feature is `Registered`. A
-bring-your-own Gateway zone is not offered because `main.bicep` is at the
-256-parameter limit; centralized DNS uses `policyManagedPrivateDns`. Live
+private. Provisioning fails closed unless the feature is `Registered`. Centralized
+DNS uses `policyManagedPrivateDns`, or the environment-only
+`EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID`, which the zone
+group references without creating, linking or deleting the zone. It is not a
+`main.bicep` parameter because that template is at the 256-parameter limit; the
+lifecycle passes it to the Bicep stack and to Terraform. Live
 private validation stays blocked until the feature is approved (T034).
 ## Regions and preview status
 

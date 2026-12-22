@@ -975,3 +975,24 @@ def test_native_gateway_policy_inputs_reject_unsupported_values(setting, value):
     with pytest.raises(ValueError):
         compose_inputs(values(), environment)
 
+
+def test_existing_gateway_dns_zone_is_a_terraform_only_environment_input():
+    zone = (
+        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-hub-dns/providers/"
+        "Microsoft.Network/privateDnsZones/privatelink.eastus2-01.ai.gateway.azure.com"
+    )
+
+    private_gateway = {
+        **ENVIRONMENT, "NETWORK_ISOLATION": "true", "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_NAME": "gateway",
+        "AI_GATEWAY_BACKEND_SUBNET_ID": (
+            "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/"
+            "Microsoft.Network/virtualNetworks/vnet/subnets/aigw"
+        ),
+    }
+
+    assert "existingPrivateDnsZoneAiGatewayResourceId" not in compose_inputs(values(), private_gateway)
+    assert compose_inputs(values(), {
+        **private_gateway, "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": zone,
+    })["existingPrivateDnsZoneAiGatewayResourceId"] == zone
+    with pytest.raises(ValueError, match="EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID"):
+        compose_inputs(values(), {**ENVIRONMENT, "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": zone})

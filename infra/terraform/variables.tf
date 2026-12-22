@@ -257,6 +257,19 @@ variable "existingAiGatewayEndpoint" {
     error_message = "existingAiGatewayEndpoint must be an HTTPS hostname URL without credentials, path, query, or fragment."
   }
 }
+variable "existingPrivateDnsZoneAiGatewayResourceId" {
+  description = "Optional existing privatelink.<cluster>.ai.gateway.azure.com Private DNS zone for a new private Gateway (networkIsolation=true). Set through the EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID environment value. Empty creates a Gateway-owned zone linked to the spoke VNet unless policyManagedPrivateDns is true. Link an existing zone to the client VNets yourself."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.existingPrivateDnsZoneAiGatewayResourceId == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/privatelink\\.[a-z0-9-]+\\.ai\\.gateway\\.azure\\.com$",
+      var.existingPrivateDnsZoneAiGatewayResourceId
+    ))
+    error_message = "existingPrivateDnsZoneAiGatewayResourceId must be empty or identify a privatelink.<cluster>.ai.gateway.azure.com private DNS zone."
+  }
+}
 variable "aiGatewayPolicyLimits" {
   description = "Optional per-caller request and token policies for workload-owned model aliases. Each count defaults to zero (no policy)."
   type = object({

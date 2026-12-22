@@ -24,7 +24,26 @@ _GATEWAY_RESOURCE_ID = re.compile(
     r"Microsoft\.ApiManagement/aigateways/[^/]+$",
     re.IGNORECASE,
 )
+_GATEWAY_PRIVATE_DNS_ZONE_ID = re.compile(
+    r"^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/"
+    r"Microsoft\.Network/privateDnsZones/privatelink\.[a-z0-9-]+\.ai\.gateway\.azure\.com$",
+    re.IGNORECASE,
+)
+# Environment-only input: main.bicep is at its parameter limit, and the Bicep
+# Gateway stack is deployed by the lifecycle hook, which reads it directly.
+# Terraform receives the same value through terraform_inputs.
+PRIVATE_DNS_ZONE_SETTING = "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID"
 
+
+def existing_private_dns_zone(environment: Mapping[str, str]) -> str:
+    """Return a validated existing Gateway private DNS zone ID, or empty."""
+    value = (environment.get(PRIVATE_DNS_ZONE_SETTING) or "").strip()
+    if value and not _GATEWAY_PRIVATE_DNS_ZONE_ID.fullmatch(value):
+        raise ValueError(
+            f"{PRIVATE_DNS_ZONE_SETTING} must identify a "
+            "privatelink.<cluster>.ai.gateway.azure.com private DNS zone."
+        )
+    return value
 
 def _configured(
     source: Mapping[str, object],
@@ -219,7 +238,12 @@ def resolve_inputs(
             "Configured AI Gateway limits require AI_GATEWAY_ENABLED=true and AI_GATEWAY_MODE=new; "
             "existing Gateways remain read-only."
         )
+    private_dns_zone = existing_private_dns_zone(environment)
     if not enabled:
+        if private_dns_zone:
+            raise ValueError(
+                f"{PRIVATE_DNS_ZONE_SETTING} applies only to a new Gateway with NETWORK_ISOLATION=true."
+            )
         return {
             "aiGatewayEnabled": False,
             "aiGatewayMode": "new",
@@ -281,6 +305,24 @@ def resolve_inputs(
         raise ValueError(
             "AI_GATEWAY_BACKEND_SUBNET_ID must identify an existing Microsoft.Network subnet."
         )
+    if private_dns_zone:
+        policy_dns = _boolean(
+            _configured(
+                source, environment, parameter="policyManagedPrivateDns",
+                setting="POLICY_MANAGED_PRIVATE_DNS", default=False,
+            ),
+            "POLICY_MANAGED_PRIVATE_DNS",
+        )
+        if mode != "new" or not network_isolated:
+            raise ValueError(
+                f"{PRIVATE_DNS_ZONE_SETTING} applies only to a new Gateway with NETWORK_ISOLATION=true; "
+                "existing Gateways keep their owner-managed private access."
+            )
+        if policy_dns:
+            raise ValueError(
+                f"{PRIVATE_DNS_ZONE_SETTING} cannot be combined with POLICY_MANAGED_PRIVATE_DNS=true; "
+                "Azure Policy then owns the endpoint DNS zone group."
+            )
     if mode == "new":
         if network_isolated and not backend_subnet:
             raise ValueError(

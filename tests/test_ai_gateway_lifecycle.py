@@ -361,6 +361,7 @@ def test_private_new_mode_creates_endpoint_first_then_the_cluster_dns_zone():
         assert parameters["manageDnsZoneGroup"] is True
     assert "privateDnsZoneName" not in first
     assert second["privateDnsZoneName"] == PRIVATE_ZONE
+    assert first["existingPrivateDnsZoneResourceId"] == second["existingPrivateDnsZoneResourceId"] == ""
     assert not any(call[:2] == ["network", "vnet"] and "create" in call for call in az.calls)
 
 
@@ -376,6 +377,38 @@ def test_private_gateway_creates_no_zone_when_azure_policy_manages_dns():
     assert all(parameters["manageDnsZoneGroup"] is False for parameters in az.stack_parameters)
     assert not any(call[:1] == ["rest"] and "privateLinkResources" in call[4] for call in az.calls)
 
+
+def test_private_gateway_links_an_existing_dns_zone_without_creating_one():
+    az = FakeAz()
+    zone = (
+        "/subscriptions/00000000-0000-0000-0000-000000000009/resourceGroups/rg-hub-dns/providers/"
+        f"Microsoft.Network/privateDnsZones/{PRIVATE_ZONE}"
+    )
+
+    reconcile(
+        _private_mode(EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID=zone), SOURCE, provider="bicep", run_az=az,
+        role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    )
+
+    first, second = az.stack_parameters
+    assert first["existingPrivateDnsZoneResourceId"] == ""
+    assert second["existingPrivateDnsZoneResourceId"] == zone
+    assert all("privateDnsZoneName" not in parameters for parameters in az.stack_parameters)
+
+
+def test_existing_dns_zone_must_match_the_gateway_cluster_zone():
+    az = FakeAz()
+    zone = (
+        "/subscriptions/00000000-0000-0000-0000-000000000009/resourceGroups/rg-hub-dns/providers/"
+        "Microsoft.Network/privateDnsZones/privatelink.westus-01.ai.gateway.azure.com"
+    )
+
+    with pytest.raises(GatewayLifecycleError, match=PRIVATE_ZONE.replace(".", r"\.")):
+        reconcile(
+            _private_mode(EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID=zone), SOURCE, provider="bicep", run_az=az,
+            role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+        )
+    assert all(parameters["existingPrivateDnsZoneResourceId"] == "" for parameters in az.stack_parameters)
 
 def test_private_gateway_never_creates_a_missing_private_endpoint_subnet():
     az = FakeAz()
