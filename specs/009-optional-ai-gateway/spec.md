@@ -18,7 +18,7 @@
 - Agent Landing Zone supports only the dedicated Azure AI Gateway product (`Microsoft.ApiManagement/aigateways`). APIM service (`Microsoft.ApiManagement/service`), its provider/mode choices, and its own configuration remain outside this feature and belong to the separate AI Gateway Landing Zone.
 - The single opt-in is `AI_GATEWAY_ENABLED`, default `false`. When false, preserve current direct model routing; when true, use the native Gateway for supported model-inference requests.
 - Microsoft documents `backend.subnet` for Gateway-to-backend private connectivity, requiring delegation to `Microsoft.App/environments` and the Gateway region, without a documented CIDR size. Do not create, redelegate, or alter any subnet. The existing APIM reservation is not a native Gateway subnet and must not be reused.
-- Gateway-specific inbound Private Link, private DNS, and preview/GA prerequisites are not established by the reviewed official documentation. Mark private ingress and private end-to-end validation blocked until authoritative Gateway-specific guidance is available. Do not infer service GA status from an ARM API version.
+- Gateway-specific inbound Private Link, private DNS, and preview/GA prerequisites were not established by the documentation reviewed on this date. Superseded by the 2026-12-22 private ingress amendment below. Do not infer service GA status from an ARM API version.
 
 ### Session 2026-12-20
 
@@ -27,6 +27,12 @@
 - This lifecycle clarification requires a reviewed and merged spec-only PR before implementation.
 - The caller and backend roles are distinct assignments. The selected lifecycle does not explicitly delete either one on disable; verify provider behavior and document stale-assignment recovery before implementation.
 
+### Session 2026-12-22 (private ingress amendment)
+
+- Q: Should a new Gateway support private ingress under network isolation? -> A: Yes. The AI Gateway product documentation ("Configure inbound access") now documents inbound private endpoints: group `Gateway`, the cluster-specific private DNS zone returned by the Gateway Private Link resource (`requiredZoneNames`, for example `privatelink.eastus2-01.ai.gateway.azure.com`), a subnet separate from the outbound integration subnet, and the `Microsoft.Network/AllowPrivateEndpoints` subscription feature, which is a preview that may require Microsoft approval.
+- With `networkIsolation=true`, `new` mode creates a private Gateway: public network access `Disabled`, one Gateway-owned private endpoint in the existing landing-zone private-endpoint subnet and, unless `policyManagedPrivateDns=true`, a Gateway-owned private DNS zone (name read from the Gateway), its spoke VNet link and the endpoint DNS zone group. These resources live beside the Gateway and are removed with it. The backend subnet becomes required so the Gateway reaches the private Foundry account. No subnet is created or changed.
+- Agent LZ never registers the preview feature. If it is not `Registered`, provisioning fails closed before creating the Gateway and never falls back to public access.
+- A bring-your-own Gateway DNS zone is not offered: the Bicep template is at its parameter limit. Hub-and-spoke DNS uses `policyManagedPrivateDns=true`.
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Preserve direct model routing by default (Priority: P1)
@@ -90,7 +96,7 @@ An operator configures supported model limits and uses Gateway records to unders
 
 ### User Story 5 - Know the verified network boundary (Priority: P1)
 
-An operator can distinguish documented Gateway-to-backend networking from unverified private ingress and knows which scenario is supported or blocked.
+An operator can run a new Gateway privately under network isolation, using documented Gateway private ingress and Gateway-to-backend networking, and knows which prerequisites block it.
 
 **Why this priority**: Backend egress, caller ingress, DNS, regional availability, and preview status are distinct operational and security properties.
 
@@ -100,8 +106,9 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 
 1. **Given** a private backend requires Gateway VNet integration, **When** a compatible subnet is explicitly supplied, **Then** its delegation and same-region requirement are validated without changing the subnet.
 2. **Given** no compatible backend subnet is supplied, **When** private backend connectivity is required, **Then** the path is blocked rather than creating or redelegating a subnet.
-3. **Given** Gateway-specific inbound Private Link or DNS prerequisites are not documented by authoritative sources, **When** private ingress is requested, **Then** it remains blocked and is not reported as supported or validated.
+3. **Given** `networkIsolation=true` and a new Gateway with a compatible backend subnet, **When** the workload is provisioned, **Then** the Gateway has public network access disabled, a Gateway-owned private endpoint in the existing private-endpoint subnet, and (unless Azure Policy manages private DNS) a Gateway-owned zone named from the Gateway `requiredZoneNames`, linked to the spoke VNet.
 4. **Given** a Gateway region is selected, **When** availability is checked, **Then** it is checked against Microsoft's current Gateway region list.
+5. **Given** the `Microsoft.Network/AllowPrivateEndpoints` subscription feature is not `Registered`, **When** private ingress is required, **Then** provisioning fails closed before creating the Gateway and never registers the feature or falls back to public access.
 
 ### Edge Cases
 
@@ -112,7 +119,7 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - An external model provider requires a credential, which must remain gateway-side and protected.
 - A user lacks access to a protected MCP tool or source; the existing tool path must preserve its current authorization behavior.
 - A backend subnet has the wrong delegation or region, or would require creating, redelegating, or changing an existing subnet.
-- Private ingress, Gateway-specific private DNS, or regional/preview prerequisites cannot be verified from authoritative sources.
+- The private-endpoint preview feature is not approved, the private-endpoint subnet is missing, or private DNS is centrally managed by Azure Policy.
 - A deployment has no App Configuration store or cannot securely provide equivalent runtime settings.
 - The selected Gateway is shared, its routes are changed externally, or a retry follows partial provisioning.
 - A prior Gateway resource is missing from provider ownership state or a deployment stack is out of sync; Gateway cleanup must fail closed rather than infer ownership from a name or tag. Required role-assignment principals and scopes must be verified before creation.
@@ -136,9 +143,11 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - **FR-011**: Runtime configuration MUST use App Configuration in the standard mode and an equivalent secure mechanism in other supported modes. Unsafe or unsupported configuration modes MUST fail explicitly.
 - **FR-012**: Operators MUST be able to configure supported model request, token, or cost limits where available. Unsupported requested limits MUST be rejected. No new generic limits are imposed by default.
 - **FR-013**: Model-call and outcome records MUST be sent to workload monitoring where supported. Available caller, workload, agent, model, and token dimensions MUST be documented; sensitive content MUST NOT be logged by default.
-- **FR-014**: When `AI_GATEWAY_ENABLED` becomes false or is absent, Agent LZ MUST restore direct model routing before cleanup. If the prior ownership mode is `new`, it MUST remove only the Agent LZ-owned native Gateway and MUST NOT explicitly delete Gateway-related role assignments created for that Gateway. Such assignments may become stale and require operator cleanup; provider behavior when deleting a Gateway-scoped assignment MUST be verified and documented. Agent LZ MUST preserve Foundry accounts and deployments, resource groups, networks, subnets, private endpoints, and unrelated role assignments. In `existing` mode, it MUST NOT delete or modify the administrator-owned Gateway or its access.
+- **FR-014**: When `AI_GATEWAY_ENABLED` becomes false or is absent, Agent LZ MUST restore direct model routing before cleanup. If the prior ownership mode is `new`, it MUST remove only the Agent LZ-owned native Gateway and MUST NOT explicitly delete Gateway-related role assignments created for that Gateway. Such assignments may become stale and require operator cleanup; provider behavior when deleting a Gateway-scoped assignment MUST be verified and documented. Agent LZ MUST preserve Foundry accounts and deployments, resource groups, networks, subnets, unrelated private endpoints and DNS zones, and unrelated role assignments. The Gateway-owned private endpoint, DNS zone, VNet link and zone group are removed with the Gateway. In `existing` mode, it MUST NOT delete or modify the administrator-owned Gateway or its access.
 - **FR-015**: The optional Gateway backend subnet MUST be used only when private backend connectivity is required. If supplied, its `Microsoft.App/environments` delegation and same-region requirement MUST be validated without creating, redelegating, or altering any subnet. No CIDR size may be inferred from APIM requirements.
-- **FR-016**: Gateway-specific inbound Private Link, DNS, regional, and preview prerequisites MUST NOT be claimed until authoritative Microsoft evidence is available. Private ingress and private end-to-end validation MUST remain blocked meanwhile.
+- **FR-016**: With 
+etworkIsolation=true, 
+ew mode MUST create a private Gateway (public network access Disabled) with a Gateway-owned private endpoint (group Gateway) in the existing private-endpoint subnet and, unless policyManagedPrivateDns=true, a Gateway-owned private DNS zone named from the Gateway equiredZoneNames, its spoke VNet link and the endpoint zone group. It MUST require the backend subnet, MUST NOT create or change subnets, and MUST fail closed unless Microsoft.Network/AllowPrivateEndpoints is Registered, without registering it or falling back to public access. Private end-to-end validation MUST NOT be claimed without deployed evidence.
 - **FR-017**: The local model deployment setting MUST remain independent. Disabling local model deployments MUST NOT be represented as Gateway support.
 - **FR-018**: Operator documentation MUST describe default-off direct routing, new and existing native Gateway ownership, model-path boundaries, regional availability, verified identity/network behavior, limitations, and explicit blockers. APIM may appear only in the separate ownership boundary.
 - **FR-019**: Offline contracts MUST cover both infrastructure providers, default-off behavior, enabled route selection, invalid/legacy configuration, ownership modes, failure behavior, and unchanged Foundry IQ and MCP/Toolbox paths.
@@ -165,7 +174,7 @@ An operator can distinguish documented Gateway-to-backend networking from unveri
 - **SC-004**: Tests confirm Foundry IQ Search-to-model and MCP/Toolbox tool transport are unchanged when Gateway model routing is toggled.
 - **SC-005**: Both new and existing Gateway ownership modes are testable; existing administrator-owned Gateway and network resources remain unchanged.
 - **SC-006**: Both infrastructure providers satisfy the same default, input, ownership, output, identity, and runtime configuration contract.
-- **SC-007**: Private ingress, private DNS, and private deployed validation are reported as blocked until their Gateway-specific prerequisites are established by authoritative evidence.
+- **SC-007**: Provider tests show the private Gateway shape (public access disabled, Gateway-owned endpoint and DNS, policy-managed DNS variant, feature gate). Private deployed validation is reported as blocked until the preview feature is approved and a deployed call from the VNet resolves the private IP.
 - **SC-008**: Each supported model call produces a call and outcome record with available attribution and no sensitive content by default.
 - **SC-009**: Provider tests and authorized lifecycle acceptance show that disabling `new` mode restores direct routing and removes only the Agent LZ-owned Gateway without explicitly deleting its Gateway-related role assignments. Tests document any stale assignments and safe operator cleanup, while proving that Foundry accounts/deployments, resource groups, networks, subnets, private endpoints, unrelated role assignments, and administrator-owned Gateways remain unchanged. Disabling `existing` mode leaves the admin Gateway and its access unchanged.
 

@@ -1,6 +1,9 @@
 # Native Azure AI Gateway (issue #1023, ADR-0050). New mode creates one
 # workload-owned Gateway with its Foundry provider, models and aliases.
-# Existing mode references an administrator-owned Gateway read-only.
+# Existing mode references an administrator-owned Gateway read-only. Under
+# network isolation a new Gateway disables public access and owns its private
+# endpoint and, unless Azure Policy manages private DNS, its private DNS zone,
+# VNet link, and DNS zone group.
 locals {
   ai_gateway_chat_deployment_candidates = [
     for deployment in local.services_gateway_model_deployments : deployment
@@ -15,7 +18,7 @@ locals {
   ai_gateway_new_ready = (
     var.aiGatewayEnabled &&
     var.aiGatewayMode == "new" &&
-    !var.networkIsolation &&
+    (!var.networkIsolation || var.aiGatewayBackendSubnetId != "") &&
     var.deployAiFoundry &&
     var.deployModelDeployments &&
     local.ai_gateway_chat_deployment != null &&
@@ -37,6 +40,8 @@ locals {
     }] : [],
   )
   # Orchestrator and MCP identities call the Gateway (AI Gateway Models User).
+  ai_gateway_private          = local.ai_gateway_new_ready && var.networkIsolation
+  ai_gateway_private_dns_zone = local.ai_gateway_private && !var.policyManagedPrivateDns
   ai_gateway_caller_principals = local.ai_gateway_new_ready ? {
     for service in ["orchestrator", "mcp"] : service => local.compute_context.app_identities[service].principal_id
     if contains(keys(local.compute_context.app_identities), service)
@@ -55,8 +60,8 @@ resource "terraform_data" "ai_gateway_contract" {
       error_message = "AI Gateway routing requires exactly one declared chat and one embedding deployment alias, even when deployModelDeployments=false."
     }
     precondition {
-      condition     = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || !var.networkIsolation
-      error_message = "New AI Gateway mode creates a public Gateway and cannot be used with networkIsolation=true; no subnet is created or changed. Use an existing Gateway only after its owner has configured and approved private access and DNS."
+      condition     = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || !var.networkIsolation || var.aiGatewayBackendSubnetId != ""
+      error_message = "New AI Gateway mode with networkIsolation=true creates a private Gateway and requires aiGatewayBackendSubnetId so the Gateway reaches the private Foundry account; no subnet is created or changed."
     }
     precondition {
       condition = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || (
@@ -103,11 +108,12 @@ resource "azapi_resource" "ai_gateway" {
 
   body = {
     properties = merge(
-      { publicNetworkAccess = "Enabled" },
+      { publicNetworkAccess = local.ai_gateway_private ? "Disabled" : "Enabled" },
       var.aiGatewayBackendSubnetId == "" ? {} : { backend = { subnet = { id = var.aiGatewayBackendSubnetId } } },
     )
   }
   response_export_values = ["properties.frontend.defaultHostname"]
+  depends_on             = [terraform_data.ai_gateway_private_endpoint_feature]
 }
 
 # Role assignments are created with PUT-only actions (ADR-0050), so disabling
@@ -268,3 +274,116 @@ resource "azapi_resource" "ai_gateway_embedding_alias" {
   schema_validation_enabled = false
 }
 
+# Private ingress (networkIsolation=true). These Gateway-owned resources sit
+# beside the Gateway in the application resource group and are destroyed with
+# it; the private-endpoint subnet and VNet are referenced, never changed.
+# Gateway private endpoints are a preview gated by an approved subscription
+# feature. Terraform never registers it and never falls back to public access.
+data "azapi_resource" "ai_gateway_private_endpoint_feature" {
+  count                  = local.ai_gateway_private ? 1 : 0
+  type                   = "Microsoft.Features/featureProviders/subscriptionFeatureRegistrations@2021-07-01"
+  resource_id            = "/subscriptions/${var.subscriptionId}/providers/Microsoft.Features/featureProviders/Microsoft.Network/subscriptionFeatureRegistrations/AllowPrivateEndpoints"
+  response_export_values = ["properties.state"]
+}
+
+resource "terraform_data" "ai_gateway_private_endpoint_feature" {
+  count = local.ai_gateway_private ? 1 : 0
+  input = try(data.azapi_resource.ai_gateway_private_endpoint_feature[0].output.properties.state, "NotRegistered")
+
+  lifecycle {
+    precondition {
+      condition     = try(data.azapi_resource.ai_gateway_private_endpoint_feature[0].output.properties.state, "NotRegistered") == "Registered"
+      error_message = "A private AI Gateway requires the Microsoft.Network/AllowPrivateEndpoints feature to be Registered on the subscription. Request AI Gateway private endpoint preview access; Terraform does not register it or fall back to public access."
+    }
+  }
+}
+
+data "azapi_resource" "ai_gateway_private_link" {
+  count                  = local.ai_gateway_private ? 1 : 0
+  type                   = "Microsoft.ApiManagement/aigateways/privateLinkResources@2026-11-01"
+  parent_id              = azapi_resource.ai_gateway[0].id
+  name                   = "Gateway"
+  response_export_values = ["properties.requiredZoneNames"]
+}
+
+resource "terraform_data" "ai_gateway_private_dns_contract" {
+  count = local.ai_gateway_private ? 1 : 0
+  input = lower(one(data.azapi_resource.ai_gateway_private_link[0].output.properties.requiredZoneNames))
+
+  lifecycle {
+    postcondition {
+      condition     = can(regex("^privatelink\\.[a-z0-9-]+\\.ai\\.gateway\\.azure\\.com$", self.output))
+      error_message = "The AI Gateway must return exactly one privatelink.<cluster>.ai.gateway.azure.com private DNS zone."
+    }
+  }
+}
+
+resource "azapi_resource" "ai_gateway_private_endpoint" {
+  count     = local.ai_gateway_private ? 1 : 0
+  type      = "Microsoft.Network/privateEndpoints@2024-07-01"
+  parent_id = local.services_app_rg_id
+  name      = "pe-${var.aiGatewayName}"
+  location  = local.effective_locations.main
+  tags      = local.tags
+  body = {
+    properties = {
+      customNetworkInterfaceName = "nic-pe-${var.aiGatewayName}"
+      subnet                     = { id = local.subnet_ids["pe"] }
+      privateLinkServiceConnections = [{
+        name = "aiGatewayConnection"
+        properties = {
+          privateLinkServiceId = azapi_resource.ai_gateway[0].id
+          groupIds             = ["Gateway"]
+        }
+      }]
+    }
+  }
+  locks = [local.network_vnet_id]
+  retry = {
+    error_message_regex = ["AnotherOperationInProgress", "ReferencedResourceNotProvisioned", "InternalServerError"]
+  }
+  depends_on = [terraform_data.ai_gateway_private_endpoint_feature]
+}
+
+resource "azapi_resource" "ai_gateway_private_dns_zone" {
+  count     = local.ai_gateway_private_dns_zone ? 1 : 0
+  type      = "Microsoft.Network/privateDnsZones@2024-06-01"
+  parent_id = local.services_app_rg_id
+  name      = terraform_data.ai_gateway_private_dns_contract[0].output
+  location  = "global"
+  tags      = local.tags
+  body      = {}
+}
+
+resource "azapi_resource" "ai_gateway_private_dns_link" {
+  count     = local.ai_gateway_private_dns_zone ? 1 : 0
+  type      = "Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01"
+  parent_id = azapi_resource.ai_gateway_private_dns_zone[0].id
+  name      = "${var.aiGatewayName}-aigw-link"
+  location  = "global"
+  tags      = local.tags
+  body = {
+    properties = {
+      registrationEnabled = false
+      virtualNetwork      = { id = local.network_vnet_id }
+    }
+  }
+}
+
+resource "azapi_resource" "ai_gateway_private_dns_group" {
+  count     = local.ai_gateway_private_dns_zone ? 1 : 0
+  type      = "Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-07-01"
+  parent_id = azapi_resource.ai_gateway_private_endpoint[0].id
+  name      = "aiGatewayDnsZoneGroup"
+  body = {
+    properties = {
+      privateDnsZoneConfigs = [{
+        name = "gateway"
+        properties = {
+          privateDnsZoneId = azapi_resource.ai_gateway_private_dns_zone[0].id
+        }
+      }]
+    }
+  }
+  locks = [local.network_vnet_id]
+}

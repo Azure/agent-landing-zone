@@ -1,5 +1,7 @@
 // Gateway-only deployment-stack template (ADR-0050). It contains the native
-// Azure AI Gateway and its own child configuration only. Role assignments are
+// Azure AI Gateway, its own child configuration and, under network isolation,
+// its own private endpoint and, unless Azure Policy manages private DNS, its own
+// private DNS zone, VNet link, and DNS zone group. Role assignments are
 // deployed by role-assignments.bicep outside this stack so that stack cleanup
 // never deletes them.
 targetScope = 'resourceGroup'
@@ -17,6 +19,21 @@ param tags object = {}
 
 @description('Optional existing subnet delegated to Microsoft.App/environments for private Gateway-to-backend connectivity. Never created or changed.')
 param backendSubnetId string = ''
+
+@description('Private ingress: existing private-endpoint subnet. Non-empty disables public network access and creates a Gateway-owned private endpoint. The subnet is never created or changed.')
+param privateEndpointSubnetId string = ''
+
+@description('Name of the Gateway-owned private endpoint.')
+param privateEndpointName string = ''
+
+@description('Gateway-owned privatelink.<cluster>.ai.gateway.azure.com zone to create, read from the Gateway privateLinkResources requiredZoneNames. Empty creates no zone (Azure Policy manages private DNS).')
+param privateDnsZoneName string = ''
+
+@description('Virtual network linked to the Gateway-owned private DNS zone.')
+param privateDnsZoneVnetId string = ''
+
+@description('Create the endpoint DNS zone group. False when Azure Policy manages private DNS.')
+param manageDnsZoneGroup bool = true
 
 @description('Publish the Foundry provider, models and aliases. The first stack pass creates only the Gateway so that its backend role assignment exists before the provider is registered.')
 param publishModels bool = false
@@ -41,6 +58,8 @@ param policyLimits object = {
   tokenLimitPeriod: 'minute'
 }
 
+var privateIngress = !empty(privateEndpointSubnetId)
+var createPrivateDnsZone = privateIngress && !empty(privateDnsZoneName)
 var normalizedFoundryEndpoint = endsWith(foundryEndpoint, '/') ? foundryEndpoint : '${foundryEndpoint}/'
 var aliasPolicies = concat(
   policyLimits.requestLimitCount > 0 ? [{
@@ -65,7 +84,7 @@ resource aiGateway 'Microsoft.ApiManagement/aigateways@2026-11-01' = {
     type: 'SystemAssigned'
   }
   tags: tags
-  properties: union({ publicNetworkAccess: 'Enabled' }, empty(backendSubnetId) ? {} : { backend: { subnet: { id: backendSubnetId } } })
+  properties: union({ publicNetworkAccess: privateIngress ? 'Disabled' : 'Enabled' }, empty(backendSubnetId) ? {} : { backend: { subnet: { id: backendSubnetId } } })
 }
 
 #disable-next-line BCP081
@@ -156,6 +175,63 @@ resource embeddingAlias 'Microsoft.ApiManagement/aigateways/workspaces/aliases@2
       { resourceId: embeddingBackend.id }
     ]
     policies: aliasPolicies
+  }
+}
+
+resource gatewayPrivateEndpoint 'Microsoft.Network/privateEndpoints@2024-07-01' = if (privateIngress) {
+  name: privateIngress ? privateEndpointName : 'unused-pe'
+  location: location
+  tags: tags
+  properties: {
+    customNetworkInterfaceName: 'nic-${privateEndpointName}'
+    subnet: {
+      id: privateEndpointSubnetId
+    }
+    privateLinkServiceConnections: [
+      {
+        name: 'aiGatewayConnection'
+        properties: {
+          privateLinkServiceId: aiGateway.id
+          groupIds: [
+            'Gateway'
+          ]
+        }
+      }
+    ]
+  }
+}
+
+resource gatewayPrivateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = if (createPrivateDnsZone) {
+  name: createPrivateDnsZone ? privateDnsZoneName : 'unused.ai.gateway.azure.com'
+  location: 'global'
+  tags: tags
+}
+
+resource gatewayPrivateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = if (createPrivateDnsZone && !empty(privateDnsZoneVnetId)) {
+  parent: gatewayPrivateDnsZone
+  name: '${name}-aigw-link'
+  location: 'global'
+  tags: tags
+  properties: {
+    registrationEnabled: false
+    virtualNetwork: {
+      id: privateDnsZoneVnetId
+    }
+  }
+}
+
+resource gatewayDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-07-01' = if (createPrivateDnsZone && manageDnsZoneGroup) {
+  parent: gatewayPrivateEndpoint
+  name: 'aiGatewayDnsZoneGroup'
+  properties: {
+    privateDnsZoneConfigs: [
+      {
+        name: 'gateway'
+        properties: {
+          privateDnsZoneId: gatewayPrivateDnsZone.id
+        }
+      }
+    ]
   }
 }
 

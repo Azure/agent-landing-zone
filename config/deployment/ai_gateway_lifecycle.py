@@ -20,6 +20,7 @@ import argparse
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -29,7 +30,7 @@ from uuid import UUID
 
 from config import find_repo_root
 from config.appdefinition.roles import load_role_guids
-from config.deployment.ai_gateway import gateway_models, resolve_inputs
+from config.deployment.ai_gateway import _boolean, _configured, gateway_models, resolve_inputs
 from config.deployment.composition import is_bundled_application
 from config.deployment.context import bound_resource_id, parse_resource_id
 from config.deployment.provider import resolve_provider
@@ -42,6 +43,10 @@ RunAz = Callable[..., str]
 
 APP_CONFIG_LABEL = "agent-lz"
 GATEWAY_TYPE = "microsoft.apimanagement/aigateways"
+_PRIVATE_ENDPOINT_TYPE = "microsoft.network/privateendpoints"
+_PRIVATE_DNS_ZONE_TYPE = "microsoft.network/privatednszones"
+_GATEWAY_PRIVATE_DNS_ZONE = re.compile(r"^privatelink\.[a-z0-9-]+\.ai\.gateway\.azure\.com$")
+_GATEWAY_API_VERSION = "2026-11-01"
 DIRECT_ROUTE_CONFIRMED = "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED"
 _CALLER_SERVICES = ("orchestrator", "mcp")
 _TEMPLATE_DIR = Path("infra") / "bicep" / "modules" / "ai-gateway"
@@ -127,6 +132,98 @@ def _hostname(endpoint: str) -> str:
     value = endpoint.strip().rstrip("/").casefold()
     return value.removeprefix("https://")
 
+
+def private_endpoint_name(gateway_name: str) -> str:
+    return f"pe-{gateway_name}"
+
+
+def private_ingress(
+    environment: Mapping[str, str], source: Mapping[str, object],
+) -> dict[str, object] | None:
+    """Return private ingress inputs for a new Gateway under network isolation."""
+    try:
+        isolated = _boolean(
+            _configured(source, environment, parameter="networkIsolation",
+                        setting="NETWORK_ISOLATION", default=False),
+            "NETWORK_ISOLATION",
+        )
+        policy_dns = _boolean(
+            _configured(source, environment, parameter="policyManagedPrivateDns",
+                        setting="POLICY_MANAGED_PRIVATE_DNS", default=False),
+            "POLICY_MANAGED_PRIVATE_DNS",
+        )
+    except ValueError as error:
+        raise GatewayLifecycleError(str(error)) from error
+    if not isolated:
+        return None
+    vnet_id = (environment.get("VNET_RESOURCE_ID") or "").strip()
+    if not vnet_id:
+        raise GatewayLifecycleError("A private AI Gateway requires VNET_RESOURCE_ID from the foundation outputs.")
+    subnet_name = _configured(
+        source, environment, parameter="peSubnetName", setting="AZURE_PE_SUBNET_NAME", default="pe-subnet",
+    )
+    if not isinstance(subnet_name, str) or not subnet_name or "/" in subnet_name:
+        raise GatewayLifecycleError("peSubnetName must name the private-endpoint subnet.")
+    return {
+        "privateEndpointSubnetId": f"{vnet_id}/subnets/{subnet_name}",
+        "privateDnsZoneVnetId": vnet_id,
+        "manageDnsZoneGroup": not policy_dns,
+    }
+
+
+def require_private_endpoint_feature(environment: Mapping[str, str], run_az: RunAz) -> None:
+    """Gateway private endpoints are a preview that needs an approved subscription feature."""
+    state = _json(
+        run_az([
+            "rest", "--method", "get", "--url",
+            f"/subscriptions/{_subscription(environment)}/providers/Microsoft.Features/featureProviders/"
+            "Microsoft.Network/subscriptionFeatureRegistrations/AllowPrivateEndpoints?api-version=2021-07-01",
+            "--query", "properties.state", "--output", "json",
+        ], required=False, allow_failure=True) or "null",
+        "AllowPrivateEndpoints feature state",
+    )
+    if state != "Registered":
+        raise GatewayLifecycleError(
+            "A private AI Gateway requires the Microsoft.Network/AllowPrivateEndpoints feature to be "
+            f"Registered on the subscription (current state: {state or 'NotRegistered'}). Request AI Gateway "
+            "private endpoint preview access; Agent LZ does not register it or fall back to public access."
+        )
+
+
+def validate_private_endpoint_subnet(subnet_id: str, run_az: RunAz) -> None:
+    """Verify the existing private-endpoint subnet without creating or changing it."""
+    output = run_az(
+        ["network", "vnet", "subnet", "show", "--ids", subnet_id, "--query", "id", "--output", "json"],
+        required=False, allow_failure=True,
+    )
+    found = _json(output, "private-endpoint subnet") if output else None
+    if not isinstance(found, str) or found.casefold() != subnet_id.casefold():
+        raise GatewayLifecycleError(
+            f"The private-endpoint subnet {subnet_id} does not exist; Agent LZ never creates it for the Gateway."
+        )
+
+
+def gateway_private_dns_zone(environment: Mapping[str, str], name: str, run_az: RunAz) -> str:
+    """Read the Gateway-required private DNS zone from its Private Link resource."""
+    resources = _json(
+        run_az([
+            "rest", "--method", "get", "--url",
+            f"{_gateway_id(environment, name)}/privateLinkResources?api-version={_GATEWAY_API_VERSION}",
+            "--output", "json",
+        ]),
+        "Gateway Private Link resources",
+    )
+    zones: set[str] = set()
+    for item in (resources.get("value") if isinstance(resources, dict) else None) or []:
+        properties = item.get("properties") if isinstance(item, dict) else None
+        if isinstance(properties, dict) and properties.get("groupId") == "Gateway":
+            zones.update(
+                str(zone).casefold() for zone in properties.get("requiredZoneNames") or []
+                if _GATEWAY_PRIVATE_DNS_ZONE.fullmatch(str(zone).casefold())
+            )
+    if len(zones) != 1:
+        raise GatewayLifecycleError("The AI Gateway did not return exactly one Gateway private DNS zone.")
+    return zones.pop()
 
 # --------------------------------------------------------------------------
 # Backend subnet (read-only)
@@ -375,6 +472,7 @@ def verify_stack_scope(environment: Mapping[str, str], stack: Mapping[str, objec
     group = resource_group_for(environment, "application")
     subscription = _subscription(environment)
     gateways: set[str] = set()
+    endpoints: set[str] = set()
     resources = stack.get("resources") or []
     if not isinstance(resources, list):
         raise GatewayLifecycleError("Deployment stack resources must be a list.")
@@ -387,19 +485,31 @@ def verify_stack_scope(environment: Mapping[str, str], stack: Mapping[str, objec
         except ValueError:
             raise GatewayLifecycleError("Deployment stack manages a resource with an invalid ID.") from None
         segments = resource_id.split("/")
+        kind = f"{segments[6]}/{segments[7]}".casefold() if len(segments) >= 9 else ""
         if (
             context.subscription.casefold() != subscription.casefold()
             or context.resource_group.casefold() != group.casefold()
-            or len(segments) < 9
-            or f"{segments[6]}/{segments[7]}".casefold() != GATEWAY_TYPE
+            or kind not in (GATEWAY_TYPE, _PRIVATE_ENDPOINT_TYPE, _PRIVATE_DNS_ZONE_TYPE)
+            or (kind == _PRIVATE_DNS_ZONE_TYPE
+                and not _GATEWAY_PRIVATE_DNS_ZONE.fullmatch(segments[8].casefold()))
         ):
             raise GatewayLifecycleError(
                 f"Deployment stack {stack.get('name')} manages a non-Gateway resource; refusing deletion."
             )
-        gateways.add("/".join(segments[:9]).casefold())
+        if kind == GATEWAY_TYPE:
+            gateways.add("/".join(segments[:9]).casefold())
+        elif kind == _PRIVATE_ENDPOINT_TYPE:
+            endpoints.add(segments[8].casefold())
     if len(gateways) > 1:
         raise GatewayLifecycleError("Deployment stack manages more than one Gateway; refusing deletion.")
-    return next(iter(gateways), None)
+    gateway = next(iter(gateways), None)
+    # Private ingress resources are Gateway-owned only beside their own Gateway.
+    allowed = {private_endpoint_name(gateway.rsplit("/", 1)[1])} if gateway else set()
+    if not endpoints <= allowed or (gateway is None and len(resources) > 0):
+        raise GatewayLifecycleError(
+            f"Deployment stack {stack.get('name')} manages private ingress for another Gateway; refusing deletion."
+        )
+    return gateway
 
 
 def _deploy_stack(
@@ -540,6 +650,14 @@ def reconcile(
     }
     if not stack_parameters["location"]:
         raise GatewayLifecycleError("AZURE_LOCATION is required for a new AI Gateway.")
+    private = private_ingress(environment, source)
+    if private is not None:
+        require_private_endpoint_feature(environment, run_az)
+        validate_private_endpoint_subnet(str(private["privateEndpointSubnetId"]), run_az)
+        stack_parameters.update({
+            **private,
+            "privateEndpointName": private_endpoint_name(name),
+        })
     principal = _gateway_principal(environment, name, run_az) if existing is not None else None
     if principal is None:
         # The first pass creates only the Gateway so its backend role exists
@@ -562,6 +680,9 @@ def reconcile(
         templates / "role-assignments.bicep",
         run_az,
     )
+    if private is not None and private["manageDnsZoneGroup"]:
+        # The zone is cluster-specific; read it from the created Gateway.
+        stack_parameters["privateDnsZoneName"] = gateway_private_dns_zone(environment, name, run_az)
     _deploy_stack(environment, {**stack_parameters, "publishModels": True}, templates / "gateway.bicep", run_az)
     applied = _stack(environment, run_az)
     if applied is None or verify_stack_scope(environment, applied) != _gateway_id(environment, name).casefold():

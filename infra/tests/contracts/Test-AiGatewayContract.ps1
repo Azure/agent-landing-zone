@@ -92,8 +92,25 @@ try {
 
     $stack = Build-Template (Join-Path $moduleRoot 'gateway.bicep') 'gateway'
     $stackResources = @($stack.resources.Values)
-    Assert-True 'Stack template declares only Gateway resource types' (
-        @($stackResources | Where-Object { $_.type -notlike 'Microsoft.ApiManagement/aigateways*' }).Count -eq 0
+    $privateIngressTypes = @(
+        'Microsoft.Network/privateEndpoints',
+        'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
+        'Microsoft.Network/privateDnsZones',
+        'Microsoft.Network/privateDnsZones/virtualNetworkLinks'
+    )
+    Assert-True 'Stack template declares only Gateway and Gateway-owned private ingress resource types' (
+        @($stackResources | Where-Object {
+            $_.type -notlike 'Microsoft.ApiManagement/aigateways*' -and $_.type -notin $privateIngressTypes
+        }).Count -eq 0
+    )
+    Assert-True 'Private ingress resources exist only when a private-endpoint subnet is supplied' (
+        @($stackResources | Where-Object { $_.type -in $privateIngressTypes -and $_.condition -notmatch 'privateIngress|createPrivateDnsZone' }).Count -eq 0
+    )
+    Assert-True 'Private ingress disables Gateway public network access' (
+        @($stackResources | Where-Object { $_.type -eq 'Microsoft.ApiManagement/aigateways' -and "$($_.properties)" -match "privateIngress" }).Count -eq 1
+    )
+    Assert-True 'Private endpoint targets the Gateway group' (
+        (Get-Content -Raw (Join-Path $moduleRoot 'gateway.bicep')) -match "groupIds: \[\s+'Gateway'\s+\]"
     )
     $gateway = @($stackResources | Where-Object { $_.type -ceq 'Microsoft.ApiManagement/aigateways' })
     Assert-Equal 'Stack template declares one Gateway' $gateway.Count 1

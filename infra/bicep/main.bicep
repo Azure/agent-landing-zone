@@ -109,7 +109,7 @@ param aiGatewayMode string = 'new'
 @description('Name of a new native Azure AI Gateway. Required only when aiGatewayEnabled is true and aiGatewayMode is new.')
 param aiGatewayName string = ''
 
-@description('Optional existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. It is never created or changed.')
+@description('Existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. Required when networkIsolation is true. It is never created or changed.')
 param aiGatewayBackendSubnetId string = ''
 
 @description('Resource ID of an existing native Azure AI Gateway. Required only when aiGatewayEnabled is true and aiGatewayMode is existing.')
@@ -2857,9 +2857,12 @@ assert aiGatewayBackendSubnetRequiresNewMode = empty(aiGatewayBackendSubnetId) |
 
 assert aiGatewayLimitsRequireEnabledNewMode = (aiGatewayPolicyLimits.requestLimitCount == 0 && aiGatewayPolicyLimits.tokenLimitCount == 0) || (aiGatewayEnabled && aiGatewayMode == 'new')
 
-// New mode: the post-provision hook deploys the Gateway in a dedicated
-// Gateway-only deployment stack and publishes its verified endpoint
-// (ADR-0050). This template only selects routing and exposes typed inputs.
+assert aiGatewayPrivateIngressRequiresBackendSubnet = !(_aiGatewayNew && _networkIsolation) || !empty(aiGatewayBackendSubnetId)
+
+// New mode: the post-provision hook deploys the Gateway, and under network
+// isolation its private endpoint and DNS, in a dedicated Gateway-only
+// deployment stack and publishes its verified endpoint (ADR-0050). This
+// template only selects routing and exposes typed inputs.
 var _aiGatewayNew = aiGatewayEnabled && aiGatewayMode == 'new'
 
 module aiFoundry 'modules/ai-foundry/main.bicep' = if (_capabilityHostNames.valid && _additionalProjectsValidation.valid ? deployAiFoundry : false) {

@@ -216,7 +216,7 @@ run "existing_gateway_is_not_created_or_changed" {
   }
 }
 
-run "new_gateway_rejects_network_isolation" {
+run "private_new_gateway_requires_backend_subnet" {
   command = plan
 
   variables {
@@ -227,6 +227,71 @@ run "new_gateway_rejects_network_isolation" {
   }
 
   expect_failures = [terraform_data.ai_gateway_contract]
+}
+
+run "private_new_gateway_owns_its_private_endpoint_and_dns" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled         = true
+    aiGatewayMode            = "new"
+    aiGatewayName            = "gateway-contract"
+    networkIsolation         = true
+    aiGatewayBackendSubnetId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+  }
+
+  override_data {
+    target          = data.azapi_resource.ai_gateway_private_endpoint_feature[0]
+    override_during = plan
+    values = {
+      output = { properties = { state = "Registered" } }
+    }
+  }
+
+  assert {
+    condition = (
+      azapi_resource.ai_gateway[0].body.properties.publicNetworkAccess == "Disabled" &&
+      azapi_resource.ai_gateway_private_endpoint[0].parent_id == local.services_app_rg_id &&
+      length(azapi_resource.ai_gateway_private_endpoint) == 1 &&
+      azapi_resource.ai_gateway_private_endpoint[0].body.properties.privateLinkServiceConnections[0].properties.groupIds == ["Gateway"] &&
+      length(terraform_data.ai_gateway_private_dns_contract) == 1 &&
+      length(azapi_resource.ai_gateway_private_dns_zone) == 1 &&
+      length(azapi_resource.ai_gateway_private_dns_link) == 1 &&
+      length(azapi_resource.ai_gateway_private_dns_group) == 1
+    )
+    error_message = "A private new Gateway must disable public access and own its private endpoint in the existing PE subnet, its cluster DNS zone, VNet link and zone group."
+  }
+}
+
+run "policy_managed_dns_gateway_creates_no_zone_or_zone_group" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled         = true
+    aiGatewayMode            = "new"
+    aiGatewayName            = "gateway-contract"
+    networkIsolation         = true
+    policyManagedPrivateDns  = true
+    aiGatewayBackendSubnetId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+  }
+
+  override_data {
+    target          = data.azapi_resource.ai_gateway_private_endpoint_feature[0]
+    override_during = plan
+    values = {
+      output = { properties = { state = "Registered" } }
+    }
+  }
+
+  assert {
+    condition = (
+      length(azapi_resource.ai_gateway_private_endpoint) == 1 &&
+      length(azapi_resource.ai_gateway_private_dns_zone) == 0 &&
+      length(azapi_resource.ai_gateway_private_dns_link) == 0 &&
+      length(azapi_resource.ai_gateway_private_dns_group) == 0
+    )
+    error_message = "With policy-managed private DNS the Gateway must create its private endpoint only; Azure Policy owns the zone group."
+  }
 }
 
 run "new_gateway_requires_foundry_deployments" {
@@ -273,4 +338,26 @@ run "disabled_gateway_rejects_requested_policies" {
   }
 
   expect_failures = [terraform_data.ai_gateway_contract]
+}
+
+run "private_gateway_fails_closed_without_the_approved_feature" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled         = true
+    aiGatewayMode            = "new"
+    aiGatewayName            = "gateway-contract"
+    networkIsolation         = true
+    aiGatewayBackendSubnetId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+  }
+
+  override_data {
+    target          = data.azapi_resource.ai_gateway_private_endpoint_feature[0]
+    override_during = plan
+    values = {
+      output = { properties = { state = "Pending" } }
+    }
+  }
+
+  expect_failures = [terraform_data.ai_gateway_private_endpoint_feature]
 }

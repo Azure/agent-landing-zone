@@ -80,6 +80,37 @@ compatible subnet or remain blocked. Private ingress and private end-to-end
 validation remain blocked until Gateway-specific Microsoft guidance resolves
 endpoint support, DNS, regional availability, and prerequisites.
 
+**Amendment (2026-12-22)**: The AI Gateway product documentation
+([Configure inbound access](https://ai.gateway.azure.com/docs/networking/private-endpoints))
+now documents inbound private endpoints. It was not part of the earlier review,
+which covered Microsoft Learn and the Private Link supported-resource list
+only. It requires a subnet separate from the outbound integration subnet, the
+zone returned by the Gateway Private Link resource, and the
+`Microsoft.Network/AllowPrivateEndpoints` subscription feature, a preview that
+may need approval and should not be registered without Microsoft direction.
+
+Live evidence in `eastus2` (temporary resource group, since deleted):
+
+- `GET .../aigateways/<name>/privateLinkResources?api-version=2026-11-01`
+  returned group `Gateway`, required member `Gateway`, and
+  `requiredZoneNames: ["privatelink.eastus2-01.ai.gateway.azure.com"]`. The
+  zone is cluster-specific (it matches the frontend hostname suffix), so it is
+  read from the Gateway rather than derived from the region.
+- `PATCH properties.publicNetworkAccess=Disabled` after creation succeeded.
+- Creating the private endpoint failed with `SubscriptionNotRegisteredForFeature`
+  for `Microsoft.Network/AllowPrivateEndpoints`. The registration requested
+  during validation is `Pending` with `approvalType: ApprovalRequired`.
+
+**Decision**: Under `networkIsolation=true`, `new` mode creates a private
+Gateway (public access disabled) with a Gateway-owned private endpoint in the
+existing landing-zone `pe-subnet` and, unless `policyManagedPrivateDns=true`, a
+Gateway-owned zone named from `requiredZoneNames`, its spoke VNet link and the
+zone group. Both providers keep these resources in the Gateway resource group
+so they are removed together. The backend subnet is required because Foundry is
+private. Provisioning fails closed unless the feature is `Registered`. A
+bring-your-own Gateway zone is not offered because `main.bicep` is at the
+256-parameter limit; centralized DNS uses `policyManagedPrivateDns`. Live
+private validation stays blocked until the feature is approved (T034).
 ## Regions and preview status
 
 The current

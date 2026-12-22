@@ -28,6 +28,11 @@ SUBNET_ID = (
     f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-net/providers/"
     "Microsoft.Network/virtualNetworks/vnet/subnets/aigw"
 )
+VNET_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet"
+PE_SUBNET_ID = f"{VNET_ID}/subnets/pe-subnet"
+ZONE_GROUP = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{APPLICATION_GROUP}"
+PE_ID = f"{ZONE_GROUP}/providers/Microsoft.Network/privateEndpoints/pe-gateway"
+PRIVATE_ZONE = "privatelink.eastus2-01.ai.gateway.azure.com"
 ROLE_GUIDS = {"AzureAIUser": "foundry-user", "AiGatewayModelsUser": "models-user"}
 SOURCE = {
     "modelDeploymentList": [
@@ -81,6 +86,8 @@ class FakeAz:
         self.stack_parameters: list[dict] = []
         self.role_parameters: list[dict] = []
         self.clock = 1_000.0
+        self.subnets = {PE_SUBNET_ID}
+        self.feature_state = "Registered"
 
     def __call__(self, arguments, *, required=True, allow_failure=False, timeout=120):
         self.calls.append(list(arguments))
@@ -94,6 +101,10 @@ class FakeAz:
             self.stack_parameters.append(parameters)
             self.gateway = True
             resources = [GATEWAY_ID]
+            if parameters.get("privateEndpointSubnetId"):
+                resources.append(PE_ID)
+            if parameters.get("privateDnsZoneName"):
+                resources.append(f"{ZONE_GROUP}/providers/Microsoft.Network/privateDnsZones/{parameters['privateDnsZoneName']}")
             if parameters["publishModels"]:
                 resources += [f"{GATEWAY_ID}/workspaces/default/aliases/chat"]
             self.stack_resources = resources
@@ -129,6 +140,15 @@ class FakeAz:
             return ""
         if head == ["containerapp", "replica", "list"]:
             return json.dumps([{"properties": {"createdTime": "2100-01-01T00:00:00Z", "runningState": "Running"}}])
+        if head == ["rest", "--method", "get"] and "AllowPrivateEndpoints" in arguments[4]:
+            return json.dumps(self.feature_state)
+        if head == ["rest", "--method", "get"]:
+            assert arguments[4].startswith(f"{GATEWAY_ID}/privateLinkResources")
+            return json.dumps({"value": [{"properties": {
+                "groupId": "Gateway", "requiredZoneNames": [PRIVATE_ZONE]}}]})
+        if head == ["network", "vnet", "subnet"] and "--query" in arguments:
+            subnet = arguments[arguments.index("--ids") + 1]
+            return json.dumps(subnet) if subnet in self.subnets else ""
         if head == ["network", "vnet", "subnet"]:
             return json.dumps({"id": SUBNET_ID, "delegations": [{"serviceName": "Microsoft.App/environments"}]})
         if head == ["network", "vnet", "show"]:
@@ -318,3 +338,90 @@ def test_prepare_rejects_backend_subnet_without_container_apps_delegation():
     with pytest.raises(GatewayLifecycleError, match="delegated only to Microsoft.App/environments"):
         _prepare(_new_mode(AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID), az)
     assert not [call for call in az.calls if call[:2] == ["network", "vnet"] and "update" in call]
+
+
+def _private_mode(**overrides):
+    return _new_mode(
+        NETWORK_ISOLATION="true", AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID, VNET_RESOURCE_ID=VNET_ID, **overrides,
+    )
+
+
+def test_private_new_mode_creates_endpoint_first_then_the_cluster_dns_zone():
+    az = FakeAz()
+
+    assert reconcile(
+        _private_mode(), SOURCE, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    ) == "applied"
+
+    first, second = az.stack_parameters
+    for parameters in (first, second):
+        assert parameters["privateEndpointSubnetId"] == PE_SUBNET_ID
+        assert parameters["privateEndpointName"] == "pe-gateway"
+        assert parameters["privateDnsZoneVnetId"] == VNET_ID
+        assert parameters["manageDnsZoneGroup"] is True
+    assert "privateDnsZoneName" not in first
+    assert second["privateDnsZoneName"] == PRIVATE_ZONE
+    assert not any(call[:2] == ["network", "vnet"] and "create" in call for call in az.calls)
+
+
+def test_private_gateway_creates_no_zone_when_azure_policy_manages_dns():
+    az = FakeAz()
+
+    reconcile(
+        _private_mode(POLICY_MANAGED_PRIVATE_DNS="true"), SOURCE, provider="bicep", run_az=az,
+        role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    )
+
+    assert all("privateDnsZoneName" not in parameters for parameters in az.stack_parameters)
+    assert all(parameters["manageDnsZoneGroup"] is False for parameters in az.stack_parameters)
+    assert not any(call[:1] == ["rest"] and "privateLinkResources" in call[4] for call in az.calls)
+
+
+def test_private_gateway_never_creates_a_missing_private_endpoint_subnet():
+    az = FakeAz()
+    az.subnets = set()
+
+    with pytest.raises(GatewayLifecycleError, match="never creates it"):
+        reconcile(
+            _private_mode(), SOURCE, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+        )
+    assert az.stack_parameters == []
+
+
+def test_disable_deletes_the_gateway_with_its_own_private_ingress():
+    az = FakeAz(stack_resources=[
+        GATEWAY_ID, PE_ID, f"{PE_ID}/privateDnsZoneGroups/aiGatewayDnsZoneGroup",
+        f"{ZONE_GROUP}/providers/Microsoft.Network/privateDnsZones/{PRIVATE_ZONE}",
+        f"{ZONE_GROUP}/providers/Microsoft.Network/privateDnsZones/{PRIVATE_ZONE}/virtualNetworkLinks/gateway-aigw-link",
+    ], gateway=True)
+
+    assert reconcile(
+        _environment(), {}, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    ) == "deleted"
+
+
+@pytest.mark.parametrize(
+    "resource",
+    [
+        f"{ZONE_GROUP}/providers/Microsoft.Network/privateEndpoints/pe-other",
+        f"{ZONE_GROUP}/providers/Microsoft.Network/privateDnsZones/privatelink.openai.azure.com",
+    ],
+)
+def test_stack_with_foreign_private_network_resources_is_never_deleted(resource):
+    az = FakeAz(stack_resources=[GATEWAY_ID, resource], gateway=True)
+
+    with pytest.raises(GatewayLifecycleError, match="refusing deletion"):
+        reconcile(_environment(), {}, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root())
+    assert not any(call[:3] == ["stack", "group", "delete"] for call in az.calls)
+
+
+@pytest.mark.parametrize("state", ["Pending", "NotRegistered", None])
+def test_private_gateway_requires_the_approved_private_endpoint_feature(state):
+    az = FakeAz()
+    az.feature_state = state
+
+    with pytest.raises(GatewayLifecycleError, match="AllowPrivateEndpoints"):
+        reconcile(
+            _private_mode(), SOURCE, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+        )
+    assert az.stack_parameters == []

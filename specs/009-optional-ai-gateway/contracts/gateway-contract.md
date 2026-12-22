@@ -69,10 +69,23 @@ redelegated, or altered.
 
 For private backend connectivity, the Gateway ARM schema documents an optional
 `backend.subnet` delegated to `Microsoft.App/environments` in the Gateway
-region; no CIDR size is documented. Private ingress, Gateway-specific DNS,
-preview status, and private end-to-end validation remain blocked until
-authoritative Microsoft guidance establishes their prerequisites. Do not
-reuse the existing APIM-specific subnet.
+region; no CIDR size is documented. Do not reuse the existing APIM-specific
+subnet.
+
+Private ingress (`networkIsolation=true`, `new` mode only):
+
+| Element | Contract |
+|---|---|
+| Gateway | `publicNetworkAccess: Disabled`; backend subnet required |
+| Private endpoint | `pe-<gatewayName>` in the Gateway resource group, existing landing-zone private-endpoint subnet, group `Gateway` |
+| Private DNS zone | Name read from the Gateway Private Link resource `requiredZoneNames` (`privatelink.<cluster>.ai.gateway.azure.com`); Gateway-owned, in the Gateway resource group, linked to the spoke VNet; omitted with `policyManagedPrivateDns=true` |
+| DNS zone group | `aiGatewayDnsZoneGroup` on the endpoint; omitted with `policyManagedPrivateDns=true` |
+| Preview gate | `Microsoft.Network/AllowPrivateEndpoints` must be `Registered`; otherwise fail closed before creating the Gateway; never registered by Agent LZ |
+| Lifecycle | Endpoint, zone, link and zone group are removed with the Gateway; the subnet and VNet are never changed |
+
+Clients keep using the Gateway hostname; private DNS resolves it to the
+endpoint IP from linked networks. Peered or on-premises networks need their own
+zone link or DNS forwarding.
 
 ## Observability and evidence
 

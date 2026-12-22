@@ -282,11 +282,11 @@ def resolve_inputs(
             "AI_GATEWAY_BACKEND_SUBNET_ID must identify an existing Microsoft.Network subnet."
         )
     if mode == "new":
-        if network_isolated:
+        if network_isolated and not backend_subnet:
             raise ValueError(
-                "AI_GATEWAY_MODE=new cannot be used with NETWORK_ISOLATION=true because this mode creates "
-                "a public Gateway; no subnet is created or changed. Use an existing Gateway only after "
-                "its owner has configured and approved private access and DNS."
+                "AI_GATEWAY_MODE=new with NETWORK_ISOLATION=true creates a private Gateway and requires "
+                "AI_GATEWAY_BACKEND_SUBNET_ID so the Gateway reaches the private Foundry account; "
+                "no subnet is created or changed."
             )
         if not isinstance(name, str) or not _GATEWAY_NAME.fullmatch(name):
             raise ValueError(

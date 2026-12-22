@@ -219,7 +219,7 @@ variable "aiGatewayName" {
   }
 }
 variable "aiGatewayBackendSubnetId" {
-  description = "Optional existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. It is never created or changed."
+  description = "Existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. Required when networkIsolation is true. It is never created or changed."
   type        = string
   default     = ""
   nullable    = false

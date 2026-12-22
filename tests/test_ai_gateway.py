@@ -98,7 +98,7 @@ def test_new_gateway_resource_and_identity_are_verified():
     assert calls[0][3] == RESOURCE_ID
 
 
-def test_new_gateway_rejects_network_isolation_until_private_connectivity_is_supported():
+def test_private_new_gateway_requires_a_backend_subnet_to_reach_private_foundry():
     source = {
         "deployAiFoundry": True,
         "deployModelDeployments": True,
@@ -114,7 +114,7 @@ def test_new_gateway_rejects_network_isolation_until_private_connectivity_is_sup
         "NETWORK_ISOLATION": "true",
     }
 
-    with pytest.raises(ValueError, match="NETWORK_ISOLATION.*private"):
+    with pytest.raises(ValueError, match="NETWORK_ISOLATION=true creates a private Gateway.*AI_GATEWAY_BACKEND_SUBNET_ID"):
         resolve_inputs(source, environment, bundled=True)
 
 
@@ -252,3 +252,10 @@ def test_gateway_mode_defaults_to_new():
         {}, {"AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_NAME": "gateway"},
         bundled=True, validate_deployment_prerequisites=False,
     )["aiGatewayMode"] == "new"
+
+
+
+def test_private_new_gateway_accepts_an_existing_backend_subnet():
+    selection = _new_selection(NETWORK_ISOLATION="true", AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID)
+
+    assert selection["aiGatewayBackendSubnetId"] == SUBNET_ID

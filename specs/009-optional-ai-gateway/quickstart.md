@@ -17,9 +17,11 @@ the feature is implemented, deployed, or live-validated.
   Azure resources or running live Azure validation. In the proposed lifecycle,
   an operator-initiated disable in `new` mode deletes only resources proven to
   be owned by this feature; this specification work authorizes no Azure change.
-- Private Gateway ingress and Gateway-specific DNS remain blocked until
-  authoritative Microsoft guidance establishes the supported setup. Do not
-  create, redelegate, or alter subnets.
+- Private Gateway ingress (`networkIsolation=true`) requires the approved
+  `Microsoft.Network/AllowPrivateEndpoints` preview feature, an existing
+  private-endpoint subnet, and `AI_GATEWAY_BACKEND_SUBNET_ID`. Do not
+  create, redelegate, or alter subnets, and do not register the feature without
+  Microsoft direction.
 - Agent LZ creates verified caller/backend RBAC assignments when enabling
   `new` mode but does not explicitly delete them on disable. Verify how Azure
   handles a Gateway-scoped assignment when deleting its Gateway; identify any
@@ -91,8 +93,13 @@ authoritatively established.
    partial-cleanup retry, mode changes, and rollback; fail closed if ownership
    is not proven. Do not run this step until the spec-only PR is reviewed and
    merged and Azure validation is separately authorized.
-7. Keep private ingress and private validation marked blocked until the
-   Gateway-specific inbound Private Link and DNS evidence gate is resolved.
+7. Private ingress: with the feature `Registered`, provision `new` mode with
+   `NETWORK_ISOLATION=true`. Verify public network access is `Disabled`, the
+   endpoint connection is `Approved`, the zone matches `requiredZoneNames`,
+   the Gateway hostname resolves to the endpoint IP from the VNet, a call from
+   the public internet is rejected, and Orchestrator/MCP calls from the VNet
+   succeed. Disable and verify the endpoint, zone and link are removed with the
+   Gateway while the subnet and VNet are unchanged.
 
 A public smoke test, mock, deployment success, or DNS lookup alone is not
 private validation. Record missing prerequisites as blocked, not passed.
@@ -118,4 +125,10 @@ Not yet executed:
 - Steps 2, 3 and 5 against Orchestrator and MCP. These require the component
   changes T018–T022.
 - Partial-cleanup retry and rollback on a full deployment.
-- Private ingress (step 7), which remains blocked.
+- Private ingress (step 7): implemented and covered offline (Terraform runs,
+  Bicep contract, lifecycle tests). Live endpoint creation is blocked: the
+  `Microsoft.Network/AllowPrivateEndpoints` preview feature is `Pending`
+  (`ApprovalRequired`) on the validation subscription. Verified live: the
+  Gateway Private Link resource (group `Gateway`, zone
+  `privatelink.eastus2-01.ai.gateway.azure.com`) and switching public network
+  access to `Disabled`.

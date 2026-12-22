@@ -66,12 +66,15 @@ Gateway-specific evidence.
 
 ## Phase 6: User Story 5 - Know the verified network boundary (P1)
 
-**Goal**: Validate only documented backend subnet prerequisites and keep private ingress blocked until authoritative support is established.
+**Goal**: Validate documented backend subnet prerequisites and provide documented Gateway private ingress under network isolation, gated by the preview feature.
 
-**Independent Test**: A supplied compatible backend subnet is validated without mutation; no unsupported inbound private or DNS claim is made.
+**Independent Test**: A supplied compatible backend subnet is validated without mutation; a private new Gateway owns only its endpoint and DNS, and fails closed without the approved feature.
 
 - [X] T023 [P] [US5] Add provider tests for `GatewaySelection.backendSubnet`, `Microsoft.App/environments` delegation, same-region validation, and no subnet mutation in `infra/tests/contracts/Test-AiGatewayContract.ps1` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
-- [X] T024 [US5] Keep private ingress and private end-to-end tests blocked in `specs/009-optional-ai-gateway/quickstart.md` until official Gateway-specific endpoint/DNS prerequisites are available.
+- [X] T024 [US5] Keep private ingress and private end-to-end tests blocked in `specs/009-optional-ai-gateway/quickstart.md` until official Gateway-specific endpoint/DNS prerequisites are available. (Superseded by T032-T034 after the 2026-12-22 amendment.)
+- [X] T032 [US5] Implement private ingress for `new` mode under network isolation in `infra/bicep/modules/ai-gateway/gateway.bicep`, `config/deployment/ai_gateway_lifecycle.py` and `infra/terraform/main.ai_gateway.tf`: public access disabled, Gateway-owned endpoint and DNS, policy-managed DNS variant, required backend subnet, and the `AllowPrivateEndpoints` feature gate.
+- [X] T033 [P] [US5] Add provider and lifecycle tests for the private shape, policy-managed DNS, feature gate, missing subnet and stack ownership of private ingress in `infra/terraform/tests/ai_gateway.tftest.hcl`, `infra/tests/contracts/Test-AiGatewayContract.ps1`, `tests/test_ai_gateway.py` and `tests/test_ai_gateway_lifecycle.py`.
+- [ ] T034 [US5] Validate private ingress live per quickstart step 7 once `Microsoft.Network/AllowPrivateEndpoints` is approved on the validation subscription.
 
 ## Phase 7: User Story 4 - Govern usage and investigate calls (P2)
 
