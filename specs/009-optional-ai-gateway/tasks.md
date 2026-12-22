@@ -75,7 +75,7 @@ Gateway-specific evidence.
 - [X] T032 [US5] Implement private ingress for `new` mode under network isolation in `infra/bicep/modules/ai-gateway/gateway.bicep`, `config/deployment/ai_gateway_lifecycle.py` and `infra/terraform/main.ai_gateway.tf`: public access disabled, Gateway-owned endpoint and DNS, policy-managed DNS variant, required backend subnet, and the `AllowPrivateEndpoints` feature gate.
 - [X] T033 [P] [US5] Add provider and lifecycle tests for the private shape, policy-managed DNS, feature gate, missing subnet and stack ownership of private ingress in `infra/terraform/tests/ai_gateway.tftest.hcl`, `infra/tests/contracts/Test-AiGatewayContract.ps1`, `tests/test_ai_gateway.py` and `tests/test_ai_gateway_lifecycle.py`.
 - [X] T035 [US5] Accept an existing Gateway private DNS zone through the environment-only `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID` in `config/deployment/ai_gateway.py`, `config/deployment/ai_gateway_lifecycle.py`, `config/deployment/terraform_inputs.py`, `infra/bicep/modules/ai-gateway/gateway.bicep` and `infra/terraform/main.ai_gateway.tf`, with resolver, lifecycle, input and Terraform tests.
-- [ ] T034 [US5] Validate private ingress live per quickstart step 7 once `Microsoft.Network/AllowPrivateEndpoints` is approved on the validation subscription.
+- [ ] T034 [US5] Validate private ingress live per quickstart step 7 once `Microsoft.Network/AllowPrivateEndpoints` is approved on the validation subscription. (Deferred by user on 2026-12-22; not a prerequisite for the remaining work.)
 
 ## Phase 7: User Story 4 - Govern usage and investigate calls (P2)
 
@@ -88,10 +88,10 @@ Gateway-specific evidence.
 
 ## Phase 8: Polish and cross-cutting completion
 
-- [ ] T027 Update the affected documentation pages enumerated in `specs/009-optional-ai-gateway/research.md` under `Azure/AI-Landing-Zones/docs/`, document retained/stale role assignments and operator cleanup, register new pages in `Azure/AI-Landing-Zones/mkdocs.yml`, and retain the engineering workflow diagram.
-- [ ] T028 Run the established offline contract, Terraform, Python, and affected component checks documented in `specs/009-optional-ai-gateway/quickstart.md`; include PowerShell/shell parity if lifecycle hooks change.
+- [X] T027 Update the affected documentation pages enumerated in `specs/009-optional-ai-gateway/research.md` under `Azure/AI-Landing-Zones/docs/`, document retained/stale role assignments and operator cleanup, register new pages in `Azure/AI-Landing-Zones/mkdocs.yml`, and retain the engineering workflow diagram. (Draft Azure/AI-Landing-Zones#199; no new page was needed, so `mkdocs.yml` is unchanged. Merge with the release.)
+- [ ] T028 Run the established offline contract, Terraform, Python, and affected component checks documented in `specs/009-optional-ai-gateway/quickstart.md`; include PowerShell/shell parity if lifecycle hooks change. (Terraform and deployment/hook CI checks pass; Gateway contract passes 34 checks; focused Python 216 pass; MCP 206 pass; Orchestrator CI passes. Full pytest has 5 unrelated baseline failures; full Bicep contract job fails unrelated contracts, including external model-free and ACR subnet contracts, so the umbrella quality gate remains red.)
 - [X] T029 Verify both-provider compatibility, upgrade, Gateway-only false-triggered cleanup, retained role-assignment state, mode changes, rollback, and partial-cleanup recovery in `specs/009-optional-ai-gateway/quickstart.md`.
-- [ ] T030 Record exact compatible component commits/tags and acceptance evidence in `specs/009-optional-ai-gateway/research.md`; update compatible pins in `manifest.json` only after acceptance evidence is complete, and do not publish or deploy.
+- [ ] T030 Record exact compatible component commits/tags and acceptance evidence in `specs/009-optional-ai-gateway/research.md`; update compatible pins in `manifest.json` only after acceptance evidence is complete, and do not publish or deploy. (Waiting for Orchestrator #509 and MCP #129 to merge and publish compatible releases.)
 - [X] T031 Obtain explicit authorization before any live Azure validation; record private ingress as blocked in `specs/009-optional-ai-gateway/quickstart.md` until its authoritative evidence gate is resolved.
 
 ## Dependencies and execution order
