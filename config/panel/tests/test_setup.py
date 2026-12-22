@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from config.deployment import setup_settings
 from config.panel import setup
 
 
@@ -12,7 +13,7 @@ ENVIRONMENT_BASE = {
     "AZURE_RESOURCE_GROUP": "rg-test",
     "DATABASE_ACCOUNT_NAME": "cosmos-test",
     "DATABASE_NAME": "agentlz-db",
-    "RESOURCE_TOKEN": "abc123",
+    "FRONTEND_APP_NAME": "frontend-test",
 }
 
 
@@ -80,6 +81,11 @@ class ScopePathTests(unittest.TestCase):
 
 
 class ConfigurePanelRbacTests(unittest.TestCase):
+    def setUp(self) -> None:
+        loader = patch.object(setup_settings, "load_setup_settings", side_effect=dict)
+        loader.start()
+        self.addCleanup(loader.stop)
+
     def test_resolves_single_user_assigned_container_app_identity(self) -> None:
         identity = {
             "/subscriptions/sub/resourceGroups/rg/providers/"
@@ -131,7 +137,7 @@ class ConfigurePanelRbacTests(unittest.TestCase):
         run_az.assert_not_called()
 
     def test_raises_when_deployed_but_missing_required_values(self) -> None:
-        # No AZURE_RESOURCE_GROUP/DATABASE_ACCOUNT_NAME/RESOURCE_TOKEN, and no
+        # No AZURE_RESOURCE_GROUP or DATABASE_ACCOUNT_NAME, and no
         # mocked _run_az: this must fail on the pure environment-variable
         # check before ever attempting an Azure CLI call (including the
         # AZURE_SUBSCRIPTION_ID fallback), so the test never depends on a
