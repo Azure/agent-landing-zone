@@ -114,10 +114,11 @@ private validation. Record missing prerequisites as blocked, not passed.
 
 Executed, with evidence in `research.md`:
 
-- Offline: `terraform test` (`tests/ai_gateway.tftest.hcl`, 12 runs),
-  `infra/tests/contracts/Test-AiGatewayContract.ps1`, and focused Python
-  suites for the resolver, policies, lifecycle (`prepare`/`reconcile`),
-  provider hooks, App Configuration, and inputs.
+- Offline: the [umbrella quality gate](https://github.com/Azure/agent-landing-zone/actions/runs/51155079297)
+  passed at `009117f`, including the compiled Bicep contracts and Windows/Linux
+  Terraform and deployment/hook jobs. Focused checks covered 20 Gateway
+  Terraform scenarios, 34 Bicep assertions and 228 Python tests for the
+  resolver, policies, lifecycle (`prepare`/`reconcile`) and inputs.
 - Live, resource-pattern level, in temporary resource groups:
   - Bicep: Gateway-only stack in two passes, with roles outside the stack.
   - Terraform: state-owned Gateway with PUT-only roles.
