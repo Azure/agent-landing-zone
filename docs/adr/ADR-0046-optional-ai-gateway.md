@@ -144,6 +144,19 @@ never registers it or falls back to public access. No subnet is created or
 changed, and `existing` mode keeps the owner-managed private access. The
 bullets above remain for history; this amendment supersedes the private-ingress
 block.
+
+### Amendment 2026-12-22: telemetry
+
+The AI Gateway labs document an OpenTelemetry exporter that sends metrics,
+logs and traces with the Gateway managed identity to an OTLP-enabled
+Application Insights component; a live check confirmed records in the
+workspace without message content. Decision: a `new` Gateway owns a
+`<gateway>-insights` component on the workload Log Analytics workspace and the
+exporter, on by default when that workspace exists and turned off with
+`AI_GATEWAY_TELEMETRY_ENABLED=false`. Payload capture stays off. The shared
+post-provision lifecycle assigns Monitoring Metrics Publisher on the managed
+Data Collection Rule and creates the exporter for both providers. Everything is
+removed with the Gateway; `existing` Gateways are not changed.
 ## Consequences
 
 The default creates no Gateway resource and preserves the existing direct

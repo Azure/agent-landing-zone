@@ -35,6 +35,15 @@ _GATEWAY_PRIVATE_DNS_ZONE_ID = re.compile(
 PRIVATE_DNS_ZONE_SETTING = "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID"
 
 
+TELEMETRY_SETTING = "AI_GATEWAY_TELEMETRY_ENABLED"
+
+
+def gateway_telemetry(environment: Mapping[str, str]) -> bool:
+    """Return whether a new Gateway exports OpenTelemetry to workload monitoring (default true)."""
+    value = (environment.get(TELEMETRY_SETTING) or "").strip()
+    return True if not value else _boolean(value, TELEMETRY_SETTING)
+
+
 def existing_private_dns_zone(environment: Mapping[str, str]) -> str:
     """Return a validated existing Gateway private DNS zone ID, or empty."""
     value = (environment.get(PRIVATE_DNS_ZONE_SETTING) or "").strip()
@@ -239,6 +248,14 @@ def resolve_inputs(
             "existing Gateways remain read-only."
         )
     private_dns_zone = existing_private_dns_zone(environment)
+    telemetry = gateway_telemetry(environment)
+    if (environment.get(TELEMETRY_SETTING) or "").strip() and telemetry and (
+        not enabled or requested_mode != "new"
+    ):
+        raise ValueError(
+            f"{TELEMETRY_SETTING}=true requires AI_GATEWAY_ENABLED=true and AI_GATEWAY_MODE=new; "
+            "existing Gateways keep their owner-managed telemetry."
+        )
     if not enabled:
         if private_dns_zone:
             raise ValueError(

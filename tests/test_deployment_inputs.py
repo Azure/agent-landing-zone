@@ -996,3 +996,10 @@ def test_existing_gateway_dns_zone_is_a_terraform_only_environment_input():
     })["existingPrivateDnsZoneAiGatewayResourceId"] == zone
     with pytest.raises(ValueError, match="EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID"):
         compose_inputs(values(), {**ENVIRONMENT, "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": zone})
+
+
+def test_gateway_telemetry_opt_out_reaches_terraform():
+    assert "aiGatewayTelemetryEnabled" not in compose_inputs(values(), ENVIRONMENT)
+    assert compose_inputs(values(), {
+        **ENVIRONMENT, "AI_GATEWAY_TELEMETRY_ENABLED": "false",
+    })["aiGatewayTelemetryEnabled"] is False

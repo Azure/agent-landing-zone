@@ -44,6 +44,9 @@ locals {
   ai_gateway_private_dns_byo   = var.existingPrivateDnsZoneAiGatewayResourceId != ""
   ai_gateway_private_dns_zone  = local.ai_gateway_private && !local.ai_gateway_private_dns_byo && !var.policyManagedPrivateDns
   ai_gateway_private_dns_group = local.ai_gateway_private && !var.policyManagedPrivateDns
+  # Telemetry goes to the workload Log Analytics workspace through a Gateway-owned
+  # OTLP component; the shared lifecycle connects the exporter after apply.
+  ai_gateway_telemetry = local.ai_gateway_new_ready && var.aiGatewayTelemetryEnabled && local.effective_observability.has_law
   ai_gateway_caller_principals = local.ai_gateway_new_ready ? {
     for service in ["orchestrator", "mcp"] : service => local.compute_context.app_identities[service].principal_id
     if contains(keys(local.compute_context.app_identities), service)
@@ -400,4 +403,25 @@ resource "azapi_resource" "ai_gateway_private_dns_group" {
   locks = [local.network_vnet_id]
   # An existing zone is linked only after it matches the Gateway cluster zone.
   depends_on = [terraform_data.ai_gateway_private_dns_contract]
+}
+
+# Gateway-owned Application Insights component with OTLP ingestion. Azure then
+# creates the OTLP endpoints and their Data Collection Rule in a managed resource
+# group. azurerm cannot set AzureMonitorWorkspaceIngestionMode, so azapi sends it.
+resource "azapi_resource" "ai_gateway_telemetry" {
+  count     = local.ai_gateway_telemetry ? 1 : 0
+  type      = "Microsoft.Insights/components@2020-02-02"
+  parent_id = local.services_app_rg_id
+  name      = "${var.aiGatewayName}-insights"
+  location  = local.effective_locations.main
+  tags      = local.tags
+  body = {
+    kind = "web"
+    properties = {
+      Application_Type                   = "web"
+      WorkspaceResourceId                = local.effective_observability.law_id
+      AzureMonitorWorkspaceIngestionMode = "Enabled"
+    }
+  }
+  schema_validation_enabled = false
 }

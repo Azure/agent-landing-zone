@@ -84,7 +84,7 @@ Gateway-specific evidence.
 **Independent Test**: Supported controls have observable enforcement; unsupported controls fail; call/outcome data excludes sensitive content by default.
 
 - [X] T025 [P] [US4] Add focused tests for supported/unsupported model limits and available telemetry fields in `tests/test_ai_gateway_policy.py`.
-- [ ] T026 [US4] Implement verified Gateway model controls and monitoring publication in `infra/bicep/main.bicep`, `infra/terraform/main.tf`, and `config/deployment/ai_gateway.py`.
+- [X] T026 [US4] Implement verified Gateway model controls and monitoring publication in `infra/bicep/main.bicep`, `infra/terraform/main.tf`, and `config/deployment/ai_gateway.py`. (Request and token limits shipped earlier; telemetry is implemented in `infra/bicep/modules/ai-gateway/gateway.bicep`, `infra/terraform/main.ai_gateway.tf` and `config/deployment/ai_gateway_lifecycle.py`, because `main.bicep` no longer declares the Gateway.)
 
 ## Phase 8: Polish and cross-cutting completion
 

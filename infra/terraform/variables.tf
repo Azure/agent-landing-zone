@@ -270,6 +270,13 @@ variable "existingPrivateDnsZoneAiGatewayResourceId" {
     error_message = "existingPrivateDnsZoneAiGatewayResourceId must be empty or identify a privatelink.<cluster>.ai.gateway.azure.com private DNS zone."
   }
 }
+variable "aiGatewayTelemetryEnabled" {
+  description = "Export new-mode AI Gateway OpenTelemetry metrics, logs and traces to the workload Log Analytics workspace through a Gateway-owned Application Insights component. Supplied from AI_GATEWAY_TELEMETRY_ENABLED; payloads are never captured."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "aiGatewayPolicyLimits" {
   description = "Optional per-caller request and token policies for workload-owned model aliases. Each count defaults to zero (no policy)."
   type = object({

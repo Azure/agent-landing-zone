@@ -98,10 +98,17 @@ try {
         'Microsoft.Network/privateDnsZones',
         'Microsoft.Network/privateDnsZones/virtualNetworkLinks'
     )
-    Assert-True 'Stack template declares only Gateway and Gateway-owned private ingress resource types' (
+    Assert-True 'Stack template declares only Gateway, Gateway-owned private ingress and telemetry resource types' (
         @($stackResources | Where-Object {
-            $_.type -notlike 'Microsoft.ApiManagement/aigateways*' -and $_.type -notin $privateIngressTypes
+            $_.type -notlike 'Microsoft.ApiManagement/aigateways*' -and $_.type -notin $privateIngressTypes -and
+            $_.type -ne 'Microsoft.Insights/components'
         }).Count -eq 0
+    )
+    $telemetry = @($stackResources | Where-Object { $_.type -eq 'Microsoft.Insights/components' })
+    Assert-True 'Telemetry component is Gateway-named, OTLP-enabled and created only with a workload workspace' (
+        $telemetry.Count -eq 1 -and $telemetry[0].condition -match 'telemetryWorkspaceId' -and
+        "$($telemetry[0].name)" -match '-insights' -and
+        ($telemetry[0].properties | ConvertTo-Json -Depth 10 -Compress) -match 'AzureMonitorWorkspaceIngestionMode'
     )
     Assert-True 'Private ingress resources exist only when a private-endpoint subnet is supplied' (
         @($stackResources | Where-Object { $_.type -in $privateIngressTypes -and $_.condition -notmatch 'privateIngress|createPrivateDnsZone' }).Count -eq 0

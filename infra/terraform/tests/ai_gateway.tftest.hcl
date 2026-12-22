@@ -404,3 +404,47 @@ run "existing_dns_zone_requires_a_private_new_gateway" {
 
   expect_failures = [terraform_data.ai_gateway_contract]
 }
+
+run "new_gateway_exports_telemetry_to_the_workload_workspace" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled = true
+    aiGatewayMode    = "new"
+    aiGatewayName    = "gateway-contract"
+  }
+
+  assert {
+    condition = (
+      length(azapi_resource.ai_gateway_telemetry) == 1 &&
+      azapi_resource.ai_gateway_telemetry[0].name == "gateway-contract-insights" &&
+      azapi_resource.ai_gateway_telemetry[0].body.properties.AzureMonitorWorkspaceIngestionMode == "Enabled"
+    )
+    error_message = "A new Gateway must own an OTLP-enabled Application Insights component on the workload workspace."
+  }
+}
+
+run "telemetry_can_be_turned_off_and_never_applies_to_existing_or_disabled_gateways" {
+  command = plan
+
+  variables {
+    aiGatewayEnabled          = true
+    aiGatewayMode             = "new"
+    aiGatewayName             = "gateway-contract"
+    aiGatewayTelemetryEnabled = false
+  }
+
+  assert {
+    condition     = length(azapi_resource.ai_gateway_telemetry) == 0
+    error_message = "aiGatewayTelemetryEnabled=false must create no telemetry component."
+  }
+}
+
+run "disabled_gateway_creates_no_telemetry_component" {
+  command = plan
+
+  assert {
+    condition     = length(azapi_resource.ai_gateway_telemetry) == 0
+    error_message = "The default-off Gateway must create no telemetry component."
+  }
+}

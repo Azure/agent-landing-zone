@@ -2,7 +2,8 @@
 // Azure AI Gateway, its own child configuration and, under network isolation,
 // its own private endpoint, its DNS zone group, and (unless an existing zone is
 // supplied or Azure Policy manages private DNS) its own private DNS zone and
-// VNet link. Role assignments are
+// VNet link, and, with telemetry, its own Application Insights component on the
+// workload Log Analytics workspace. Role assignments are
 // deployed by role-assignments.bicep outside this stack so that stack cleanup
 // never deletes them.
 targetScope = 'resourceGroup'
@@ -61,6 +62,9 @@ param policyLimits object = {
   tokenLimitCount: 0
   tokenLimitPeriod: 'minute'
 }
+
+@description('Workload Log Analytics workspace for Gateway telemetry. Non-empty creates the Gateway-owned <name>-insights component with OTLP ingestion; the lifecycle then connects the Gateway exporter.')
+param telemetryWorkspaceId string = ''
 
 var privateIngress = !empty(privateEndpointSubnetId)
 var createPrivateDnsZone = privateIngress && empty(existingPrivateDnsZoneResourceId) && !empty(privateDnsZoneName)
@@ -243,3 +247,17 @@ resource gatewayDnsZoneGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneG
 output resourceId string = aiGateway.id
 output principalId string = aiGateway.identity.principalId
 output endpoint string = 'https://${aiGateway.properties.frontend.defaultHostname}'
+
+// AzureMonitorWorkspaceIngestionMode is not in the Bicep types for this API
+// version; union() adds it. Azure then creates the OTLP endpoints and the Data
+// Collection Rule in a managed resource group.
+resource telemetryInsights 'Microsoft.Insights/components@2020-02-02' = if (!empty(telemetryWorkspaceId)) {
+  name: '${name}-insights'
+  location: location
+  kind: 'web'
+  tags: tags
+  properties: union({
+    Application_Type: 'web'
+    WorkspaceResourceId: telemetryWorkspaceId
+  }, { AzureMonitorWorkspaceIngestionMode: 'Enabled' })
+}

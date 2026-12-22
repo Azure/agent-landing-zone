@@ -142,6 +142,38 @@ estimation versus hard enforcement, telemetry destinations, and available
 attribution for the exact Gateway version. A spend estimate is not a billing
 cap, and a telemetry option is not evidence that required fields are captured.
 
+### Telemetry amendment (2026-12-22)
+
+The AI Gateway labs ("Monitor usage, cost, and traces",
+https://azure.github.io/aigateway/labs/13-monitoring/) document an
+`OpenTelemetry` exporter
+(`aigateways/workspaces/telemetryExporters@2026-11-01`) that sends metrics,
+logs and traces with the Gateway managed identity to the OTLP endpoints of an
+Application Insights component with OTLP ingestion. The Gateway identity needs
+Monitoring Metrics Publisher on the component's managed Data Collection Rule.
+
+Live check on the validation subscription (eastus2, temporary resource group,
+deleted afterwards):
+
+- The OTLP endpoints and the rule were reported about 2 seconds after the
+  component was created with `AzureMonitorWorkspaceIngestionMode=Enabled`.
+- The exporter reached `Succeeded` with `payloadCapture=false` and the four
+  recommended claims.
+- Six requests produced 6 `OTelLogs` and 80 `OTelSpans` rows within 3 minutes.
+  The log attributes held status, `gen_ai.operation.name`,
+  `gen_ai.request.model` and the `tid`, `oid` and `azp` claims, with no message
+  content.
+- Deleting the component removed its managed resource group in 60 seconds and
+  the rule-scoped role assignment with it.
+
+**Decision**: a `new` Gateway gets a Gateway-owned `<gateway>-insights`
+component on the workload Log Analytics workspace and the exporter, by default
+when the workspace exists. Payload capture stays off. The shared post-provision
+lifecycle connects the exporter for both providers because the rule's deny
+assignment blocks template role assignments and the endpoints appear
+asynchronously. `existing` Gateways are not changed. `costLimit` remains
+unverified and is not offered.
+
 ## Rollout, compatibility, and evidence
 
 - The absent `AI_GATEWAY_ENABLED` setting defaults to direct routing. App
@@ -561,8 +593,8 @@ the group was torn down afterwards. No product deployment was performed.
   them on the Gateway route.
 - **Policy:** `requestRateLimit` keyed to `identity` returned 429 with
   `Retry-After`. A token for the `cognitiveservices` audience was rejected with
-  401. `costLimit` and telemetry exporters were not verified and are not
-  offered.
+  401. `costLimit` was not verified and is not offered. Telemetry exporters
+  were verified later (see "Telemetry amendment").
 - **Cleanup:** `az stack group delete --action-on-unmanage deleteResources`
   removed the Gateway and its children. The Foundry account, its deployments
   and the resource group were retained. Azure cascade-deleted the

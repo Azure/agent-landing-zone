@@ -45,7 +45,7 @@ from config.appdefinition.binding import APP_ID_ENV, env_file_path
 from config.appdefinition.errors import AppDefinitionError, BindingMismatchError
 from config.appdefinition.loader import DEFINITION_ENV, load_selected_definition
 from config.deployment.app_settings import _PLACEHOLDER, substitute_values as _substitute
-from config.deployment.ai_gateway import existing_private_dns_zone
+from config.deployment.ai_gateway import TELEMETRY_SETTING, existing_private_dns_zone, gateway_telemetry
 from config.deployment.composition import DeploymentTopologyError, is_truthy, resolve_mode
 from config.deployment.existing_images import apply_existing_images, discover_existing_images
 from config.deployment.input_types import (
@@ -242,6 +242,8 @@ def compose_inputs(
     private_dns_zone = existing_private_dns_zone(environment)
     if private_dns_zone:
         resolved["existingPrivateDnsZoneAiGatewayResourceId"] = private_dns_zone
+    if (environment.get(TELEMETRY_SETTING) or "").strip():
+        resolved["aiGatewayTelemetryEnabled"] = gateway_telemetry(environment)
     existing_vnet = resolved.get("existingVnetResourceId")
     if existing_vnet:
         match = _VNET_ID.fullmatch(existing_vnet)

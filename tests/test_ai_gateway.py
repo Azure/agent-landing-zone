@@ -295,3 +295,18 @@ def test_disabled_gateway_rejects_an_existing_dns_zone():
             {}, {"AI_GATEWAY_ENABLED": "false", "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": EXISTING_ZONE},
             bundled=True, validate_deployment_prerequisites=False,
         )
+
+
+@pytest.mark.parametrize("environment", [
+    {"AI_GATEWAY_ENABLED": "false", "AI_GATEWAY_TELEMETRY_ENABLED": "true"},
+    {"AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_MODE": "existing", "AI_GATEWAY_RESOURCE_ID": RESOURCE_ID,
+     "AI_GATEWAY_ENDPOINT": ENDPOINT, "AI_GATEWAY_TELEMETRY_ENABLED": "true"},
+])
+def test_explicit_telemetry_requires_a_new_gateway(environment):
+    with pytest.raises(ValueError, match="AI_GATEWAY_TELEMETRY_ENABLED=true requires"):
+        resolve_inputs({}, environment, bundled=True, validate_deployment_prerequisites=False)
+
+
+def test_telemetry_setting_must_be_boolean():
+    with pytest.raises(ValueError, match="AI_GATEWAY_TELEMETRY_ENABLED"):
+        _new_selection(AI_GATEWAY_TELEMETRY_ENABLED="sometimes")

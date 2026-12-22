@@ -79,7 +79,10 @@ authoritatively established.
    Gateway and its network are not changed.
 4. Verify caller authentication, Gateway-to-model identity, backend
    credential isolation, call/outcome telemetry, and supported configured
-   limits.
+   limits. For a `new` Gateway, confirm the `appinsights` telemetry exporter
+   is `Succeeded` with `payloadCapture=false` and that
+   `OTelLogs | take 10` in the workload workspace shows the call with caller
+   claims and no message content.
 5. Verify Foundry IQ Search-to-model and MCP/Toolbox tool transport remain
    unchanged.
 6. In `new` mode, disable routing and verify direct configuration is active

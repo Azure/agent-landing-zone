@@ -90,6 +90,15 @@ zone link or DNS forwarding.
 
 ## Observability and evidence
 
+A `new` Gateway exports OpenTelemetry metrics, logs and traces to the workload Log Analytics workspace when one is deployed. `AI_GATEWAY_TELEMETRY_ENABLED` (azd environment, default `true`) turns it off with `false`; `true` is rejected for a disabled or `existing` Gateway, whose telemetry the owner manages.
+
+| Item | Contract |
+|---|---|
+| Destination | Gateway-owned `<gateway>-insights` Application Insights component with OTLP ingestion (`AzureMonitorWorkspaceIngestionMode=Enabled`) on the workload workspace. Bicep: in the Gateway-only stack; Terraform: `azapi_resource.ai_gateway_telemetry`. Removed with the Gateway; Azure removes its managed resource group (Data Collection Rule, endpoint and Azure Monitor workspace). |
+| Exporter | `aigateways/workspaces/default/telemetryExporters/appinsights`, type `OpenTelemetry`, `payloadCapture=false`, managed-identity audience `https://monitor.azure.com`. Created by the shared post-provision lifecycle for both providers, after the component reports its OTLP endpoints (up to 15 minutes; otherwise provisioning fails with a rerun instruction). Removed with the Gateway. |
+| Identity | Gateway system identity gets Monitoring Metrics Publisher on the managed Data Collection Rule through the role assignment API (the rule's deny assignment blocks template deployments). It is removed with the rule. |
+| Attribution | Entra caller claims `tid`, `oid` (logs, traces, metrics), `appid`, `azp` (logs, traces), plus `gen_ai.request.model`, `gen_ai.operation.name`, status and token usage. Records land in `OTelLogs` and `OTelSpans`; prompts and completions are never captured. |
+
 Record call outcome and supported attribution without sensitive content by
 default. Offline contracts prove behavior of the declared shapes and compiled
 graphs. Live evidence proves model routing from the deployed consumers and is

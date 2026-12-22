@@ -31,7 +31,7 @@ from uuid import UUID
 from config import find_repo_root
 from config.appdefinition.roles import load_role_guids
 from config.deployment.ai_gateway import (
-    _boolean, _configured, existing_private_dns_zone, gateway_models, resolve_inputs,
+    _boolean, _configured, existing_private_dns_zone, gateway_models, gateway_telemetry, resolve_inputs,
 )
 from config.deployment.composition import is_bundled_application
 from config.deployment.context import bound_resource_id, parse_resource_id
@@ -456,6 +456,124 @@ def _stack(environment: Mapping[str, str], run_az: RunAz) -> dict | None:
     return stack
 
 
+_TELEMETRY_COMPONENT_TYPE = "microsoft.insights/components"
+_TELEMETRY_EXPORTER = "appinsights"
+_MONITOR_INGESTION_AUDIENCE = "https://monitor.azure.com"
+_MONITORING_METRICS_PUBLISHER = "3913510d-42f4-4e42-8a64-420c390055eb"
+# Microsoft Entra caller claims recommended by AI Gateway for attribution: IDs, not content.
+_TELEMETRY_CLAIMS = (
+    ("tid", ("logs", "traces", "metrics")),
+    ("oid", ("logs", "traces", "metrics")),
+    ("appid", ("logs", "traces")),
+    ("azp", ("logs", "traces")),
+)
+
+
+def telemetry_component_name(gateway_name: str) -> str:
+    return f"{gateway_name}-insights"
+
+
+def telemetry_workspace(environment: Mapping[str, str]) -> str:
+    """Return the workload Log Analytics workspace that receives Gateway telemetry, or empty."""
+    if not gateway_telemetry(environment):
+        return ""
+    workspace = (
+        environment.get("LOG_ANALYTICS_RESOURCE_ID") or environment.get("LOG_ANALYTICS_WORKSPACE_RESOURCE_ID") or ""
+    ).strip()
+    if not workspace:
+        LOGGER.warning(
+            "No workload Log Analytics workspace is deployed; AI Gateway telemetry is not configured."
+        )
+    return workspace
+
+
+def connect_telemetry(
+    environment: Mapping[str, str],
+    name: str,
+    principal: str,
+    run_az: RunAz,
+    *,
+    sleep: Callable[[float], None] | None = None,
+    wait_seconds: float = 900,
+) -> None:
+    """Connect the Gateway OpenTelemetry exporter to its own OTLP-enabled component."""
+    sleep = sleep or time.sleep
+    subscription = _subscription(environment)
+    group = resource_group_for(environment, "application")
+    component = (
+        f"/subscriptions/{subscription}/resourceGroups/{group}/providers/"
+        f"Microsoft.Insights/components/{telemetry_component_name(name)}"
+    )
+    state = run_az(
+        ["provider", "show", "--namespace", "Microsoft.Monitor", "--subscription", subscription,
+         "--query", "registrationState", "--output", "json"],
+    )
+    if _json(state, "Microsoft.Monitor registration") != "Registered":
+        # OTLP ingestion needs the managed Azure Monitor workspace provider.
+        run_az(["provider", "register", "--namespace", "Microsoft.Monitor", "--subscription", subscription,
+                "--wait"], required=False, timeout=900)
+    query = (
+        "{metrics: properties.OTLPMetricsEndpoint, logs: properties.OTLPLogsEndpoint, "
+        "traces: properties.OTLPTracesEndpoint, rule: properties.DataCollectionRuleResourceId}"
+    )
+    waited = 0.0
+    while True:
+        endpoints = _json(
+            run_az(["resource", "show", "--ids", component, "--api-version", "2020-02-02",
+                    "--query", query, "--output", "json"]),
+            "telemetry component",
+        )
+        if isinstance(endpoints, dict) and all(endpoints.get(key) for key in ("metrics", "logs", "traces", "rule")):
+            break
+        if waited >= wait_seconds:
+            raise GatewayLifecycleError(
+                f"{telemetry_component_name(name)} has no OTLP endpoints after {int(wait_seconds)} seconds. "
+                "Azure creates them a few minutes after OTLP ingestion is enabled; run azd provision again."
+            )
+        sleep(15)
+        waited += 15
+    rule = str(endpoints["rule"])
+    assigned = _json(
+        run_az(["role", "assignment", "list", "--assignee", principal, "--scope", rule,
+                "--role", _MONITORING_METRICS_PUBLISHER, "--query", "length(@)", "--output", "json"]),
+        "telemetry role assignment",
+    )
+    if not assigned:
+        # The rule sits in a managed resource group whose deny assignment blocks
+        # template deployments, but not the role assignment API.
+        run_az(["role", "assignment", "create", "--assignee-object-id", principal,
+                "--assignee-principal-type", "ServicePrincipal", "--role", _MONITORING_METRICS_PUBLISHER,
+                "--scope", rule, "--output", "none"], required=False)
+    body = {"properties": {
+        "telemetryExporterType": "OpenTelemetry",
+        "payloadCapture": False,
+        "openTelemetry": {
+            "metricsEndpoint": {"url": endpoints["metrics"]},
+            "logsEndpoint": {"url": endpoints["logs"]},
+            "tracesEndpoint": {"url": endpoints["traces"]},
+        },
+        "authentication": {"managedIdentity": {"resource": _MONITOR_INGESTION_AUDIENCE}},
+        "telemetry": {"attributes": [
+            {"source": {"kind": "claims", "value": claim}, "signals": list(signals)}
+            for claim, signals in _TELEMETRY_CLAIMS
+        ]},
+    }}
+    url = (
+        f"{_gateway_id(environment, name)}/workspaces/default/telemetryExporters/{_TELEMETRY_EXPORTER}"
+        f"?api-version={_GATEWAY_API_VERSION}"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        payload = Path(folder) / "exporter.json"
+        payload.write_text(json.dumps(body), encoding="utf-8")
+        for attempt in range(10):
+            # The new role assignment can take minutes to propagate.
+            if run_az(["rest", "--method", "put", "--url", url, "--body", f"@{payload}", "--output", "json"],
+                      required=False, allow_failure=attempt < 9):
+                break
+            sleep(30)
+    LOGGER.info("AI Gateway telemetry exports metrics, logs and traces to %s.", telemetry_component_name(name))
+
+
 def _gateway_principal(environment: Mapping[str, str], name: str, run_az: RunAz) -> str | None:
     output = run_az(
         ["resource", "show", "--ids", _gateway_id(environment, name),
@@ -475,6 +593,7 @@ def verify_stack_scope(environment: Mapping[str, str], stack: Mapping[str, objec
     subscription = _subscription(environment)
     gateways: set[str] = set()
     endpoints: set[str] = set()
+    components: set[str] = set()
     resources = stack.get("resources") or []
     if not isinstance(resources, list):
         raise GatewayLifecycleError("Deployment stack resources must be a list.")
@@ -491,7 +610,7 @@ def verify_stack_scope(environment: Mapping[str, str], stack: Mapping[str, objec
         if (
             context.subscription.casefold() != subscription.casefold()
             or context.resource_group.casefold() != group.casefold()
-            or kind not in (GATEWAY_TYPE, _PRIVATE_ENDPOINT_TYPE, _PRIVATE_DNS_ZONE_TYPE)
+            or kind not in (GATEWAY_TYPE, _PRIVATE_ENDPOINT_TYPE, _PRIVATE_DNS_ZONE_TYPE, _TELEMETRY_COMPONENT_TYPE)
             or (kind == _PRIVATE_DNS_ZONE_TYPE
                 and not _GATEWAY_PRIVATE_DNS_ZONE.fullmatch(segments[8].casefold()))
         ):
@@ -502,14 +621,18 @@ def verify_stack_scope(environment: Mapping[str, str], stack: Mapping[str, objec
             gateways.add("/".join(segments[:9]).casefold())
         elif kind == _PRIVATE_ENDPOINT_TYPE:
             endpoints.add(segments[8].casefold())
+        elif kind == _TELEMETRY_COMPONENT_TYPE:
+            components.add(segments[8].casefold())
     if len(gateways) > 1:
         raise GatewayLifecycleError("Deployment stack manages more than one Gateway; refusing deletion.")
     gateway = next(iter(gateways), None)
     # Private ingress resources are Gateway-owned only beside their own Gateway.
     allowed = {private_endpoint_name(gateway.rsplit("/", 1)[1])} if gateway else set()
-    if not endpoints <= allowed or (gateway is None and len(resources) > 0):
+    insights = {telemetry_component_name(gateway.rsplit("/", 1)[1])} if gateway else set()
+    if not endpoints <= allowed or not components <= insights or (gateway is None and len(resources) > 0):
         raise GatewayLifecycleError(
-            f"Deployment stack {stack.get('name')} manages private ingress for another Gateway; refusing deletion."
+            f"Deployment stack {stack.get('name')} manages private ingress or telemetry for another Gateway; "
+            "refusing deletion."
         )
     return gateway
 
@@ -610,6 +733,13 @@ def reconcile(
     """Converge the Bicep Gateway-only stack; return applied, deleted or unchanged."""
     if provider != "bicep":
         LOGGER.info("Terraform owns the AI Gateway through state; no stack reconciliation is needed.")
+        selection = _selection(environment)
+        if selection["aiGatewayEnabled"] and selection["aiGatewayMode"] == "new" and telemetry_workspace(environment):
+            name = str(selection["aiGatewayName"])
+            principal = _gateway_principal(environment, name, run_az)
+            if principal is None:
+                raise GatewayLifecycleError("The Terraform-managed AI Gateway has no system-assigned identity.")
+            connect_telemetry(environment, name, principal, run_az)
         return "unchanged"
     selection = _selection(environment)
     existing = _stack(environment, run_az)
@@ -649,6 +779,7 @@ def reconcile(
         "foundryEndpoint": foundry_endpoint,
         **models,
         "policyLimits": selection["aiGatewayPolicyLimits"],
+        "telemetryWorkspaceId": telemetry_workspace(environment),
     }
     if not stack_parameters["location"]:
         raise GatewayLifecycleError("AZURE_LOCATION is required for a new AI Gateway.")
@@ -704,6 +835,8 @@ def reconcile(
     applied = _stack(environment, run_az)
     if applied is None or verify_stack_scope(environment, applied) != _gateway_id(environment, name).casefold():
         raise GatewayLifecycleError("The Gateway-only stack does not manage exactly the selected Gateway.")
+    if stack_parameters["telemetryWorkspaceId"]:
+        connect_telemetry(environment, name, principal, run_az)
     LOGGER.info("Applied the Gateway-only stack %s.", stack_name(environment))
     return "applied"
 

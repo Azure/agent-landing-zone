@@ -33,6 +33,12 @@ PE_SUBNET_ID = f"{VNET_ID}/subnets/pe-subnet"
 ZONE_GROUP = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{APPLICATION_GROUP}"
 PE_ID = f"{ZONE_GROUP}/providers/Microsoft.Network/privateEndpoints/pe-gateway"
 PRIVATE_ZONE = "privatelink.eastus2-01.ai.gateway.azure.com"
+LAW_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-mon/providers/Microsoft.OperationalInsights/workspaces/law"
+INSIGHTS_ID = f"{ZONE_GROUP}/providers/Microsoft.Insights/components/gateway-insights"
+DCR_ID = (
+    f"/subscriptions/{SUBSCRIPTION}/resourceGroups/ai_gateway-insights_managed/providers/"
+    "Microsoft.Insights/dataCollectionRules/dcr"
+)
 ROLE_GUIDS = {"AzureAIUser": "foundry-user", "AiGatewayModelsUser": "models-user"}
 SOURCE = {
     "modelDeploymentList": [
@@ -88,6 +94,11 @@ class FakeAz:
         self.clock = 1_000.0
         self.subnets = {PE_SUBNET_ID}
         self.feature_state = "Registered"
+        self.monitor_state = "Registered"
+        self.otlp_ready_after = 0
+        self.telemetry_roles = 0
+        self.exporters: list[dict] = []
+        self.exporter_failures = 0
 
     def __call__(self, arguments, *, required=True, allow_failure=False, timeout=120):
         self.calls.append(list(arguments))
@@ -116,6 +127,30 @@ class FakeAz:
         if head == ["deployment", "group", "create"]:
             self.role_parameters.append(self._parameters(arguments))
             return ""
+        if arguments[:2] == ["resource", "show"] and "2020-02-02" in arguments:
+            if self.otlp_ready_after:
+                self.otlp_ready_after -= 1
+                return json.dumps({"metrics": None, "logs": None, "traces": None, "rule": None})
+            return json.dumps({"metrics": "https://dce/metrics", "logs": "https://dce/logs",
+                               "traces": "https://dce/traces", "rule": DCR_ID})
+        if head == ["provider", "show", "--namespace"]:
+            return json.dumps(self.monitor_state)
+        if head == ["provider", "register", "--namespace"]:
+            self.monitor_state = "Registered"
+            return ""
+        if head == ["role", "assignment", "list"]:
+            return json.dumps(self.telemetry_roles)
+        if head == ["role", "assignment", "create"]:
+            self.telemetry_roles += 1
+            return ""
+        if head == ["rest", "--method", "put"]:
+            assert arguments[4].startswith(f"{GATEWAY_ID}/workspaces/default/telemetryExporters/appinsights")
+            if self.exporter_failures:
+                self.exporter_failures -= 1
+                return ""
+            path = arguments[arguments.index("--body") + 1].removeprefix("@")
+            self.exporters.append(json.loads(Path(path).read_text(encoding="utf-8")))
+            return json.dumps({"id": "exporter"})
         if arguments[:2] == ["resource", "show"]:
             if not self.gateway:
                 if allow_failure:
@@ -458,3 +493,98 @@ def test_private_gateway_requires_the_approved_private_endpoint_feature(state):
             _private_mode(), SOURCE, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
         )
     assert az.stack_parameters == []
+
+
+def _no_sleep(seconds):
+    return None
+
+
+def test_new_gateway_exports_telemetry_without_payloads_to_the_workload_workspace(monkeypatch):
+    monkeypatch.setattr(lifecycle.time, "sleep", _no_sleep)
+    az = FakeAz()
+
+    reconcile(
+        _new_mode(LOG_ANALYTICS_RESOURCE_ID=LAW_ID), SOURCE, provider="bicep", run_az=az,
+        role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    )
+
+    assert all(parameters["telemetryWorkspaceId"] == LAW_ID for parameters in az.stack_parameters)
+    assert az.telemetry_roles == 1
+    (exporter,) = az.exporters
+    properties = exporter["properties"]
+    assert properties["payloadCapture"] is False
+    assert properties["authentication"] == {"managedIdentity": {"resource": "https://monitor.azure.com"}}
+    assert properties["openTelemetry"]["logsEndpoint"] == {"url": "https://dce/logs"}
+    assert {attribute["source"]["value"] for attribute in properties["telemetry"]["attributes"]} == {
+        "tid", "oid", "appid", "azp"}
+
+
+def test_telemetry_reuses_the_role_and_waits_for_endpoints_and_role_propagation(monkeypatch):
+    monkeypatch.setattr(lifecycle.time, "sleep", _no_sleep)
+    az = FakeAz()
+    az.telemetry_roles = 1
+    az.otlp_ready_after = 2
+    az.exporter_failures = 2
+    az.monitor_state = "NotRegistered"
+
+    reconcile(
+        _new_mode(LOG_ANALYTICS_RESOURCE_ID=LAW_ID), SOURCE, provider="bicep", run_az=az,
+        role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    )
+
+    assert not az.commands("role", "assignment", "create")
+    assert az.commands("provider", "register")
+    assert len(az.exporters) == 1
+
+
+def test_telemetry_fails_clearly_when_endpoints_never_appear(monkeypatch):
+    monkeypatch.setattr(lifecycle.time, "sleep", _no_sleep)
+    az = FakeAz()
+    az.otlp_ready_after = 10_000
+
+    with pytest.raises(GatewayLifecycleError, match="no OTLP endpoints"):
+        reconcile(
+            _new_mode(LOG_ANALYTICS_RESOURCE_ID=LAW_ID), SOURCE, provider="bicep", run_az=az,
+            role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+        )
+    assert az.exporters == []
+
+
+@pytest.mark.parametrize("environment", [
+    {"AI_GATEWAY_TELEMETRY_ENABLED": "false", "LOG_ANALYTICS_RESOURCE_ID": LAW_ID},
+    {},
+])
+def test_no_telemetry_without_a_workspace_or_when_turned_off(environment):
+    az = FakeAz()
+
+    reconcile(_new_mode(**environment), SOURCE, provider="bicep", run_az=az,
+              role_guids=ROLE_GUIDS, repo_root=find_repo_root())
+
+    assert all(parameters["telemetryWorkspaceId"] == "" for parameters in az.stack_parameters)
+    assert az.exporters == [] and not az.commands("role", "assignment")
+
+
+def test_terraform_gateway_telemetry_is_connected_by_the_shared_lifecycle(monkeypatch):
+    monkeypatch.setattr(lifecycle.time, "sleep", _no_sleep)
+    az = FakeAz(gateway=True)
+
+    assert reconcile(
+        _new_mode(LOG_ANALYTICS_RESOURCE_ID=LAW_ID), {}, provider="terraform", run_az=az,
+        role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    ) == "unchanged"
+
+    assert len(az.exporters) == 1 and not az.commands("stack")
+
+
+def test_disable_deletes_the_gateway_with_its_own_telemetry_component():
+    az = FakeAz(stack_resources=[GATEWAY_ID, INSIGHTS_ID])
+
+    assert _reconcile(_environment(), az) == "deleted"
+
+
+def test_stack_with_another_telemetry_component_is_never_deleted():
+    az = FakeAz(stack_resources=[GATEWAY_ID, INSIGHTS_ID.replace("gateway-insights", "shared-insights")])
+
+    with pytest.raises(GatewayLifecycleError, match="refusing deletion"):
+        _reconcile(_environment(), az)
+    assert not az.commands("stack", "group", "delete")
