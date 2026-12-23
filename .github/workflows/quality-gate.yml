@@ -145,7 +145,7 @@ jobs:
       - name: Test deployment contracts
         env:
           PYTHONPATH: ${{ github.workspace }}/.ci/inline-visual-ui/src
-        run: python -m pytest tests --quiet
+        run: python -m pytest tests config/panel/tests --quiet
 
   build-and-lint:
     name: bicep build + lint
