@@ -19,7 +19,14 @@ do not add release-comparison blocks or version-gating sidebars.
    instead of duplicating product guidance.
 6. Ensure examples match current defaults, supported deployment modes, and
    shipped component versions.
-7. Report the documentation branch or pull request in the implementation
+7. When the documentation describes behavior that is not yet in the
+   **Latest** release, add one line per required release to the
+   documentation PR description, for example
+   `Release: Azure/agent-landing-zone@v7.7.0`. The site's **Release gate**
+   check blocks the merge until each named repository's Latest release is
+   that version or later. Omit the line for improvements to documentation of
+   behavior already in Latest.
+8. Report the documentation branch or pull request in the implementation
    handoff.
 
 A user-visible change is incomplete until documentation is updated or the
