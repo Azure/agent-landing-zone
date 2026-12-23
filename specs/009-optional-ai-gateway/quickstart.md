@@ -17,9 +17,11 @@ the feature is implemented, deployed, or live-validated.
   Azure resources or running live Azure validation. In the proposed lifecycle,
   an operator-initiated disable in `new` mode deletes only resources proven to
   be owned by this feature; this specification work authorizes no Azure change.
-- Private Gateway ingress and Gateway-specific DNS remain blocked until
-  authoritative Microsoft guidance establishes the supported setup. Do not
-  create, redelegate, or alter subnets.
+- Private Gateway ingress (`networkIsolation=true`) requires the approved
+  `Microsoft.Network/AllowPrivateEndpoints` preview feature, an existing
+  private-endpoint subnet, and `AI_GATEWAY_BACKEND_SUBNET_ID`. Do not
+  create, redelegate, or alter subnets, and do not register the feature without
+  Microsoft direction.
 - Agent LZ creates verified caller/backend RBAC assignments when enabling
   `new` mode but does not explicitly delete them on disable. Verify how Azure
   handles a Gateway-scoped assignment when deleting its Gateway; identify any
@@ -77,7 +79,10 @@ authoritatively established.
    Gateway and its network are not changed.
 4. Verify caller authentication, Gateway-to-model identity, backend
    credential isolation, call/outcome telemetry, and supported configured
-   limits.
+   limits. For a `new` Gateway, confirm the `appinsights` telemetry exporter
+   is `Succeeded` with `payloadCapture=false` and that
+   `OTelLogs | take 10` in the workload workspace shows the call with caller
+   claims and no message content.
 5. Verify Foundry IQ Search-to-model and MCP/Toolbox tool transport remain
    unchanged.
 6. In `new` mode, disable routing and verify direct configuration is active
@@ -91,8 +96,48 @@ authoritatively established.
    partial-cleanup retry, mode changes, and rollback; fail closed if ownership
    is not proven. Do not run this step until the spec-only PR is reviewed and
    merged and Azure validation is separately authorized.
-7. Keep private ingress and private validation marked blocked until the
-   Gateway-specific inbound Private Link and DNS evidence gate is resolved.
+7. Private ingress: with the feature `Registered`, provision `new` mode with
+   `NETWORK_ISOLATION=true`. Verify public network access is `Disabled`, the
+   endpoint connection is `Approved`, the zone matches `requiredZoneNames`,
+   the Gateway hostname resolves to the endpoint IP from the VNet, a call from
+   the public internet is rejected, and Orchestrator/MCP calls from the VNet
+   succeed. Disable and verify the endpoint, zone and link are removed with the
+   Gateway while the subnet and VNet are unchanged. For hub-owned DNS, repeat
+   with `azd env set EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID <zone-id>`
+   (a zone already linked to the VNet): the zone group must reference that
+   zone, no zone or link is created, and disabling leaves the zone intact.
 
 A public smoke test, mock, deployment success, or DNS lookup alone is not
 private validation. Record missing prerequisites as blocked, not passed.
+
+## Validation status (2026-12-22)
+
+Executed, with evidence in `research.md`:
+
+- Offline: the [umbrella quality gate](https://github.com/Azure/agent-landing-zone/actions/runs/51155079297)
+  passed at `009117f`, including the compiled Bicep contracts and Windows/Linux
+  Terraform and deployment/hook jobs. Focused checks covered 20 Gateway
+  Terraform scenarios, 34 Bicep assertions and 228 Python tests for the
+  resolver, policies, lifecycle (`prepare`/`reconcile`) and inputs.
+- Live, resource-pattern level, in temporary resource groups:
+  - Bicep: Gateway-only stack in two passes, with roles outside the stack.
+  - Terraform: state-owned Gateway with PUT-only roles.
+  - Calls: chat, Responses, and embeddings.
+  - Limits and audience: request limit and caller audience enforced.
+  - Disable: removes only Gateway resources, with no role-assignment DELETE.
+
+Not yet executed:
+
+- A full `azd provision` of the Agent LZ topology in `new` and `existing` mode.
+- Steps 2, 3 and 5 against the deployed Orchestrator and MCP. The component
+  PRs pass their own CI, but those checks do not prove integrated routing.
+- Partial-cleanup retry and rollback on a full deployment.
+- Private ingress (step 7): implemented and covered offline (Terraform runs,
+  Bicep contract, lifecycle tests). Live endpoint creation is blocked: the
+  `Microsoft.Network/AllowPrivateEndpoints` preview feature is `Pending`
+  (`ApprovalRequired`) on the validation subscription. Verified live: the
+  Gateway Private Link resource (group `Gateway`, zone
+  `privatelink.eastus2-01.ai.gateway.azure.com`) and switching public network
+  access to `Disabled`. Deliver the implementation with the prerequisite
+  intact; only the live private test (T034) is deferred. Subscriptions that
+  lack the feature fail closed, without public ingress as a fallback.

@@ -139,16 +139,22 @@ def resolve_intent(parameter_source: Path, environment: Mapping[str, str]) -> Ru
         raise ValueError("appConfigLabel must be a string.")
     explicit = normalize_settings(explicit_values, label)
     effective = normalize_settings(resolved.get("additionalAppConfigurationSettings", []), label)
+    gateway_enabled = resolved.get("aiGatewayEnabled") is True
     canonical_collections = (
-        *(("modelDeploymentList",) if resolved.get("deployModelDeployments", True) is not False else ()),
+        *(("modelDeploymentList",) if (
+            resolved.get("deployModelDeployments", True) is not False or gateway_enabled
+        ) else ()),
         "databaseContainersList",
         "storageAccountContainersList",
     )
-    canonical = frozenset(
+    canonical_names = {
         item["canonical_name"]
         for name in canonical_collections
         for item in resolved.get(name, []) if isinstance(item, dict) and item.get("canonical_name")
-    )
+    }
+    if gateway_enabled:
+        canonical_names.update({"CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"})
+    canonical = frozenset(canonical_names)
     applications = frozenset(
         item["canonical_name"] for item in resolved.get("containerAppsList", [])
         if isinstance(item, dict) and item.get("canonical_name")

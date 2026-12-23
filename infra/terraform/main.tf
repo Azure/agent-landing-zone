@@ -153,6 +153,15 @@ resource "terraform_data" "root_contract" {
       error_message = "Container App API keys require Container Apps, Key Vault and appConfig runtime mode."
     }
     precondition {
+      condition = !var.aiGatewayEnabled || (
+        var.aiGatewayMode == "new"
+        ? var.aiGatewayName != "" && var.existingAiGatewayResourceId == "" && var.existingAiGatewayEndpoint == ""
+        : var.aiGatewayName == "" &&
+        var.existingAiGatewayResourceId != "" && var.existingAiGatewayEndpoint != ""
+      )
+      error_message = "Enabled AI Gateway mode requires either a new Gateway name or both an existing Gateway resource ID and endpoint."
+    }
+    precondition {
       condition     = !var.bastionEnableTunneling || contains(["Standard", "Premium"], var.bastionSkuName)
       error_message = "Bastion tunneling requires Standard or Premium."
     }

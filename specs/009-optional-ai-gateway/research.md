@@ -80,6 +80,40 @@ compatible subnet or remain blocked. Private ingress and private end-to-end
 validation remain blocked until Gateway-specific Microsoft guidance resolves
 endpoint support, DNS, regional availability, and prerequisites.
 
+**Amendment (2026-12-22)**: The AI Gateway product documentation
+([Configure inbound access](https://ai.gateway.azure.com/docs/networking/private-endpoints))
+now documents inbound private endpoints. It was not part of the earlier review,
+which covered Microsoft Learn and the Private Link supported-resource list
+only. It requires a subnet separate from the outbound integration subnet, the
+zone returned by the Gateway Private Link resource, and the
+`Microsoft.Network/AllowPrivateEndpoints` subscription feature, a preview that
+may need approval and should not be registered without Microsoft direction.
+
+Live evidence in `eastus2` (temporary resource group, since deleted):
+
+- `GET .../aigateways/<name>/privateLinkResources?api-version=2026-11-01`
+  returned group `Gateway`, required member `Gateway`, and
+  `requiredZoneNames: ["privatelink.eastus2-01.ai.gateway.azure.com"]`. The
+  zone is cluster-specific (it matches the frontend hostname suffix), so it is
+  read from the Gateway rather than derived from the region.
+- `PATCH properties.publicNetworkAccess=Disabled` after creation succeeded.
+- Creating the private endpoint failed with `SubscriptionNotRegisteredForFeature`
+  for `Microsoft.Network/AllowPrivateEndpoints`. The registration requested
+  during validation is `Pending` with `approvalType: ApprovalRequired`.
+
+**Decision**: Under `networkIsolation=true`, `new` mode creates a private
+Gateway (public access disabled) with a Gateway-owned private endpoint in the
+existing landing-zone `pe-subnet` and, unless `policyManagedPrivateDns=true`, a
+Gateway-owned zone named from `requiredZoneNames`, its spoke VNet link and the
+zone group. Both providers keep these resources in the Gateway resource group
+so they are removed together. The backend subnet is required because Foundry is
+private. Provisioning fails closed unless the feature is `Registered`. Centralized
+DNS uses `policyManagedPrivateDns`, or the environment-only
+`EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID`, which the zone
+group references without creating, linking or deleting the zone. It is not a
+`main.bicep` parameter because that template is at the 256-parameter limit; the
+lifecycle passes it to the Bicep stack and to Terraform. Live
+private validation stays blocked until the feature is approved (T034).
 ## Regions and preview status
 
 The current
@@ -91,9 +125,10 @@ Check the selected deployment region against the current list when
 implementing.
 
 The current ARM template documentation exposes stable API version
-`2026-11-01` and preview API version `2026-09-01-preview`. API version status
-does not establish the service's overall preview or GA status. Do not claim a
-service-wide lifecycle state without current authoritative release guidance.
+`2026-11-01` and preview API version `2026-09-01-preview`. Microsoft
+[announced general availability for the standalone Gateway](https://techcommunity.microsoft.com/blog/IntegrationsonAzureBlog/azure-ai-gateway-is-now-generally-available-ship-faster-stay-in-control/4572644)
+on November 17, 2026. Service GA does not establish support for every
+networking configuration or deployment capacity in a specific subscription.
 
 ## Limits, costs, and telemetry
 
@@ -106,6 +141,38 @@ available attribution without sensitive content by default.
 estimation versus hard enforcement, telemetry destinations, and available
 attribution for the exact Gateway version. A spend estimate is not a billing
 cap, and a telemetry option is not evidence that required fields are captured.
+
+### Telemetry amendment (2026-12-22)
+
+The AI Gateway labs ("Monitor usage, cost, and traces",
+https://azure.github.io/aigateway/labs/13-monitoring/) document an
+`OpenTelemetry` exporter
+(`aigateways/workspaces/telemetryExporters@2026-11-01`) that sends metrics,
+logs and traces with the Gateway managed identity to the OTLP endpoints of an
+Application Insights component with OTLP ingestion. The Gateway identity needs
+Monitoring Metrics Publisher on the component's managed Data Collection Rule.
+
+Live check on the validation subscription (eastus2, temporary resource group,
+deleted afterwards):
+
+- The OTLP endpoints and the rule were reported about 2 seconds after the
+  component was created with `AzureMonitorWorkspaceIngestionMode=Enabled`.
+- The exporter reached `Succeeded` with `payloadCapture=false` and the four
+  recommended claims.
+- Six requests produced 6 `OTelLogs` and 80 `OTelSpans` rows within 3 minutes.
+  The log attributes held status, `gen_ai.operation.name`,
+  `gen_ai.request.model` and the `tid`, `oid` and `azp` claims, with no message
+  content.
+- Deleting the component removed its managed resource group in 60 seconds and
+  the rule-scoped role assignment with it.
+
+**Decision**: a `new` Gateway gets a Gateway-owned `<gateway>-insights`
+component on the workload Log Analytics workspace and the exporter, by default
+when the workspace exists. Payload capture stays off. The shared post-provision
+lifecycle connects the exporter for both providers because the rule's deny
+assignment blocks template role assignments and the endpoints appear
+asynchronously. `existing` Gateways are not changed. `costLimit` remains
+unverified and is not offered.
 
 ## Rollout, compatibility, and evidence
 
@@ -197,6 +264,228 @@ deleted; Azure's behavior for the Gateway-scoped caller assignment must be
 verified. Document manual cleanup and do not claim that deleting the Gateway
 removes all access records. Existing mode remains read-only.
 
+### Operator recovery for a stale assignment
+
+1. Before new-mode cleanup, record the exact assignment resource IDs,
+   scopes, role definition IDs, and principal object IDs for the caller and
+   backend grants created by the workload. Record the Gateway's current
+   identity separately so a recreated Gateway is not mistaken for the old
+   one. Do not retain tokens or credentials in the evidence.
+2. After removing the Gateway, read those same assignments using
+   [Get By Id](https://learn.microsoft.com/rest/api/authorization/role-assignments/get-by-id?view=rest-authorization-2022-04-01).
+   Record the HTTP status and Azure error code for each. If the assignment
+   lookup returns `404`, check the
+   [subscription inventory filtered by principal ID](https://learn.microsoft.com/rest/api/authorization/role-assignments/list-for-subscription?view=rest-authorization-2022-04-01),
+   matching the exact assignment ID across all pages. Distinguish an
+   assignment absent from both reads from one still listed when its scope
+   is gone. A permission error or an incomplete inventory is not proof of
+   absence.
+3. If an assignment remains, verify that it matches the recorded grant and
+   no longer serves an active caller or Gateway. In particular, check that
+   a `Foundry User` assignment is for the former Gateway identity, not a
+   replacement Gateway or a shared managed identity. Confirm that the
+   current infrastructure configuration will not recreate the grant before
+   cleaning it up manually.
+4. An authorized operator can then
+   [remove that single assignment by ID](https://learn.microsoft.com/rest/api/authorization/role-assignments/delete-by-id?view=rest-authorization-2022-04-01)
+   and recheck the result. If the scope is not reachable or attribution is
+   unclear, stop and investigate. Do not delete all assignments for a
+   principal, use a parent scope as a substitute, or modify access on an
+   administrator-owned Gateway. This procedure is not part of disablement.
+
+### Implementation prerequisite evidence checked 2026-12-21
+
+- The spec-only lifecycle change was merged to `develop` in
+  [#1084](https://github.com/Azure/agent-landing-zone/pull/1084). T007 remains
+  incomplete; the merge does not itself prove the provider lifecycle.
+- Microsoft's
+  [role-assignment guidance](https://learn.microsoft.com/azure/role-based-access-control/role-assignments)
+  states that deleting a managed identity does not automatically remove its
+  assignments and that unexpired tokens can continue to grant access. This
+  confirms the stale-principal risk for a Foundry-scoped assignment, but does
+  not establish what happens to a role assignment scoped to a deleted Gateway
+  or its workspace.
+- The [Gateway caller RBAC lab](https://azure.github.io/aigateway/labs/11-entra-rbac/)
+  documents the app-only audience `https://ai.gateway.azure.com/.default` and
+  the model-user role at the default workspace or model-alias scope. The
+  [backend identity lab](https://azure.github.io/aigateway/labs/12-backend-identity/)
+  documents the separate Foundry-account assignment and warns that recreating
+  a Gateway with a system-assigned identity leaves a stale backend grant.
+  A read-only Azure role-definition query confirmed both built-in IDs:
+  `a6b68e3d-a1f0-4c60-8678-237c050cf4ea` for `AI Gateway Models User` and
+  `53ca6127-db72-4b80-b1b0-d745d6d5456d` for `Foundry User`.
+- [Terraform's lifecycle reference](https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle)
+  says resources omitted from configuration are destroyed even when
+  `prevent_destroy` had been set. A conditional role assignment alone does not
+  prove retention across disable/re-enable; prior-state provider tests must
+  establish the exact state and identity behavior.
+- The pinned [AzureRM 4.81.0 role-assignment read implementation](https://github.com/hashicorp/terraform-provider-azurerm/blob/v4.81.0/internal/services/authorization/role_assignment_resource.go)
+  clears the assignment from state when Azure returns HTTP 404. If Azure
+  returns 404 for the workspace-scoped assignment after Gateway deletion,
+  retaining its HCL declaration will not retain its managed state after
+  refresh. This is separate from Terraform explicitly deleting the
+  assignment. The live test must record the exact assignment lookup before
+  and after deletion to distinguish those cases.
+- `azure.yaml` registers runtime publication through `postprovision`, and
+  `scripts/postProvision.ps1` invokes `config.deployment.appconfig` there.
+  The existing ordering therefore does not prove that consumers switch to
+  direct routing *before* a provider destroys a Gateway. The paired lifecycle
+  paths need a verified ordering design; success publishing a setting alone
+  is not proof that consumers have applied it.
+
+### Read-only Azure preflight checked 2026-12-21
+
+- `az deployment sub validate --validation-level Provider` succeeded for a
+  subscription-scoped template containing one nested
+  `Microsoft.ApiManagement/aigateways@2026-11-01` resource in `eastus2`
+  (`Standard`, capacity 1, system-assigned identity, public access). This is
+  ARM preflight evidence only; it is not a deployment or a guarantee of
+  capacity at create time. The preflight resource group does not exist after
+  validation.
+- The native Gateway subscription inventory and Resource Graph query both
+  returned zero existing Gateways. The `Microsoft.ApiManagement` regional
+  quota API still returns `BadRequest`; the same result was observed in
+  `eastus2`, `eastus`, `southcentralus`, `swedencentral`, and `westus2`.
+  This does not indicate exhausted capacity. Current Microsoft Learn region
+  guidance lists `eastus2` as supported and says Gateway scaling is automatic.
+- The `eastus2` Azure AI model catalog includes `gpt-5-nano` version
+  `2025-08-07` and `text-embedding-3-large` version `1` for `AIServices`.
+  The Foundry usage API reports GlobalStandard quotas of 16,000 and 2,000
+  thousand tokens per minute, with 500 and 800 in use respectively. The same
+  model versions appear in `eastus`, `southcentralus`, and `swedencentral`.
+  Catalog presence and quota do not establish deployment capacity or prove
+  compatibility with the pinned Orchestrator/MCP clients.
+- A follow-up ARM validation succeeded at the `Provider` level for the same
+  native Gateway resource type with `sku` omitted. The separate regional
+  `checkNameAvailability` API returned `nameAvailable: true` for a name
+  within its 24-character limit. The resource group was verified absent
+  afterward. Neither check reserves capacity or returns a quota.
+- The [Gateway CLI command reference](https://github.com/Azure/aigateway/blob/main/cli/command-reference.md)
+  documents Gateway lifecycle and inference controls but does not document
+  a quota query for provisioning native Gateway instances.
+- The [Azure subscription and service limits reference](https://learn.microsoft.com/azure/azure-resource-manager/management/azure-subscription-service-limits)
+  lists limits for Azure API Management, but does not list a native
+  `Microsoft.ApiManagement/aigateways` instance limit. The supported-region
+  list, a zero resource count, and a successful ARM preflight do not fill
+  this gap. The operator authorized the isolated test; capacity remains
+  unverified, not known to be exhausted.
+- The provider operations response did not advertise a usage, capacity,
+  quota, limit, or SKU operation for native Gateways or regional locations.
+  A bounded 90-day Activity Log search found no successful native Gateway
+  create/update or delete operation to use as prior lifecycle evidence.
+- The existing offline contract runner was stopped after 13 of 27 contracts
+  had completed successfully because it compiles and tests broad unrelated
+  infrastructure. No Gateway-specific tests exist yet; this run is not
+  feature validation.
+
+### Live Gateway-scoped RBAC check, 2026-12-21
+
+With operator authorization, an isolated test ran in a temporary resource
+group in `eastus2` (subscription `mcaps-paulolacerda`):
+
+1. `PUT Microsoft.ApiManagement/aigateways@2026-11-01` with only `location`
+   and a system-assigned identity was accepted. Azure defaulted
+   `sku.name` to `Standard` on the native resource type; no APIM `service`
+   was created. Provisioning reached `Succeeded` in about one minute, so
+   capacity for one native Gateway in `eastus2` was available.
+2. ARM registers no child resource types under `aigateways`;
+   `.../workspaces` is not a listable ARM path. It is, however, a valid
+   role-assignment scope: `AI Gateway Models User` was assigned to a test
+   user principal at `<gateway ID>/workspaces/default`, and Get By Id
+   returned the assignment.
+3. After deleting only the Gateway (`AIGatewayNotFound` within about 30
+   seconds), Get By Id for the same assignment returned `404
+   ResourceNotFound` for the parent Gateway. The paginated subscription
+   inventory filtered by that principal (one page, 14 assignments, 13 at
+   resource-group or resource scope, including child resource scopes) did
+   not contain the assignment ID. **Azure removes a Gateway-scoped
+   assignment together with the Gateway.**
+4. The resource group was empty after the delete and was then removed.
+   `az group exists` returned `false`. No other resource or assignment was
+   touched.
+
+Implications for the reviewed contract:
+
+- The caller-side `AI Gateway Models User` assignment cannot become stale
+  after `new`-mode cleanup; Agent LZ still does not delete it explicitly.
+  Only the backend `Foundry User` assignment on the Foundry account can
+  outlive the Gateway identity; the recovery procedure above applies to it.
+  This test did not create Foundry resources and did not exercise that
+  backend assignment.
+- Terraform cannot retain managed state for the caller assignment after the
+  Gateway is destroyed: AzureRM 4.81.0 drops it from state on the next
+  refresh because Azure returns 404. This is Azure cascade behavior, not
+  Terraform deleting the assignment. A later re-enable recreates both the
+  Gateway and the assignment. The T005/T013 "retained role-assignment
+  state" requirement must therefore be read as applying to the backend
+  Foundry-scope assignment only, or the spec must be clarified; do not
+  silently change it. Bicep is equivalent: the deployment stack deletes the
+  Gateway, and Azure removes the workspace-scoped assignment with it.
+
+Still unverified for T007: backend `Foundry User` retention with real
+Foundry resources, both-provider state behavior in a real lifecycle,
+consumer activation ordering before cleanup, and the pinned Orchestrator
+and MCP Gateway routes. T007 remains incomplete.
+
+### Current runtime protocol evidence
+
+- The first-party [streaming lab](https://azure.github.io/aigateway/labs/23-streaming-responses/)
+  demonstrates Responses and Chat Completions through the native Gateway,
+  including `POST /default/models/openai/v1/responses`, streamed events,
+  and continuation with `previous_response_id`. Together with the
+  [embeddings lab](https://azure.github.io/aigateway/labs/26-embeddings/),
+  it establishes that all three API shapes are available at the Gateway
+  service level. It does not prove that the configured aliases, target
+  models, or pinned components work together.
+- The pinned Orchestrator constructs `FoundryChatClient` with the Foundry
+  project endpoint and its existing credential. The
+  [Agent Framework documentation](https://learn.microsoft.com/azure/agent-framework/integrations/by-component/model-providers/microsoft-foundry)
+  confirms that this client uses the Foundry project Responses API.
+  Keep Responses as the first Gateway integration candidate instead of
+  assuming a switch to Chat Completions is needed. The component still
+  needs an explicit Gateway endpoint, alias, and Entra token binding. Its
+  separately constructed knowledge Toolbox and tool-composition paths must
+  stay on their existing credentials and transports.
+- The pinned MCP NL2SQL client uses `AsyncOpenAI` for Chat Completions and
+  embeddings, but constructs its base URL from the Foundry endpoint, acquires
+  a `https://cognitiveservices.azure.com/.default` token, and sends backend
+  deployment names. The Gateway has compatible operations; the enabled path
+  still needs a Gateway base URL, Gateway token audience, and model aliases.
+- Upstream `develop` advanced the Orchestrator to v7.3.1
+  (`b815b2d466989f4c66ce11dc0de5ec325b31e46c`) in
+  [#1085](https://github.com/Azure/agent-landing-zone/pull/1085); the MCP pin
+  is unchanged. The new Orchestrator still constructs `FoundryChatClient` with
+  a Foundry project endpoint. It now also pins `agent-framework-openai`
+  1.19.1, whose
+  [Responses client](https://github.com/microsoft/agent-framework/blob/python-1.29.0/python/packages/openai/agent_framework_openai/_chat_client.py)
+  accepts a base URL and a callable bearer-token provider through `api_key`.
+  This is a candidate for an explicit Gateway route with the Gateway
+  audience and model alias, not a Gateway route in the released component.
+  The SDK also uses Responses retrieval for background polling or stream
+  resumption when a continuation token is supplied. Do not equate that
+  operation with the lab's `previous_response_id` follow-up; validate it
+  separately if the integration uses it.
+
+The existing deployment-input and deployment-mode Python suites passed
+all 180 cases in this worktree. These are baseline regressions, not Gateway
+or role-assignment validation. No component pin changed locally.
+
+### Disable ordering on the pinned runtimes
+
+- The pinned Orchestrator builds its model client from structural settings at
+  startup. `src/native/config.py` detects structural changes during refresh
+  and tells the operator to redeploy, rather than switching the existing
+  client. MCP loads a startup-scoped snapshot in `src/shared/config.py`;
+  `src/tools/nl2sql/runtime.py` creates the model client for the service
+  lifespan. Neither behavior establishes that publishing configuration
+  switches a running Gateway-bound client to direct routing.
+- The T016 acceptance test must establish that both consumers actually
+  apply direct routing before cleanup, including in the presence of old
+  instances or in-flight model calls. If activation cannot be confirmed,
+  leave the owned Gateway intact and report the incomplete transition. An
+  App Configuration write or a successful infrastructure plan is not a
+  substitute for runtime activation evidence.
+
 ## Implementation evidence checked 2026-12-20
 
 ### Baseline and owners
@@ -235,13 +524,9 @@ removes all access records. Existing mode remains read-only.
   changes and tests.
 - At the pinned Orchestrator commit, `src/native/agent.py` constructs
   `FoundryChatClient`; its current native route does not select an AI Gateway.
-  Agent Framework documents OpenAI-compatible Chat Completions and Responses
-  clients, but the reviewed native Gateway documentation confirms Chat
-  Completions, not the Responses operation used by the default client.
-  Therefore Orchestrator Gateway routing through Responses remains blocked
-  until native Gateway support is verified or a component-owned Chat
-  Completions integration is tested. Do not silently fall back to direct
-  Foundry when enabled.
+  Native Gateway Responses support was not established in this initial check;
+  see the current runtime protocol evidence above. Do not silently fall back
+  to direct Foundry when enabled.
 - The Gateway's current region page lists Australia East, Canada East,
   Central US, East US, East US 2, France Central, Japan East, North Central
   US, North Europe, South Central US, Southeast Asia, Sweden Central, UK
@@ -279,3 +564,116 @@ has been performed. Component runtime changes, central product-doc edits, and
 a manifest pin update remain cross-repository work and cannot be claimed
 complete by this Agent LZ-only checkout. Keep the current manifest pins until
 the coordinated component combination has acceptance evidence.
+
+## Live end-to-end evidence (Bicep stack pattern, eastus2)
+
+Run in a temporary resource group in the authorized validation subscription;
+the group was torn down afterwards. No product deployment was performed.
+
+- **Stack pass 1** (`gateway.bicep`, `publishModels=false`) created a stack
+  whose only managed resource was the `Microsoft.ApiManagement/aigateways`
+  resource. `actionOnUnmanage`: resources `delete`, resource groups and
+  management groups `detach`, `resourcesWithoutDeleteSupport` `fail`; deny
+  settings `none`.
+- **Role assignments** (`role-assignments.bicep`) deployed outside the stack:
+  Foundry User for the Gateway identity on the Foundry account and AI Gateway
+  Models User for the caller at `<gateway>/workspaces/default`.
+- **Stack pass 2** (`publishModels=true`) added the Foundry provider, the
+  `gpt-5-nano` and `text-embedding-3-large` models and their aliases. The
+  stack still managed only Gateway resources.
+- **Runtime calls** to `https://<frontend.defaultHostname>/default/models/openai/v1`
+  with a token for `https://ai.gateway.azure.com/.default`:
+  - Chat Completions: 200.
+  - Responses: 200.
+  - Responses with `previous_response_id`: 200.
+  - Embeddings: 200, 3,072 dimensions.
+- **Not supported:** `GET /responses/{id}` returned 400 ("A model alias is
+  required in the request body"). SDK background polling and stream resumption
+  are therefore unsupported through the Gateway. Components must not rely on
+  them on the Gateway route.
+- **Policy:** `requestRateLimit` keyed to `identity` returned 429 with
+  `Retry-After`. A token for the `cognitiveservices` audience was rejected with
+  401. `costLimit` was not verified and is not offered. Telemetry exporters
+  were verified later (see "Telemetry amendment").
+- **Cleanup:** `az stack group delete --action-on-unmanage deleteResources`
+  removed the Gateway and its children. The Foundry account, its deployments
+  and the resource group were retained. Azure cascade-deleted the
+  workspace-scoped caller assignment. The Foundry-scoped backend assignment
+  remained for the deleted identity, as an orphan for operator cleanup.
+- **Frontend hostname** is not deterministic; it is read from
+  `properties.frontend.defaultHostname` at post-provision.
+
+## Implementation decisions (2026-12-22)
+
+- **Bicep ownership:** `main.bicep` no longer declares the Gateway; it already
+  has the 64-output maximum, so no Gateway outputs were added.
+  `config/deployment/ai_gateway_lifecycle.py reconcile` owns a Gateway-only
+  stack named `agentlz-aigw-<env>`. Its passes are: Gateway, then role
+  assignments outside the stack, then models and aliases. It deletes the stack
+  only after proving that every managed resource is under one Gateway ID in
+  the application resource group. With no stack, nothing is deleted; names and
+  tags never prove ownership.
+- **Terraform ownership:** Terraform owns the Gateway, provider, models and
+  aliases through state. Role assignments use PUT-only
+  `azapi_resource_action` resources (`when = "apply"`), so destroy never
+  issues a delete. This is the Terraform equivalent of "never delete role
+  assignments". Literal retention in state is not achievable, because Azure
+  cascade-deletes the caller assignment with the Gateway.
+- **Disable ordering:** `ai_gateway_lifecycle prepare` runs in pre-provision
+  for both providers. It runs when App Configuration publishes
+  `AI_GATEWAY_ENABLED=true` and the next provision would not keep the same
+  Gateway. It writes `AI_GATEWAY_ENABLED=false` and an empty endpoint with
+  label `agent-lz`, restarts the active Orchestrator and MCP revisions, and
+  waits for fresh running replicas before provisioning continues. It fails
+  closed. Without restartable Container Apps callers, the operator must
+  restart them and set `AI_GATEWAY_DIRECT_ROUTE_CONFIRMED=true`.
+- **Runtime settings:** `AI_GATEWAY_ENABLED` and `AI_GATEWAY_ENDPOINT` are
+  published only by post-provision `config.deployment.appconfig` after
+  read-only verification of the Gateway. Gateway routing therefore requires
+  `APP_RUNTIME_CONFIGURATION_MODE=appConfig`; both providers and the resolver
+  reject other modes.
+- **Backend subnet:** `AI_GATEWAY_BACKEND_SUBNET_ID` is optional, new mode
+  only, and referenced as `properties.backend.subnet.id`. Pre-provision
+  verifies read-only that it is delegated only to `Microsoft.App/environments`
+  and is in `AZURE_LOCATION`. It is never created, redelegated or changed.
+- `AI_GATEWAY_MODE` defaults to `new`.
+
+## Live Terraform evidence (state-owned Gateway, eastus2)
+
+A harness applied the unmodified resource blocks of
+`infra/terraform/main.ai_gateway.tf` with AzAPI 2.13.0 against a temporary
+Foundry account. The account and its resource group were deleted and purged
+afterwards.
+
+- `aiGatewayEnabled=true` created 9 resources in one apply, in this order:
+  Gateway, PUT role actions, provider, models, aliases. No second pass is
+  needed in Terraform, because `depends_on` orders the provider after the
+  backend role.
+- Calls through the Gateway with an Entra token succeeded: Chat Completions
+  200, Embeddings 200 (3,072 dimensions).
+- `aiGatewayEnabled=false` destroyed 8 resources. The Terraform debug log
+  showed ARM DELETE requests only for the Gateway, its two aliases, the
+  provider and its two models. There were zero role-assignment DELETE
+  requests.
+- Afterwards, the backend Foundry User assignment still existed for the
+  deleted Gateway identity. Azure cascade-deleted the workspace-scoped caller
+  assignment, which returned 404 together with the Gateway.
+- The precondition correctly rejected the disable plan while request limits
+  were still configured.
+
+## Component integration candidates
+
+The following PR heads passed component CI. They are evidence for the
+component implementations, not release pins or a validated deployed combination.
+
+| Component PR | Observed commit | Test evidence |
+|---|---|---|
+| Azure/agent-app-orchestrator#509 | `366e54c388212043c8d93a811cefd89e606dcad0` | [Orchestrator CI](https://github.com/Azure/agent-app-orchestrator/actions/runs/51084664259) |
+| Azure/agent-app-mcp#129 | `b17439245db28ca4adb443c7c3890c24fee508f8` | [MCP CI](https://github.com/Azure/agent-app-mcp/actions/runs/51086031731) |
+
+After both component releases are available, verify the released combination
+in the integrated workload, then update the umbrella manifest with those exact
+tags and commits. Azure/AI-Landing-Zones#199 accompanies that release. If
+rolling back, restore direct routing before reverting component pins. The
+deferred private endpoint smoke test is separate from the public `new` and
+`existing` integrated cases.

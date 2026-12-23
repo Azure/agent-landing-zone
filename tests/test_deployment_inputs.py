@@ -416,7 +416,7 @@ def test_native_types_context_collections_and_no_arm_envelope():
 def test_all_declared_inputs_are_accepted_with_native_types():
     # Test the current executable interface, not a copied baseline inventory.
     declarations = re.findall(r"^param (\w+) ([\w.\[\]?]+)", (ROOT / "infra/bicep/main.bicep").read_text(), re.M)
-    assert len(declarations) == 249
+    assert len(declarations) == 256
     original = values()
     for name, kind in declarations:
         if name in original:
@@ -843,3 +843,163 @@ def test_malformed_workload_profiles_fail_with_topology_error(bad_env):
     with pytest.raises(DeploymentTopologyError):
         compose_inputs(values(), environment)
 
+
+@pytest.mark.parametrize("enabled", [None, "false"])
+def test_native_gateway_defaults_off_for_both_providers(enabled):
+    environment = dict(ENVIRONMENT)
+    if enabled is not None:
+        environment["AI_GATEWAY_ENABLED"] = enabled
+
+    bicep = compose_parameters(source(), environment)["parameters"]
+    terraform = compose_inputs(values(), environment)
+
+    assert bicep["aiGatewayEnabled"]["value"] is False
+    assert terraform["aiGatewayEnabled"] is False
+    assert bicep["aiGatewayMode"]["value"] == terraform["aiGatewayMode"] == "new"
+
+
+def test_native_gateway_rejects_legacy_provider_selector_for_both_providers():
+    environment = {**ENVIRONMENT, "AI_GATEWAY_TYPE": "apim"}
+
+    with pytest.raises(ValueError, match="AI_GATEWAY_TYPE is no longer supported"):
+        compose_parameters(source(), environment)
+    with pytest.raises(ValueError, match="AI_GATEWAY_TYPE is no longer supported"):
+        compose_inputs(values(), environment)
+
+
+def test_native_gateway_existing_mode_requires_matching_resource_contract():
+    environment = {
+        **ENVIRONMENT,
+        "AI_GATEWAY_ENABLED": "true",
+        "AI_GATEWAY_MODE": "existing",
+        "AI_GATEWAY_RESOURCE_ID": (
+            "/subscriptions/11111111-1111-1111-1111-111111111111/"
+            "resourceGroups/rg-gateway/providers/Microsoft.ApiManagement/aigateways/gateway"
+        ),
+        "AI_GATEWAY_ENDPOINT": "https://gateway.eastus2-01.ai.gateway.azure.com",
+    }
+
+    bicep = compose_parameters(source(), environment)["parameters"]
+    terraform = compose_inputs(values(), environment)
+
+    assert bicep["aiGatewayEnabled"]["value"] is True
+    assert terraform["aiGatewayEnabled"] is True
+    assert bicep["existingAiGatewayResourceId"]["value"] == terraform["existingAiGatewayResourceId"] == environment["AI_GATEWAY_RESOURCE_ID"]
+    assert bicep["existingAiGatewayEndpoint"]["value"] == terraform["existingAiGatewayEndpoint"] == environment["AI_GATEWAY_ENDPOINT"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"AI_GATEWAY_RESOURCE_ID": "/subscriptions/x/resourceGroups/g/providers/Microsoft.ApiManagement/service/apim"},
+        {"AI_GATEWAY_ENDPOINT": "http://gateway.example.com"},
+        {"AI_GATEWAY_ENDPOINT": "https://user:password@gateway.example.com"},
+        {"AI_GATEWAY_ENDPOINT": "https://gateway.example.com/path"},
+    ],
+)
+def test_native_gateway_rejects_invalid_existing_resource_identity(overrides):
+    environment = {
+        **ENVIRONMENT,
+        "AI_GATEWAY_ENABLED": "true",
+        "AI_GATEWAY_MODE": "existing",
+        "AI_GATEWAY_RESOURCE_ID": (
+            "/subscriptions/11111111-1111-1111-1111-111111111111/"
+            "resourceGroups/rg-gateway/providers/Microsoft.ApiManagement/aigateways/gateway"
+        ),
+        "AI_GATEWAY_ENDPOINT": "https://gateway.eastus2-01.ai.gateway.azure.com",
+        **overrides,
+    }
+    with pytest.raises(ValueError):
+        compose_parameters(source(), environment)
+    with pytest.raises(ValueError):
+        compose_inputs(values(), environment)
+
+
+def test_native_gateway_new_mode_requires_an_explicit_valid_name():
+    environment = {**ENVIRONMENT, "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_MODE": "new"}
+    with pytest.raises(ValueError, match="AI_GATEWAY_NAME"):
+        compose_parameters(source(), environment)
+    with pytest.raises(ValueError, match="AI_GATEWAY_NAME"):
+        compose_inputs(values(), environment)
+
+    environment["AI_GATEWAY_NAME"] = "gateway-new"
+    bicep = compose_parameters(source(), environment)["parameters"]
+    terraform = compose_inputs(values(), environment)
+    assert bicep["aiGatewayName"]["value"] == terraform["aiGatewayName"] == "gateway-new"
+    assert bicep["existingAiGatewayResourceId"]["value"] == terraform["existingAiGatewayResourceId"] == ""
+
+
+def test_native_gateway_policy_inputs_are_typed_and_shared_by_both_providers():
+    environment = {
+        **ENVIRONMENT,
+        "AI_GATEWAY_ENABLED": "true",
+        "AI_GATEWAY_MODE": "new",
+        "AI_GATEWAY_NAME": "gateway-new",
+        "AI_GATEWAY_REQUEST_LIMIT_COUNT": "120",
+        "AI_GATEWAY_REQUEST_LIMIT_PERIOD": "hour",
+        "AI_GATEWAY_TOKEN_LIMIT_COUNT": "40000",
+        "AI_GATEWAY_TOKEN_LIMIT_PERIOD": "day",
+    }
+
+    bicep = compose_parameters(source(), environment)["parameters"]
+    terraform = compose_inputs(values(), environment)
+
+    expected = {
+        "requestLimitCount": 120,
+        "requestLimitPeriod": "hour",
+        "tokenLimitCount": 40000,
+        "tokenLimitPeriod": "day",
+    }
+    assert bicep["aiGatewayPolicyLimits"]["value"] == terraform["aiGatewayPolicyLimits"] == expected
+
+
+@pytest.mark.parametrize(
+    "setting,value",
+    [
+        ("AI_GATEWAY_REQUEST_LIMIT_PERIOD", "week"),
+        ("AI_GATEWAY_TOKEN_LIMIT_COUNT", "1.5"),
+        ("AI_GATEWAY_TOKEN_LIMIT_PERIOD", "month"),
+    ],
+)
+def test_native_gateway_policy_inputs_reject_unsupported_values(setting, value):
+    environment = {
+        **ENVIRONMENT,
+        "AI_GATEWAY_ENABLED": "true",
+        "AI_GATEWAY_MODE": "new",
+        "AI_GATEWAY_NAME": "gateway-new",
+        setting: value,
+    }
+
+    with pytest.raises(ValueError):
+        compose_parameters(source(), environment)
+    with pytest.raises(ValueError):
+        compose_inputs(values(), environment)
+
+
+def test_existing_gateway_dns_zone_is_a_terraform_only_environment_input():
+    zone = (
+        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-hub-dns/providers/"
+        "Microsoft.Network/privateDnsZones/privatelink.eastus2-01.ai.gateway.azure.com"
+    )
+
+    private_gateway = {
+        **ENVIRONMENT, "NETWORK_ISOLATION": "true", "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_NAME": "gateway",
+        "AI_GATEWAY_BACKEND_SUBNET_ID": (
+            "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/"
+            "Microsoft.Network/virtualNetworks/vnet/subnets/aigw"
+        ),
+    }
+
+    assert "existingPrivateDnsZoneAiGatewayResourceId" not in compose_inputs(values(), private_gateway)
+    assert compose_inputs(values(), {
+        **private_gateway, "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": zone,
+    })["existingPrivateDnsZoneAiGatewayResourceId"] == zone
+    with pytest.raises(ValueError, match="EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID"):
+        compose_inputs(values(), {**ENVIRONMENT, "EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID": zone})
+
+
+def test_gateway_telemetry_opt_out_reaches_terraform():
+    assert "aiGatewayTelemetryEnabled" not in compose_inputs(values(), ENVIRONMENT)
+    assert compose_inputs(values(), {
+        **ENVIRONMENT, "AI_GATEWAY_TELEMETRY_ENABLED": "false",
+    })["aiGatewayTelemetryEnabled"] is False

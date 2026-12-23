@@ -304,6 +304,15 @@ if [ "$INFRA_PROVIDER" = "terraform" ]; then import_azd_environment; fi
     exit 1
 }
 
+# BEGIN AI Gateway direct-route preparation
+# Restore direct model routing and confirm fresh caller replicas before a
+# provision can remove the published Gateway (ADR-0050). Fails closed.
+(cd "$PROJECT_ROOT" && "$PYTHON_CMD" -m config.deployment.ai_gateway_lifecycle prepare --repo-root "$PROJECT_ROOT") || {
+    echo "AI Gateway direct-route preparation failed; provisioning has not started." >&2
+    exit 1
+}
+# END AI Gateway direct-route preparation
+
 # BEGIN PostgreSQL creation intent
 (cd "$PROJECT_ROOT" && "$PYTHON_CMD" -m config.deployment.postgresql preflight \
     --input "$PARAMETER_DESTINATION" --provider "$INFRA_PROVIDER" \

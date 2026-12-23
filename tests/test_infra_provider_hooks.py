@@ -480,6 +480,9 @@ elif module == "config.deployment.foundry_projects":
     sys.path.insert(0, os.environ["ACTUAL_ROOT"])
     from config.deployment.foundry_projects import main
     sys.exit(main(args))
+elif module == "config.deployment.ai_gateway_lifecycle":
+    record("ai-gateway-prepare")
+    assert args[0] == "prepare"
 elif module == "config.deployment.postgresql":
     record("postgresql")
     assert args[0] == "preflight"
@@ -620,7 +623,7 @@ def test_complete_hook_prepares_selected_inputs_and_short_circuits(
         if failure != "reload":
             expected.append("foundry-project-guard")
             if failure != "project-bypass":
-                expected.append("postgresql")
+                expected += ["ai-gateway-prepare", "postgresql"]
             if failure not in ("postgresql", "project-bypass"):
                 expected.append("capability-hosts")
             if failure not in ("postgresql", "capability-hosts", "project-bypass"):

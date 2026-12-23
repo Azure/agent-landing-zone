@@ -558,6 +558,10 @@ locals {
       COSMOS_DB_ENDPOINT            = local.data_context.cosmos.endpoint
     } : {},
     { for deployment in local.services_model_deployments : deployment.canonical_name => deployment.name },
+    var.aiGatewayEnabled && local.ai_gateway_chat_deployment != null && local.ai_gateway_embedding_deployment != null ? {
+      CHAT_DEPLOYMENT_NAME      = local.ai_gateway_chat_deployment.name
+      EMBEDDING_DEPLOYMENT_NAME = local.ai_gateway_embedding_deployment.name
+    } : {},
     { for container in var.databaseContainersList : container.canonical_name => container.name if var.deployCosmosDb },
     { for container in var.storageAccountContainersList : container.canonical_name => container.name }
   )
@@ -579,10 +583,10 @@ locals {
   }
   services_foundation_defaults = {
     for name, value in merge(local.services_foundation_plain_settings, local.services_foundation_json_settings) :
-    jsonencode([name, contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) ? "agent-lz" : var.appConfigLabel]) => {
+    jsonencode([name, contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) || (var.aiGatewayEnabled && contains(["CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"], name)) ? "agent-lz" : var.appConfigLabel]) => {
       name        = name
       value       = value
-      label       = contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) ? "agent-lz" : var.appConfigLabel
+      label       = contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) || (var.aiGatewayEnabled && contains(["CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"], name)) ? "agent-lz" : var.appConfigLabel
       contentType = contains(keys(local.services_foundation_json_settings), name) ? "application/json" : "text/plain"
     }
   }

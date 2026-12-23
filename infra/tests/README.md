@@ -101,6 +101,11 @@ and App Configuration model keys even when `main.parameters.json` retains its
 default `modelDeploymentList`, while preserving the two native fallback models
 when `deployModelDeployments = true` and `modelDeploymentList = []`.
 
+`AiGatewayRootNormalization.ps1` checks the native Gateway parameters, assertions,
+App Configuration alias delta and the exact caller-role entry in the root and
+firewall catalogs before restoring the historical foundation graph. The Gateway
+lifecycle and private ingress resources remain covered by `Test-AiGatewayContract.ps1`.
+
 `SubnetConditionalReferencesNormalization.ps1` checks the bounded deterministic
 subnet `resourceId(...)` and explicit network-module `dependsOn` delta at the
 front of the normalization pipeline before restoring the pre-change inlined
