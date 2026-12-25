@@ -110,7 +110,15 @@ run "serverless_data_and_keyless_defaults" {
   assert {
     condition = (
       jsonencode(azapi_resource.application_container["history"].body.properties.resource.indexingPolicy) ==
-      jsonencode({ for key, value in var.databaseContainersList[0].indexingPolicy : key => value if value != null }) &&
+      jsonencode({
+        automatic     = true
+        indexingMode  = "consistent"
+        includedPaths = [{ path = "/*" }]
+        excludedPaths = [{ path = "/_etag/?" }]
+        compositeIndexes = [
+          [{ path = "/isDeleted", order = "ascending" }, { path = "/_ts", order = "descending" }]
+        ]
+      }) &&
       !can(azapi_resource.application_container["history"].body.properties.resource.indexingPolicy.fullTextIndexes)
     )
     error_message = "Custom indexing, including composite indexes, must survive unchanged."
@@ -986,6 +994,41 @@ run "invalid_partition_key_is_rejected" {
     databaseContainersList = [{ name = "bad", canonical_name = "BAD_CONTAINER", partitionKey = "" }]
   }
   expect_failures = [terraform_data.services_contract]
+}
+
+run "heterogeneous_container_policies_plan" {
+  command = plan
+  variables {
+    databaseContainersList = [
+      { name = "mcp-sources", canonical_name = "MCP_SOURCES_CONTAINER", partitionKey = "/source_id" },
+      {
+        name           = "mcp-nl2sql-metadata"
+        canonical_name = "MCP_METADATA_CONTAINER"
+        partitionKey   = "/source_id"
+        vectorEmbeddingPolicy = {
+          vectorEmbeddings = [{ path = "/embedding", dataType = "float32", distanceFunction = "cosine", dimensions = 3072 }]
+        }
+        indexingPolicy = {
+          indexingMode  = "consistent"
+          automatic     = true
+          includedPaths = [{ path = "/*" }]
+          excludedPaths = [{ path = "/embedding/*" }]
+          vectorIndexes = [{ path = "/embedding", type = "quantizedFlat" }]
+        }
+      },
+    ]
+  }
+
+  assert {
+    condition = (
+      !can(azapi_resource.application_container["mcp-sources"].body.properties.resource.indexingPolicy) &&
+      azapi_resource.application_container["mcp-nl2sql-metadata"].body.properties.resource.indexingPolicy.vectorIndexes[0].type == "quantizedFlat" &&
+      length(keys(azapi_resource.application_container["mcp-nl2sql-metadata"].body.properties.resource.indexingPolicy.vectorIndexes[0])) == 2 &&
+      length(keys(azapi_resource.application_container["mcp-nl2sql-metadata"].body.properties.resource.indexingPolicy.includedPaths[0])) == 1 &&
+      azapi_resource.application_container["mcp-nl2sql-metadata"].body.properties.resource.vectorEmbeddingPolicy.vectorEmbeddings[0].dimensions == 3072
+    )
+    error_message = "Containers with and without indexing or vector policies must plan together and omit unset nested members, as MCP NL2SQL requires."
+  }
 }
 
 run "existing_insights_requires_explicit_connection_string" {

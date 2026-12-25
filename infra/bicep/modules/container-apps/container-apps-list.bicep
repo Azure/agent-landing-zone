@@ -12,8 +12,9 @@ output containerAppsList array = containerAppsList
 // prepare the output for App Configuration
 
 // App endpoints, example: ORCHESTRATOR_APP_ENDPOINT: https://myapp-1234567890.eastus2.azurecontainerapps.io
+// Apps without ingress have no endpoint and publish no _ENDPOINT key.
 output containerAppsEndpoints array = [
-  for app in containerAppsList: { 
+  for app in filter(containerAppsList, app => !empty(app.fqdn)): { 
     name: '${app.canonical_name}_ENDPOINT', value: 'https://${app.fqdn}', label: appConfigLabel, contentType: 'text/plain' 
   }
 ]
