@@ -677,3 +677,51 @@ tags and commits. Azure/AI-Landing-Zones#199 accompanies that release. If
 rolling back, restore direct routing before reverting component pins. The
 deferred private endpoint smoke test is separate from the public `new` and
 `existing` integrated cases.
+
+## Released component pins (2026-12-23)
+
+| Component | Tag | Commit | Release CI |
+|---|---|---|---|
+| agent-app-mcp | `v2.1.0` | `33e85c1c169c6c45f27c6411bfa4beb4d39b26a7` | Azure/agent-app-mcp#132 merged, `main` CI passed |
+| agent-app-orchestrator | `v7.4.0` | `ba68e6b7bf267d22461f875636c409c754b4ee49` | Azure/agent-app-orchestrator#515 merged, `main` CI passed |
+
+Both releases have the same trees as the tested candidates.
+
+## Integrated live acceptance attempt (T030, 2026-12-24 to 2026-12-25)
+
+Scenario: `ORCHESTRATION_HOST=container_apps`, `NETWORK_ISOLATION=false`,
+MCP with the NL2SQL toolset, eastus2, Gateway disabled for the direct
+baseline. Both providers used the pinned components above. Terraform used a
+local state backend because the subscription denies public Storage access.
+State mechanics are not part of the Gateway contract.
+
+Provider defects found and fixed in #1099 (not Gateway-specific):
+
+- Terraform plan failed with "Inconsistent conditional result types" for
+  Cosmos containers with different indexing or vector policies, which MCP
+  NL2SQL always adds.
+- Terraform sent unset nested index members as `null`, and AzAPI schema
+  validation rejected `vectorIndexShardKey` and `indexingSearchListSize`.
+- Bicep published `ORCHESTRATOR_APP_ENDPOINT=https://IngressDisabled` and
+  deployment metadata failed with "Live app endpoint mismatch" for the
+  bundled orchestrator without ingress. Terraform already omitted the key.
+
+Blocked, not passed:
+
+- **Non-isolated scenario.** The management-group `Azure_Security_Baseline`
+  policy forces Key Vault and Storage `publicNetworkAccess=Disabled` and
+  reverts changes. Post-provision governance could not read the audit HMAC
+  secret (403), and the Container Apps would also lack a network path to Key
+  Vault at runtime. A resource-group exemption needs management-group
+  permissions, which the validator does not have.
+- **Isolated scenario, `new` mode.** A new Gateway becomes private and needs
+  `Microsoft.Network/AllowPrivateEndpoints`, which is still `Pending` (T034).
+- **Isolated scenario, `existing` mode.** Not attempted. The owner-managed
+  Gateway would need its own route to the private Foundry account.
+
+Not verified live in the integrated workload: Gateway routing for the
+Orchestrator and MCP, rollback to direct routing, and `existing` mode. The
+earlier stack and Terraform harness evidence above remains the live evidence
+for Gateway creation, RBAC, model calls, telemetry and disable ordering. The
+standard release validation keeps the Gateway disabled, so it covers the
+default direct route with both providers.

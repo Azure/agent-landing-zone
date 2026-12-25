@@ -64,9 +64,10 @@ class PrepareReleaseTests(unittest.TestCase):
                 prepare.prepare_changelog(content, "v7.6.1", "2026-12-17", TABLE, "v7.5.29")
 
     def test_changelog_rejects_mismatched_component_table(self):
+        mcp_tag = next(item["tag"] for item in MANIFEST["components"] if item["name"] == "agent-app-mcp")
         content = CHANGELOG.replace(
             "## [v7.5.29]",
-            "### Validation\n\n" + TABLE.replace("v2.0.7", "v2.0.6") + "\n\n## [v7.5.29]",
+            "### Validation\n\n" + TABLE.replace(mcp_tag, "v0.0.0") + "\n\n## [v7.5.29]",
         )
         with self.assertRaisesRegex(ValueError, "component table"):
             prepare.prepare_changelog(content, "v7.6.1", "2026-12-17", TABLE, "v7.5.29")

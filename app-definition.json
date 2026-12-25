@@ -8,7 +8,7 @@
       "name": "mcp",
       "kind": "containerapp",
       "path": "mcp",
-      "source": { "commit": "2219436035d1eedb02c730dc7fdb1b1eaeed613e" },
+      "source": { "commit": "33e85c1c169c6c45f27c6411bfa4beb4d39b26a7" },
       "profiles": [],
       "egress": [
         {
@@ -33,7 +33,7 @@
       "name": "orchestrator",
       "kind": "containerapp",
       "path": "orchestrator",
-      "source": { "commit": "b815b2d466989f4c66ce11dc0de5ec325b31e46c" },
+      "source": { "commit": "ba68e6b7bf267d22461f875636c409c754b4ee49" },
       "profiles": ["model-user", "retrieval-reader"],
       "egress": [
         {

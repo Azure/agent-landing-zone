@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Native Azure AI Gateway (optional).** Set `AI_GATEWAY_ENABLED=true` to
+  route Orchestrator and MCP model calls through a new or existing Gateway.
+  Direct routing stays the default. Pin MCP v2.1.0 and orchestrator v7.4.0.
+
 ### Fixed
 
 - **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
