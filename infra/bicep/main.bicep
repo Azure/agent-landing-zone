@@ -4384,7 +4384,7 @@ module containerAppsSettings 'modules/container-apps/container-apps-list.bicep' 
         #disable-next-line BCP318
         principalId: (_useUAI) ? containerAppsUAI[i].outputs.principalId : containerApps[i].outputs.systemAssignedMIPrincipalId!
         #disable-next-line BCP318
-        fqdn: containerApps[i].outputs.fqdn
+        fqdn: (containerAppsList[i].?disable_ingress ?? false) ? '' : containerApps[i].outputs.fqdn
       }
     ]
   }
@@ -4952,7 +4952,8 @@ var _deploymentMetadataAppBindings = map(containerApps, (app, index) => {
   serviceName: containerAppsList[index].service_name
   resourceId: app.outputs.resourceId
   name: app.outputs.name
-  fqdn: empty(app.outputs.fqdn) ? null : app.outputs.fqdn
+  // AVM reports the literal 'IngressDisabled'. Live ARM has no FQDN, matching Terraform.
+  fqdn: (containerAppsList[index].?disable_ingress ?? false) || empty(app.outputs.fqdn) ? null : app.outputs.fqdn
   identity: {
     kind: _useUAI ? 'userAssigned' : 'systemAssigned'
     principalId: _useUAI ? _deploymentMetadataAppIdentities[index].principalId : app.outputs.systemAssignedMIPrincipalId

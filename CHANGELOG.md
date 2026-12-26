@@ -6,6 +6,10 @@
 
 - **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
   reasoning and answer parts without aborting valid response streams.
+- **Terraform Cosmos containers with MCP NL2SQL.** Plan containers with
+  different indexing and vector policies, and omit unset nested index members.
+- **Container Apps without ingress (Bicep).** Publish no endpoint for an app
+  without ingress, matching Terraform, instead of `https://IngressDisabled`.
 
 ## [v7.6.1] - 2026-12-17
 

@@ -1,0 +1,41 @@
+{
+    "description": "Container Apps without ingress publish no endpoint and record a null FQDN, matching Terraform and live ARM. Exact compiled before/after of each changed value.",
+    "mutations": [
+        {
+            "path": "/resources/containerAppsSettings/properties/parameters/containerAppsList/copy/0/input",
+            "before": "[createObject('name', reference(format('containerApps[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.name.value, 'serviceName', parameters('containerAppsList')[range(0, length(parameters('containerAppsList')))[copyIndex('value')]].service_name, 'canonical_name', parameters('containerAppsList')[range(0, length(parameters('containerAppsList')))[copyIndex('value')]].canonical_name, 'principalId', if(variables('_useUAI'), reference(format('containerAppsUAI[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.principalId.value, reference(format('containerApps[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.systemAssignedMIPrincipalId.value), 'fqdn', reference(format('containerApps[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.fqdn.value)]",
+            "after": "[createObject('name', reference(format('containerApps[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.name.value, 'serviceName', parameters('containerAppsList')[range(0, length(parameters('containerAppsList')))[copyIndex('value')]].service_name, 'canonical_name', parameters('containerAppsList')[range(0, length(parameters('containerAppsList')))[copyIndex('value')]].canonical_name, 'principalId', if(variables('_useUAI'), reference(format('containerAppsUAI[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.principalId.value, reference(format('containerApps[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.systemAssignedMIPrincipalId.value), 'fqdn', if(coalesce(tryGet(parameters('containerAppsList')[range(0, length(parameters('containerAppsList')))[copyIndex('value')]], 'disable_ingress'), false()), '', reference(format('containerApps[{0}]', range(0, length(parameters('containerAppsList')))[copyIndex('value')])).outputs.fqdn.value))]"
+        },
+        {
+            "path": "/resources/containerAppsSettings/properties/template/outputs/containerAppsEndpoints/copy",
+            "before": {
+                "count": "[length(parameters('containerAppsList'))]",
+                "input": {
+                    "name": "[format('{0}_ENDPOINT', parameters('containerAppsList')[copyIndex()].canonical_name)]",
+                    "value": "[format('https://{0}', parameters('containerAppsList')[copyIndex()].fqdn)]",
+                    "label": "[parameters('appConfigLabel')]",
+                    "contentType": "text/plain"
+                }
+            },
+            "after": {
+                "count": "[length(filter(parameters('containerAppsList'), lambda('app', not(empty(lambdaVariables('app').fqdn)))))]",
+                "input": {
+                    "name": "[format('{0}_ENDPOINT', filter(parameters('containerAppsList'), lambda('app', not(empty(lambdaVariables('app').fqdn))))[copyIndex()].canonical_name)]",
+                    "value": "[format('https://{0}', filter(parameters('containerAppsList'), lambda('app', not(empty(lambdaVariables('app').fqdn))))[copyIndex()].fqdn)]",
+                    "label": "[parameters('appConfigLabel')]",
+                    "contentType": "text/plain"
+                }
+            }
+        },
+        {
+            "path": "/resources/containerAppsSettings/properties/template/metadata/_generator/templateHash",
+            "before": "6298383018213237894",
+            "after": "16460350550450903239"
+        },
+        {
+            "path": "/outputs/DEPLOYMENT_METADATA/value/containerApps",
+            "before": "[map(references('containerApps'), lambda('app', 'index', createObject('canonicalName', parameters('containerAppsList')[lambdaVariables('index')].canonical_name, 'serviceName', parameters('containerAppsList')[lambdaVariables('index')].service_name, 'resourceId', lambdaVariables('app').outputs.resourceId.value, 'name', lambdaVariables('app').outputs.name.value, 'fqdn', if(empty(lambdaVariables('app').outputs.fqdn.value), null(), lambdaVariables('app').outputs.fqdn.value), 'identity', createObject('kind', if(variables('_useUAI'), 'userAssigned', 'systemAssigned'), 'principalId', if(variables('_useUAI'), map(references('containerAppsUAI'), lambda('identity', createObject('principalId', lambdaVariables('identity').outputs.principalId.value, 'clientId', lambdaVariables('identity').outputs.clientId.value, 'resourceId', lambdaVariables('identity').outputs.resourceId.value)))[lambdaVariables('index')].principalId, lambdaVariables('app').outputs.systemAssignedMIPrincipalId.value), 'clientId', if(variables('_useUAI'), map(references('containerAppsUAI'), lambda('identity', createObject('principalId', lambdaVariables('identity').outputs.principalId.value, 'clientId', lambdaVariables('identity').outputs.clientId.value, 'resourceId', lambdaVariables('identity').outputs.resourceId.value)))[lambdaVariables('index')].clientId, null()), 'resourceId', if(variables('_useUAI'), map(references('containerAppsUAI'), lambda('identity', createObject('principalId', lambdaVariables('identity').outputs.principalId.value, 'clientId', lambdaVariables('identity').outputs.clientId.value, 'resourceId', lambdaVariables('identity').outputs.resourceId.value)))[lambdaVariables('index')].resourceId, null())))))]",
+            "after": "[map(references('containerApps'), lambda('app', 'index', createObject('canonicalName', parameters('containerAppsList')[lambdaVariables('index')].canonical_name, 'serviceName', parameters('containerAppsList')[lambdaVariables('index')].service_name, 'resourceId', lambdaVariables('app').outputs.resourceId.value, 'name', lambdaVariables('app').outputs.name.value, 'fqdn', if(or(coalesce(tryGet(parameters('containerAppsList')[lambdaVariables('index')], 'disable_ingress'), false()), empty(lambdaVariables('app').outputs.fqdn.value)), null(), lambdaVariables('app').outputs.fqdn.value), 'identity', createObject('kind', if(variables('_useUAI'), 'userAssigned', 'systemAssigned'), 'principalId', if(variables('_useUAI'), map(references('containerAppsUAI'), lambda('identity', createObject('principalId', lambdaVariables('identity').outputs.principalId.value, 'clientId', lambdaVariables('identity').outputs.clientId.value, 'resourceId', lambdaVariables('identity').outputs.resourceId.value)))[lambdaVariables('index')].principalId, lambdaVariables('app').outputs.systemAssignedMIPrincipalId.value), 'clientId', if(variables('_useUAI'), map(references('containerAppsUAI'), lambda('identity', createObject('principalId', lambdaVariables('identity').outputs.principalId.value, 'clientId', lambdaVariables('identity').outputs.clientId.value, 'resourceId', lambdaVariables('identity').outputs.resourceId.value)))[lambdaVariables('index')].clientId, null()), 'resourceId', if(variables('_useUAI'), map(references('containerAppsUAI'), lambda('identity', createObject('principalId', lambdaVariables('identity').outputs.principalId.value, 'clientId', lambdaVariables('identity').outputs.clientId.value, 'resourceId', lambdaVariables('identity').outputs.resourceId.value)))[lambdaVariables('index')].resourceId, null())))))]"
+        }
+    ]
+}

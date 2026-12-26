@@ -12,10 +12,35 @@ locals {
   # Optional typed inputs materialize absent properties as null. Do not send an
   # unset future-API member (e.g. fullTextIndexes) to the baseline ARM API.
   # Explicitly supplied members remain intact and subject to provider validation.
+  # Nested optional members (for example vector index tuning fields) are
+  # stripped the same way, so only supplied list-item members are sent.
   services_indexing_policies = {
-    for container in var.databaseContainersList : container.name => try({
-      for key, value in container.indexingPolicy : key => value if value != null
-    }, {})
+    for container in var.databaseContainersList : container.name => try(merge(
+      {
+        for key, value in container.indexingPolicy : key => value
+        if value != null && !contains(["includedPaths", "spatialIndexes", "vectorIndexes"], key)
+      },
+      {
+        for key, value in {
+          includedPaths = [
+            for path in coalesce(container.indexingPolicy.includedPaths, []) : {
+              for member, member_value in {
+                path = path.path
+                indexes = [
+                  for index in coalesce(path.indexes, []) : { for k, v in index : k => v if v != null }
+                ]
+              } : member => member_value if member == "path" || path.indexes != null
+            }
+          ]
+          spatialIndexes = [
+            for index in coalesce(container.indexingPolicy.spatialIndexes, []) : { for k, v in index : k => v if v != null }
+          ]
+          vectorIndexes = [
+            for index in coalesce(container.indexingPolicy.vectorIndexes, []) : { for k, v in index : k => v if v != null }
+          ]
+        } : key => value if container.indexingPolicy[key] != null
+      }
+    ), {})
   }
   services_containers = { for container in var.databaseContainersList : container.name => {
     name = container.name
@@ -198,7 +223,8 @@ resource "azapi_resource" "application_database" {
 }
 
 resource "azapi_resource" "application_container" {
-  for_each  = var.deployCosmosDb ? local.services_containers : {}
+  # Per-container policy shapes differ, so filter instead of a conditional.
+  for_each  = { for name, container in local.services_containers : name => container if var.deployCosmosDb }
   type      = "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2024-11-15"
   parent_id = azapi_resource.application_database[0].id
   name      = each.key
