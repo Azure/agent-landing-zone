@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Release issue references.** Exclude issues referenced only by spec-only or
+  ADR-only pull requests (every file under `specs/` or `docs/adr/`) from
+  release preparation and published release notes. Those issues are planned,
+  not delivered, by that release.
+
 ## [v7.7.0] - 2026-12-26
 
 ### Added
