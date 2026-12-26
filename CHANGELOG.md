@@ -1,5 +1,21 @@
 # Changelog
 
+## [v7.6.2] - 2026-12-22
+
+### Fixed
+
+- **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
+  reasoning and answer parts without aborting valid response streams.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.1 |
+| agent-app-ingestion | v3.1.12 |
+
 ## [v7.6.1] - 2026-12-17
 
 ### Changed

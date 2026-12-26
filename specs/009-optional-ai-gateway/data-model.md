@@ -1,48 +1,68 @@
 # Gateway configuration and lifecycle model
 
-This is a conceptual contract. Exact wire names, formats, API versions and
-metadata schema changes require coordinated implementation review.
+This is a conceptual cross-repository contract. Exact wire formats,
+configuration publication details, and metadata schema changes require
+coordinated implementation review.
 
 ## Gateway selection
 
-| Field | Rule |
+| Canonical field | Rule |
 |---|---|
-| type | `none`, `aiGateway` or `apim`. Default `none`. |
-| mode | `new` or `existing` for enabled gateways. Ignored for `none`. |
-| endpoint and resource ID | Both required for `existing`. Validate syntax, correspondence, access, routing and ownership without mutation. |
-| network | Isolated or non-isolated. Validate product-specific prerequisites. |
-| runtime configuration mode | `appConfig`, `containerEnv` or `none` per existing platform contract. Support only when a secure equivalent can be established. |
+| `GatewaySelection.aiGatewayEnabled` (`AI_GATEWAY_ENABLED`) | Boolean; default `false`. False preserves direct model routing. True selects native Azure AI Gateway routing for supported model inference. |
+| `GatewaySelection.ownershipMode` | Enum `new` or `existing` when enabled. Ignored when disabled; prior ownership state determines cleanup. |
+| `GatewaySelection.endpoint` | Required for `existing`; validate correspondence and configured model routes without mutation. |
+| `GatewaySelection.resourceId` | Required for `existing`; validate that it identifies the same native Gateway as `endpoint`. |
+| `GatewaySelection.backendSubnet` | `backend.subnet` is relevant only for private Gateway-to-backend connectivity. If supplied, it must be delegated to `Microsoft.App/environments` and be in the Gateway region. Do not infer a CIDR size. |
+| `GatewaySelection.runtimeConfigurationMode` | `appConfig`, `containerEnv`, or `none` per the existing platform contract. Support only a secure equivalent; fail explicitly if required settings cannot be provided securely. |
+| `GatewaySelection.legacyType` (`AI_GATEWAY_TYPE`) | Any supplied value is invalid and fails with an actionable migration message. It is not translated. |
+| `GatewaySelection.cleanupOwnership` | Prior Terraform state or the dedicated Bicep deployment stack proves Gateway ownership. Names or tags alone are insufficient to authorize deletion. Agent LZ creates verified least-privilege caller/backend role assignments on enable and does not explicitly delete them on disable; stale assignments may require operator cleanup. |
 
-`none` does not imply that disabling local model deployment creates a gateway.
-Do not add sensitive values to selection or metadata.
+Do not add sensitive values to selection or metadata. APIM service is not an
+Agent LZ Gateway type. No subnet is created, redelegated, or altered.
 
-## Gateway route
+## Model route
 
-A route identifies the product, backend kind (model or MCP), backend identity,
-gateway endpoint, required authentication and capability status. MCP routes
-also identify tool authorization and whether user delegation is required.
-Treat absent or unverified required capability as blocked, not supported.
+A route identifies the model operation, Gateway endpoint, model alias,
+authentication, and verified capability. The enabled route covers Orchestrator
+and MCP NL2SQL model inference only. An unsupported or unverified operation
+fails without direct fallback.
+
+Foundry IQ Search-to-model remains direct. MCP/Toolbox tool discovery and
+invocation remain on their existing transport and authorization path.
 
 ## Policy and telemetry
 
-A policy includes a requested limit kind and value only when configured.
-Each product and policy combination must be checked for real enforcement.
-An unsupported request fails, and absence does not mean an unlimited Azure
-service quota. A call record contains call and outcome and available caller,
-workload, agent, model, tool and token dimensions. Default records exclude
+A policy contains a requested model limit only when configured and supported.
+An unsupported request fails; absence of a configured limit does not imply
+unlimited service quota. A call record contains call outcome and available
+caller, workload, agent, model, and token dimensions. Default records exclude
 sensitive content.
 
 ## Lifecycle
 
 | Transition | Required result |
 |---|---|
-| `none` to `none` | Preserve existing behavior without gateway resources. |
-| `none` to `new` | Provision only after valid prerequisites and ownership are established. |
-| `none` to `existing` | Verify an administrator-configured gateway without modifying it. |
-| `new` to `none` | Stop using the gateway and retain it. If retention cannot be proven, fail before deletion. Removal is a separate explicit operation. |
-| `existing` to `none` | Stop using it without modifying or deleting it. |
-| Product or ownership-mode change | Require a documented, non-destructive migration and a verified target before cutover. Do not assume the previous gateway can be deleted. |
-| Retry or partial failure | Report actual progress and retry safely without adopting or changing an unowned gateway. |
+| disabled to disabled | Preserve direct model behavior. Create no Gateway. If a prior `new` deployment remains in provider ownership state, finish its scoped cleanup idempotently. |
+| disabled to new | Provision only after prerequisites and ownership are established. |
+| disabled to existing | Verify an administrator-configured Gateway without changing it. |
+| enabled `new` to disabled | Restore direct model routing first, then remove only the Agent LZ-owned Gateway. Do not explicitly delete its role assignments; identify and document any stale assignments for operator cleanup. Preserve all Foundry accounts/deployments, resource groups, networks, subnets, private endpoints, and unrelated role assignments. |
+| enabled `existing` to disabled | Stop Gateway model calls and preserve the administrator-owned Gateway and its access unchanged. |
+| enabled `new` to `existing` | Remove only the prior Agent LZ-owned Gateway; do not explicitly delete its role assignments. Validate and use the administrator-owned Gateway without mutation. |
+| partial cleanup failure | Keep direct routing selected, report the failed owned resource, and allow an idempotent retry. Never broaden cleanup or infer ownership. |
+| existing Gateway route update | Verify administrator-owned routes without changing the Gateway or its network. |
+| retry | Report actual progress and retry safely without adopting or changing an unowned Gateway. |
 
-State retention, simultaneous cutover and recovery mechanisms are design
-questions. Provider-specific state semantics must not relax the invariant.
+Terraform state and Bicep deployment-stack ownership must not relax the cleanup
+boundary. Bicep uses a Gateway-only deployment stack configured to delete
+unmanaged Gateway resources while detaching (never deleting) resource groups.
+Terraform removes only its Agent LZ-owned Gateway and retains the role-
+assignment resources on disable. Neither provider may use broad resource-group
+cleanup or ARM complete mode.
+
+## Configuration migration
+
+`AI_GATEWAY_ENABLED` is the canonical single enablement setting and defaults
+to false. The proposed `AI_GATEWAY_TYPE` selector was not shipped on the
+current `develop` baseline. Reject any supplied legacy value; do not map
+`none`, `aiGateway`, or `apim`. APIM configuration belongs to the separate AI
+Gateway Landing Zone.

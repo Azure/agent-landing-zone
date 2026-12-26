@@ -1,138 +1,281 @@
 # Research and capability gates
 
-Evidence checked on 2026-12-14. Product documentation describes Azure
-capabilities, not proof that this repository or its pinned runtime combination
-supports a route. An evidence gap is a blocker for the affected implementation
-or support claim, not permission to weaken the specification.
+Evidence checked on 2026-12-18. First-party service documentation describes
+Azure capabilities, not proof that this repository or its pinned runtime
+combination supports a route. An evidence gap blocks the affected support
+claim; it is not permission to weaken the specification.
 
-## Gateway products and ownership
+## Product boundary and ownership
 
-**Decision**: Support optional standalone Azure AI Gateway and APIM with `new`
-or administrator-configured `existing` ownership. Default to `none`.
+**Decision**: Agent Landing Zone integrates only with the dedicated Azure AI
+Gateway. Azure API Management service is a separate product and is outside
+this feature.
 
-**Rationale**: Both products address different operator needs. Existing
-gateway owners retain their configuration and network. Disabling a managed
-gateway retains it or fails before deletion.
+**Evidence**: [Azure AI Gateway overview](https://learn.microsoft.com/azure/ai-gateway/overview)
+describes the dedicated Gateway as a separate product from the APIM service.
+Both use the `Microsoft.ApiManagement` resource provider but have different
+resource types: `Microsoft.ApiManagement/aigateways` and
+`Microsoft.ApiManagement/service`. The separate
+[AI Gateway Landing Zone](https://github.com/Azure/terraform-ai-gateway-landing-zone)
+is the ownership boundary for APIM work.
 
-**Alternatives considered**: One product only reduces scope but excludes a
-requested product. Direct calls only do not provide the requested governance.
-
-**Evidence**: [Azure AI Gateway concepts](https://learn.microsoft.com/en-us/azure/ai-gateway/concepts)
-describes `Microsoft.ApiManagement/aigateways`, separate management and
-runtime access, model providers and aliases, and federated MCP servers.
-Registration does not deploy a model.
-
-**Gate**: Specify and demonstrate non-destructive ownership and retention in
-both providers, including Terraform removal from configuration, retries,
-rollbacks and collision with unowned resources. No solution or state store is
-assumed. If retention cannot be proven, stop and request a revised design.
+**Contract**: Use one `AI_GATEWAY_ENABLED` Boolean, default `false`, for the
+model-routing opt-in. Preserve `new` and `existing` ownership modes while
+enabled. The current `develop` runtime/contracts do not consume
+`AI_GATEWAY_TYPE`; reject any supplied legacy value with an actionable error.
+Do not map APIM configuration to the native Gateway.
 
 ## Model paths and authentication
 
-**Decision**: Separate agent-to-gateway from gateway-to-backend authentication.
-Use Entra ID and managed identity where supported, and allow a protected
-gateway-side backend credential only when the model provider requires it.
+**Evidence**: [AI Gateway concepts](https://learn.microsoft.com/azure/ai-gateway/concepts)
+describes model providers, registered models, aliases, runtime endpoints, and
+separate administrator, caller, and Gateway-to-backend identity relationships.
+The [Gateway quickstart](https://learn.microsoft.com/azure/ai-gateway/quickstart-create-ai-gateway)
+demonstrates Chat Completions, a Gateway runtime API key for the caller, and a
+Gateway managed identity for Foundry backend access. The quickstart's runtime
+key grants Gateway-wide access. Concepts also lists Microsoft Entra runtime
+access as a caller option.
 
-**Evidence**: [Foundry gateway connections](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/ai-gateway)
-documents Foundry project managed identity for both gateway products, with
-separate runtime permissions. Availability of Foundry's standalone gateway
-integration is rolling out. Its model routing depends on endpoint protocol,
-model, region and configuration. It states that bring-your-own-model is not
-currently supported with the Microsoft Copilot harness.
-[APIM unified model API](https://learn.microsoft.com/en-us/azure/api-management/unified-model-api)
-documents a GA v2 Chat Completions entry point and managed-identity backend
-authentication. This does not establish that the pinned orchestrator uses a
-compatible protocol or that an APIM v2 Responses route is available.
+**Decision**: Route supported Orchestrator model inference and MCP NL2SQL model
+inference through the Gateway when enabled. Foundry IQ Search-to-model remains
+direct. MCP/Toolbox discovery and tool invocation remain on their current
+transport and authorization path.
 
-**Gate**: Verify the exact deployed runtime, identity principal, token audience,
-model protocol, endpoint path and region for each route. In particular, verify
-non-Foundry agent identities against standalone gateway and the actual
-Responses/Chat Completions requirements. Do not silently downgrade protocols,
-use backend provider keys in agents or infer complete support from a sample.
+**Gate**: The reviewed Gateway quickstart demonstrates Chat Completions but
+does not establish the required NL2SQL embedding API, every runtime caller
+token audience, or the exact pinned component protocol. Verify chat and
+embedding operations, the runtime principal, and token audience against
+first-party service guidance and the exact component versions. If a required
+operation or identity path is not supported, keep that route blocked and do
+not fall back to direct model access. Never expose backend credentials to an
+agent.
 
-## MCP and user authorization
+## Networking
 
-**Decision**: Preserve user permissions where required, use managed identity
-otherwise when supported, and block unsupported or unvalidated MCP paths.
+**Evidence**: The
+[Gateway ARM schema](https://learn.microsoft.com/azure/templates/microsoft.apimanagement/2026-11-01/aigateways)
+exposes `properties.backend.subnet` for Gateway-to-backend networking. When
+used, the subnet must be delegated to `Microsoft.App/environments` and be in
+the Gateway region. The schema gives no CIDR-size requirement. The
+[Gateway quickstart](https://learn.microsoft.com/azure/ai-gateway/quickstart-create-ai-gateway)
+uses public routing and public network access, directs other network scenarios
+to in-product guidance, and says networking settings are read-only after
+creation.
 
-**Evidence**: [APIM MCP security](https://learn.microsoft.com/en-us/azure/api-management/secure-mcp-servers)
-documents Entra token validation, explicit authorization-header forwarding
-and credential-manager-based outbound authentication. It does not by itself
-prove a secure on-behalf-of exchange for this workload.
-[Azure AI Gateway concepts](https://learn.microsoft.com/en-us/azure/ai-gateway/concepts)
-states that callers of a shared backend connection use that connection's
-permissions, so shared service access must not be represented as per-user
-authorization.
+The
+[Gateway private-endpoint connection schema](https://learn.microsoft.com/azure/templates/microsoft.apimanagement/2026-11-01/aigateways/privateendpointconnections)
+exposes a connection resource. However, Microsoft's
+[private-endpoint supported-resource list](https://learn.microsoft.com/azure/private-link/private-endpoint-overview#private-link-resource)
+does not list `Microsoft.ApiManagement/aigateways`. The reviewed Gateway
+documentation does not provide authoritative inbound Private Link
+prerequisites, Gateway-specific private DNS zones, or a regional/preview matrix
+for private ingress.
 
-The currently pinned `agent-app-mcp` commit
-`2219436035d1eedb02c730dc7fdb1b1eaeed613e` validates Entra application tokens
-and rejects an `scp` claim in `src/shared/auth.py`. The pinned orchestrator
-commit `fee2993e67af1dd390c5f19e062e77362f39d7c4` separately acquires an MCP
-managed-identity token and does not forward inbound `Authorization` in
-`src/connectors/mcp_client.py`. Its native config binds managed Toolbox to
-the configured Foundry project in `src/native/config.py`. These observations
-do not establish downstream end-user access behavior or gateway compatibility.
+**Decision**: Do not infer an APIM subnet, CIDR, DNS zone, private-ingress
+pattern, or preview support. Do not create, redelegate, or alter any subnet.
+Keep the existing APIM-specific reservation unchanged and do not reuse it for
+the native Gateway. `backend.subnet` is relevant only when private backend
+connectivity is required; that path must use an explicitly supplied,
+compatible subnet or remain blocked. Private ingress and private end-to-end
+validation remain blocked until Gateway-specific Microsoft guidance resolves
+endpoint support, DNS, regional availability, and prerequisites.
 
-**Gate**: For each MCP path, demonstrate actual principals, scopes, transport,
-token audiences and the authorization boundary through gateway and backend.
-Prove positive and negative access for two users with different source
-permissions. Do not forward a token to the wrong audience or replace delegated
-authorization with a shared connection. If evidence or support is missing,
-the affected route remains blocked.
+## Regions and preview status
 
-## Private networking
+The current
+[region availability page](https://learn.microsoft.com/azure/ai-gateway/region-availability)
+lists Australia East, Canada East, Central US, East US, East US 2, France
+Central, Japan East, North Central US, North Europe, South Central US,
+Southeast Asia, Sweden Central, UK South, West Europe, West US, and West US 2.
+Check the selected deployment region against the current list when
+implementing.
 
-**Decision**: APIM Standard v2 is the initial private reference path.
-Premium v2 requires a separately specified and validated mode. Standalone
-private routing and inbound Private Link are included as preview.
+The current ARM template documentation exposes stable API version
+`2026-11-01` and preview API version `2026-09-01-preview`. API version status
+does not establish the service's overall preview or GA status. Do not claim a
+service-wide lifecycle state without current authoritative release guidance.
 
-**Evidence**: [APIM outbound integration](https://learn.microsoft.com/en-us/azure/api-management/integrate-vnet-outbound)
-specifies `Microsoft.Web/serverFarms` for Standard v2 and
-`Microsoft.ApiManagement/service` for Premium v2, with VNet injection a
-different mode. [APIM inbound private endpoint](https://learn.microsoft.com/en-us/azure/api-management/private-endpoint)
-documents combining Standard v2 outbound integration and inbound private
-endpoint, and requires a private endpoint before public access is disabled.
-[Standalone private networking lab](https://azure.github.io/aigateway/labs/18-private-networking/)
-describes preview private routing via `Microsoft.App/environments` and inbound
-Private Link requiring subscription access.
+## Limits, costs, and telemetry
 
-**Gate**: Validate subnet size, region, subscription, delegated and private
-endpoint subnet separation, DNS, NSG, firewall, identity and actual private
-paths. Correct ADR-0027's Premium v2 wording during implementation. Do not
-change delegation of an occupied or reused subnet. Without preview enablement,
-record standalone private validation as blocked.
+**Decision**: Offer only model controls the native Gateway documents and
+actually enforces. Reject explicitly requested unsupported controls; do not
+add generic limits by default. Record call and outcome information and expose
+available attribution without sensitive content by default.
 
-## Limits, costs and telemetry
+**Gate**: Verify policy schema, counting and concurrency behavior, cost
+estimation versus hard enforcement, telemetry destinations, and available
+attribution for the exact Gateway version. A spend estimate is not a billing
+cap, and a telemetry option is not evidence that required fields are captured.
 
-**Decision**: Reject unsupported requested limits, configure no new generic
-limit by default, require call and outcome records, and expose available
-attribution dimensions without sensitive content by default.
+## Rollout, compatibility, and evidence
 
-**Evidence**: [APIM token limit policy](https://learn.microsoft.com/en-us/azure/api-management/llm-token-limit-policy)
-documents token rate and quota behavior, including estimation for streaming,
-per-gateway counters and possible temporary overshoot under concurrency.
-[Azure AI Gateway concepts](https://learn.microsoft.com/en-us/azure/ai-gateway/concepts)
-describes estimated model spend and a required telemetry destination, but
-does not establish the policy schema or a hard billing limit.
+- The absent `AI_GATEWAY_ENABLED` setting defaults to direct routing. App
+  Configuration uses the existing `agent-lz` label.
+- No shipped runtime contract consumes `AI_GATEWAY_TYPE` on the current
+  `develop` branch. Reject it rather than introducing an unapproved alias;
+  document that APIM configuration belongs to the separate Gateway Landing
+  Zone.
+- Disabling model routing restores direct calls first. In `new` mode, it
+  removes only the Gateway. Agent LZ creates verified caller/backend role
+  assignments on enable and does not explicitly delete them on disable; stale
+  assignments may require manual cleanup. In `existing` mode, it leaves the
+  administrator-owned Gateway and its access unchanged. Existing networks and
+  unrelated resources remain untouched.
+- Implement both Bicep and Terraform contracts together. Coordinate the
+  Orchestrator and MCP NL2SQL consumers and validate exact component pins.
+- Offline tests can establish route selection, provider contract parity, and
+  unchanged Foundry IQ/tool behavior. They cannot establish private network
+  reachability or deployed Azure parity.
+- Live Azure validation requires explicit authorization. Do not deploy, alter
+  Azure, or run live checks as part of the specification-only change.
 
-**Gate**: Verify actual request, token and cost enforcement and attribution
-per product and version, including counting semantics and concurrent requests.
-Do not equate estimates or reports with hard cost caps. Validate call/outcome
-capture and explicitly list unavailable fields. Never log sensitive prompt,
-tool content or credentials by default.
+## Owned-resource disable lifecycle evidence
 
-## Rollout and evidence
+The user clarified that setting `AI_GATEWAY_ENABLED=false` disables Gateway
+calls, restores direct routing, and removes only the Agent LZ-owned Gateway in
+`new` mode. Agent LZ creates the required caller/backend assignments on enable
+but does not explicitly delete them on disable. The caller-side `AI Gateway
+Models User` assignment and backend-side `Foundry User` assignment have
+different principals and scopes; stale assignments may require operator
+cleanup. Existing/admin-owned Gateways, Foundry accounts and deployments,
+resource groups, networks, subnets, private endpoints, and unrelated role
+assignments are not deleted. `existing` mode remains read-only.
 
-**Decision**: Prepare and review code with blocked tests disclosed, but do not
-report private integration complete or validated until the deployed agent
-passes a model call, MCP discovery and MCP invocation through private DNS with
-public ingress disabled for each gateway.
+Microsoft's
+[ARM deployment modes guidance](https://learn.microsoft.com/en-us/azure/azure-resource-manager/templates/deployment-modes)
+states that incremental deployments leave resources not present in the
+template unchanged. Complete mode deletes resources absent from a template,
+but Microsoft recommends deployment stacks for template-driven deletion
+because complete mode can delete resources outside the intended feature
+boundary. Microsoft's
+[Bicep deployment stacks guidance](https://learn.microsoft.com/en-us/azure/azure-resource-manager/bicep/deployment-stacks)
+documents stack updates that delete or detach resources no longer managed
+according to the stack's `actionOnUnmanage` setting; `deleteResources` targets
+managed resources without deleting resource groups.
 
-**Alternatives considered**: Public smoke tests and offline contract tests
-provide useful narrower signals, but cannot prove private DNS, routing, RBAC or
-deployed gateway parity. A blocked private test is not a successful one.
+The current Agent LZ root Bicep template is resource-group scoped. `azure.yaml`
+uses the `azd` Bicep provider and has paired PowerShell/shell `postprovision`
+hooks. The proposed implementation design is a separate resource-group deployment
+stack whose managed template contains only the new native Gateway. Required
+caller/backend role assignments are provisioned outside that deletion stack
+and retained on disable. Direct routing must be activated before the stack is
+updated to remove the Gateway; resource groups are detached, never deleted.
+Do not use ARM complete mode or include Foundry, network, subnet,
+private-endpoint, or role-assignment resources in this stack.
 
-**Gate**: Validate both providers, both ownership modes, non-isolated and
-private paths, exact component versions, upgrade and rollback. Component
-rollout order, compatible commits and the final manifest pin require actual
-implementation evidence.
+Terraform must destroy only the state-owned Gateway when disabled while
+retaining state for the role assignments. It must not import or delete an
+administrator-owned Gateway. Both providers must fail closed if Gateway
+ownership is missing or inconsistent; resource names or tags alone do not
+authorize cleanup. A cleanup failure must be surfaced, leaving direct routing
+selected and permitting an idempotent retry.
+
+The proposed lifecycle is documented but not implemented or live-validated
+here. Before implementation, tests and review must confirm the Bicep stack
+deletes only the Gateway, required role assignments are managed outside that
+stack, runtime configuration is disabled before resource deletion, and
+Terraform retains role-assignment state without unrelated destroy actions.
+Verify the fate of a Gateway-scoped assignment and document any stale
+Foundry-scope assignment and recovery. If those boundaries cannot be proven,
+stop rather than broaden cleanup.
+
+### RBAC creation and retention
+
+The first-party [Entra ID and RBAC lab](https://azure.github.io/aigateway/labs/11-entra-rbac/)
+documents the caller-side `AI Gateway Models User` role
+(`a6b68e3d-a1f0-4c60-8678-237c050cf4ea`) on the Gateway's default workspace
+(or a narrower model alias). The separate
+[backend managed-identity lab](https://azure.github.io/aigateway/labs/12-backend-identity/)
+documents `Foundry User`
+(`53ca6127-db72-4b80-b1b0-d745d6d5456d`) for the Gateway backend identity on
+the Foundry account. These assignments have different principals, scopes, and
+trust-boundary roles. The user chose to create the required least-privilege
+assignments when enabling `new` mode and not explicitly delete them on
+disable. Confirm principals and scopes for the pinned component combination.
+The Foundry-account assignment may remain after the Gateway identity is
+deleted; Azure's behavior for the Gateway-scoped caller assignment must be
+verified. Document manual cleanup and do not claim that deleting the Gateway
+removes all access records. Existing mode remains read-only.
+
+## Implementation evidence checked 2026-12-20
+
+### Baseline and owners
+
+- Specification PR [#1080](https://github.com/Azure/agent-landing-zone/pull/1080)
+  is merged to `develop`; issue
+  [#1023](https://github.com/Azure/agent-landing-zone/issues/1023) remains
+  open and In progress.
+- `manifest.json` pins `agent-app-orchestrator` v7.3.0 at
+  `fee2993e67af1dd390c5f19e062e77362f39d7c4` and `agent-app-mcp` v2.0.7 at
+  `2219436035d1eedb02c730dc7fdb1b1eaeed613e`. Agent LZ owns Bicep,
+  Terraform, deployment inputs, and runtime-setting publication. The
+  Orchestrator owns its model client; MCP owns NL2SQL model calls. Neither
+  component pin changes in this worktree.
+
+### Native API and caller evidence
+
+- The current [Gateway concepts](https://learn.microsoft.com/azure/ai-gateway/concepts),
+  [creation quickstart](https://learn.microsoft.com/azure/ai-gateway/quickstart-create-ai-gateway),
+  and [region list](https://learn.microsoft.com/azure/ai-gateway/region-availability)
+  describe the native `Microsoft.ApiManagement/aigateways` resource,
+  Chat Completions, distinct caller/backend identities, and supported regions.
+- The first-party
+  [Entra ID and RBAC lab](https://azure.github.io/aigateway/labs/11-entra-rbac/)
+  (updated 2026-12-10) documents app-only caller scope
+  `https://ai.gateway.azure.com/.default` and the AI Gateway Models User
+  runtime role. This is separate from Gateway-to-backend identity.
+- The first-party
+  [embeddings lab](https://azure.github.io/aigateway/labs/26-embeddings/)
+  (updated 2026-12-10) documents the OpenAI-compatible embeddings route
+  `/default/models/openai/v1/embeddings`.
+- At the pinned MCP commit, `src/tools/nl2sql/models.py` uses `AsyncOpenAI`
+  for Chat Completions and embeddings; `pyproject.toml` pins `openai==2.8.0`.
+  The native Gateway chat and embeddings API shapes are documented, but the
+  MCP runtime adapter and fail-closed behavior still require component-owned
+  changes and tests.
+- At the pinned Orchestrator commit, `src/native/agent.py` constructs
+  `FoundryChatClient`; its current native route does not select an AI Gateway.
+  Agent Framework documents OpenAI-compatible Chat Completions and Responses
+  clients, but the reviewed native Gateway documentation confirms Chat
+  Completions, not the Responses operation used by the default client.
+  Therefore Orchestrator Gateway routing through Responses remains blocked
+  until native Gateway support is verified or a component-owned Chat
+  Completions integration is tested. Do not silently fall back to direct
+  Foundry when enabled.
+- The Gateway's current region page lists Australia East, Canada East,
+  Central US, East US, East US 2, France Central, Japan East, North Central
+  US, North Europe, South Central US, Southeast Asia, Sweden Central, UK
+  South, West Europe, West US, and West US 2. Check this list at deployment
+  time; no live regional validation was performed.
+
+### Central documentation source map
+
+The central product documentation is maintained in `Azure/AI-Landing-Zones`.
+Review these source pages for the native Gateway contract; the engineering
+workflow diagram is not changed by this feature and must remain intact:
+
+- `docs/agent-landing-zone/configuration.md`
+- `docs/agent-landing-zone/build-your-own-app.md`
+- `docs/agent-landing-zone/hosted-agents.md`
+- `docs/agent-landing-zone/network-isolation.md`
+- `docs/agent-landing-zone/operations.md`
+- `docs/agent-landing-zone/planning.md`
+- `docs/agent-landing-zone/troubleshooting.md`
+- Preserve `docs/agent-landing-zone/engineering-workflow.md` and
+  `docs/media/runbooks/engineering-workflow.svg`.
+- `docs/agent-landing-zone/whats-new.md` is historical release evidence, not
+  the current configuration guide.
+
+### Worktree and scope boundary
+
+Separate worktrees contain prior uncommitted implementation activity in Agent
+LZ, Orchestrator, and MCP. That work is not modified or copied here. Its
+provider/lifecycle changes are not reused. This spec-only draft changes the
+proposed lifecycle to false-triggered cleanup of only the new-mode
+Agent LZ-owned Gateway, while retaining role-assignment resources created
+for it. Existing/admin-owned resources remain unchanged. No implementation,
+deployment, or live validation
+has been performed. Component runtime changes, central product-doc edits, and
+a manifest pin update remain cross-repository work and cannot be claimed
+complete by this Agent LZ-only checkout. Keep the current manifest pins until
+the coordinated component combination has acceptance evidence.

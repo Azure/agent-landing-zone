@@ -11,7 +11,7 @@ products:
 - azure-ai-search
 urlFragment: agent-landing-zone
 name: Agent Landing Zone
-description: Secure, enterprise-ready landing zone for deploying AI agent applications on Microsoft Foundry, with Zero-Trust networking and IaC-first deployment.
+description: Secure, enterprise-ready landing zone for deploying AI agent applications on Microsoft Foundry, with optional network isolation and IaC-first deployment.
 -->
 <img src="media/logo.png" alt="Agent Landing Zone logo" width="80" align="left"/>
 
