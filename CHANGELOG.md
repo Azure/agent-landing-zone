@@ -2,21 +2,34 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Native Azure AI Gateway (optional).** Set `AI_GATEWAY_ENABLED=true` to
+  route Orchestrator and MCP model calls through a new or existing Gateway.
+  Direct routing stays the default. Pin MCP v2.1.0 and orchestrator v7.4.2.
+
 ### Fixed
 
-- **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
-  reasoning and answer parts without aborting valid response streams.
 - **Resilient RAI blocklist setup.** Retry transient Azure failures of the
   custom RAI blocklist during post-provisioning. When they persist, setup can
   continue with a `RAI_BLOCKLIST_DEGRADED` warning instead of stopping. The
   RAI policy keeps an existing list, or omits only a list confirmed absent;
-  content filters, the policy and its deployment association still fail
-  setup. `RAI_BLOCKLIST_ON_FAILURE` (`auto`, `warn` or `fail`) decides.
+  failures applying content filters, the policy or its deployment association
+  still stop setup. `RAI_BLOCKLIST_ON_FAILURE` (`auto`, `warn` or `fail`) decides.
   `auto`, the default, continues only when the list defines no terms; the
   shipped list defines none. Permanent errors and an unconfirmed list state
   always fail. Item updates now write desired terms before removing stale
   ones. Release validation reports a degraded run as passed with a warning in
   the run summary and release notes.
+- **Security dependency updates.** Pin orchestrator v7.4.2 (patched Vite,
+  es-toolkit and postcss-selector-parser) and ingestion v3.1.13 (patched
+  pypdf and frontend dependencies).
+- **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
+  reasoning and answer parts without aborting valid response streams.
+- **Terraform Cosmos containers with MCP NL2SQL.** Plan containers with
+  different indexing and vector policies, and omit unset nested index members.
+- **Container Apps without ingress (Bicep).** Publish no endpoint for an app
+  without ingress, matching Terraform, instead of `https://IngressDisabled`.
 
 ## [v7.6.1] - 2026-12-17
 
