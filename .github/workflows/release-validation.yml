@@ -71,9 +71,10 @@ on:
         type: string
   schedule:
     # Daily validation of the newest pre-release newer than Latest (promoted on
-    # success), otherwise revalidation of Latest without promotion. Kept away from the nightly governance shutdown window (about 00:00-05:00
-    # UTC) that deallocates the executor VM in some subscriptions.
-    - cron: "0 9 * * *"
+    # success), otherwise revalidation of Latest without promotion.
+    # Start after nightly VM shutdowns and the Saturday peering deletions
+    # observed around 10:00 UTC in the validation subscription.
+    - cron: "0 11 * * *"
 
 permissions:
   contents: read
