@@ -12,10 +12,35 @@ locals {
   # Optional typed inputs materialize absent properties as null. Do not send an
   # unset future-API member (e.g. fullTextIndexes) to the baseline ARM API.
   # Explicitly supplied members remain intact and subject to provider validation.
+  # Nested optional members (for example vector index tuning fields) are
+  # stripped the same way, so only supplied list-item members are sent.
   services_indexing_policies = {
-    for container in var.databaseContainersList : container.name => try({
-      for key, value in container.indexingPolicy : key => value if value != null
-    }, {})
+    for container in var.databaseContainersList : container.name => try(merge(
+      {
+        for key, value in container.indexingPolicy : key => value
+        if value != null && !contains(["includedPaths", "spatialIndexes", "vectorIndexes"], key)
+      },
+      {
+        for key, value in {
+          includedPaths = [
+            for path in coalesce(container.indexingPolicy.includedPaths, []) : {
+              for member, member_value in {
+                path = path.path
+                indexes = [
+                  for index in coalesce(path.indexes, []) : { for k, v in index : k => v if v != null }
+                ]
+              } : member => member_value if member == "path" || path.indexes != null
+            }
+          ]
+          spatialIndexes = [
+            for index in coalesce(container.indexingPolicy.spatialIndexes, []) : { for k, v in index : k => v if v != null }
+          ]
+          vectorIndexes = [
+            for index in coalesce(container.indexingPolicy.vectorIndexes, []) : { for k, v in index : k => v if v != null }
+          ]
+        } : key => value if container.indexingPolicy[key] != null
+      }
+    ), {})
   }
   services_containers = { for container in var.databaseContainersList : container.name => {
     name = container.name
@@ -198,7 +223,8 @@ resource "azapi_resource" "application_database" {
 }
 
 resource "azapi_resource" "application_container" {
-  for_each  = var.deployCosmosDb ? local.services_containers : {}
+  # Per-container policy shapes differ, so filter instead of a conditional.
+  for_each  = { for name, container in local.services_containers : name => container if var.deployCosmosDb }
   type      = "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2024-11-15"
   parent_id = azapi_resource.application_database[0].id
   name      = each.key
@@ -558,6 +584,10 @@ locals {
       COSMOS_DB_ENDPOINT            = local.data_context.cosmos.endpoint
     } : {},
     { for deployment in local.services_model_deployments : deployment.canonical_name => deployment.name },
+    var.aiGatewayEnabled && local.ai_gateway_chat_deployment != null && local.ai_gateway_embedding_deployment != null ? {
+      CHAT_DEPLOYMENT_NAME      = local.ai_gateway_chat_deployment.name
+      EMBEDDING_DEPLOYMENT_NAME = local.ai_gateway_embedding_deployment.name
+    } : {},
     { for container in var.databaseContainersList : container.canonical_name => container.name if var.deployCosmosDb },
     { for container in var.storageAccountContainersList : container.canonical_name => container.name }
   )
@@ -579,10 +609,10 @@ locals {
   }
   services_foundation_defaults = {
     for name, value in merge(local.services_foundation_plain_settings, local.services_foundation_json_settings) :
-    jsonencode([name, contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) ? "agent-lz" : var.appConfigLabel]) => {
+    jsonencode([name, contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) || (var.aiGatewayEnabled && contains(["CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"], name)) ? "agent-lz" : var.appConfigLabel]) => {
       name        = name
       value       = value
-      label       = contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) ? "agent-lz" : var.appConfigLabel
+      label       = contains(["AZURE_APP_RESOURCE_GROUP", "AZURE_NETWORK_RESOURCE_GROUP", "DOCUMENTS_STORAGE_CONTAINER_RESOURCE_ID"], name) || (var.aiGatewayEnabled && contains(["CHAT_DEPLOYMENT_NAME", "EMBEDDING_DEPLOYMENT_NAME"], name)) ? "agent-lz" : var.appConfigLabel
       contentType = contains(keys(local.services_foundation_json_settings), name) ? "application/json" : "text/plain"
     }
   }

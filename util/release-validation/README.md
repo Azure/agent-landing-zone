@@ -85,7 +85,9 @@ change the file only through a reviewed pull request.
 
 ## Daily validation
 
-Every day at 09:00 UTC the workflow picks its target with both providers:
+The workflow is scheduled daily at 11:00 UTC (08:00 in Brasilia), after the
+Saturday peering deletions observed around 10:00 UTC in the validation
+subscription. It selects a target for both providers:
 
 - When a pre-release with a higher `vX.Y.Z` than the Latest release exists, it
   validates the newest one and promotes it to Latest when both providers pass.
@@ -132,6 +134,15 @@ identifiers or credentials.
 signature (for example `InternalServerError`, `ServiceUnavailable`,
 `TooManyRequests` or an ACR run that succeeded without listing its output
 image). The failed attempt stays in the evidence and a recovered run lists it.
+
+Post-provisioning can continue after a persistent transient Azure failure of
+the custom RAI blocklist only, and logs `RAI_BLOCKLIST_DEGRADED` with
+`state=preserved` (the policy kept the existing list) or `state=not-applied`
+(the list was confirmed absent and the policy was applied without it). The
+classifier and evidence report keep such a run `passed` and show a fixed
+warning in the run summary, a `::warning::` annotation and the release-notes
+evidence, so promotion proceeds. Raw hook output is never copied into the
+release notes. Any other failed step still fails the run.
 
 `report.py` writes that diagnosis, the last good run read from the release
 notes evidence, the uncertainties and a next step for the category to the run

@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from config.deployment.metadata import MetadataError
 from config.panel import setup
 
 
@@ -12,6 +13,7 @@ ENVIRONMENT_BASE = {
     "AZURE_RESOURCE_GROUP": "rg-test",
     "DATABASE_ACCOUNT_NAME": "cosmos-test",
     "DATABASE_NAME": "agentlz-db",
+    "FRONTEND_APP_NAME": "frontend-verified",
     "RESOURCE_TOKEN": "abc123",
 }
 
@@ -123,22 +125,31 @@ class ConfigurePanelRbacTests(unittest.TestCase):
             ):
                 setup.resolve_container_app_principal_id("rg", "frontend")
 
-    def test_noop_when_panel_not_deployed(self) -> None:
+    @patch("config.deployment.setup_settings.load_setup_settings", side_effect=dict)
+    def test_noop_when_panel_not_deployed(self, load_settings) -> None:
         with patch.object(setup, "_run_az") as run_az:
             created = setup.configure_panel_rbac({})
 
         self.assertEqual(created, 0)
+        load_settings.assert_called_once_with({})
         run_az.assert_not_called()
 
-    def test_raises_when_deployed_but_missing_required_values(self) -> None:
-        # No AZURE_RESOURCE_GROUP/DATABASE_ACCOUNT_NAME/RESOURCE_TOKEN, and no
-        # mocked _run_az: this must fail on the pure environment-variable
-        # check before ever attempting an Azure CLI call (including the
-        # AZURE_SUBSCRIPTION_ID fallback), so the test never depends on a
-        # live `az` invocation.
+    @patch("config.deployment.setup_settings.load_setup_settings", side_effect=dict)
+    def test_raises_when_deployed_but_missing_required_values(self, load_settings) -> None:
         with patch.object(setup, "_run_az") as run_az:
             with self.assertRaises(setup.PanelRbacError):
                 setup.configure_panel_rbac({"APPLICATION_MODE": "workflow"})
+        load_settings.assert_called_once_with({"APPLICATION_MODE": "workflow"})
+        run_az.assert_not_called()
+
+    def test_metadata_verification_failure_prevents_role_changes(self) -> None:
+        with (
+            patch("config.deployment.setup_settings.load_setup_settings",
+                  side_effect=MetadataError("Invalid deployment metadata")),
+            patch.object(setup, "_run_az") as run_az,
+        ):
+            with self.assertRaises(MetadataError):
+                setup.configure_panel_rbac(ENVIRONMENT_BASE)
         run_az.assert_not_called()
 
     def test_falls_back_to_az_account_show_when_subscription_id_unset(self) -> None:
@@ -158,7 +169,8 @@ class ConfigurePanelRbacTests(unittest.TestCase):
             ["account", "show", "--query", "id", "--output", "tsv"]
         )
 
-    def test_creates_one_frontend_metadata_assignment_when_none_exist(self) -> None:
+    @patch("config.deployment.setup_settings.load_setup_settings", side_effect=dict)
+    def test_creates_one_frontend_metadata_assignment_when_none_exist(self, load_settings) -> None:
         environment = {**ENVIRONMENT_BASE, "APPLICATION_MODE": "both"}
 
         def fake_run_az(arguments, required=True):
@@ -179,6 +191,17 @@ class ConfigurePanelRbacTests(unittest.TestCase):
             created = setup.configure_panel_rbac(environment)
 
         self.assertEqual(created, 1)
+        load_settings.assert_called_once_with(environment)
+        app_calls = [
+            call.args[0]
+            for call in run_az.call_args_list
+            if call.args[0][:2] == ["containerapp", "show"]
+        ]
+        self.assertEqual(len(app_calls), 1)
+        self.assertEqual(
+            app_calls[0][app_calls[0].index("--name") + 1],
+            ENVIRONMENT_BASE["FRONTEND_APP_NAME"],
+        )
         create_calls = [
             call
             for call in run_az.call_args_list
@@ -186,15 +209,33 @@ class ConfigurePanelRbacTests(unittest.TestCase):
             and call.args[0][4] == "create"
         ]
         self.assertEqual(len(create_calls), 1)
-        # Every create call's --scope must reference exactly one container,
-        # never the bare account root.
-        for call in create_calls:
-            arguments = call.args[0]
-            scope = arguments[arguments.index("--scope") + 1]
-            self.assertIn("/dbs/", scope)
-            self.assertIn("/colls/", scope)
+        arguments = create_calls[0].args[0]
+        self.assertEqual(
+            arguments[arguments.index("--scope") + 1],
+            setup.container_scope_path(
+                ENVIRONMENT_BASE["AZURE_SUBSCRIPTION_ID"],
+                ENVIRONMENT_BASE["AZURE_RESOURCE_GROUP"],
+                ENVIRONMENT_BASE["DATABASE_ACCOUNT_NAME"],
+                ENVIRONMENT_BASE["DATABASE_NAME"],
+                "native-ui-metadata",
+            ),
+        )
+        self.assertEqual(
+            arguments[arguments.index("--principal-id") + 1],
+            "11111111-0000-0000-0000-000000000001",
+        )
+        self.assertEqual(
+            arguments[arguments.index("--role-definition-id") + 1],
+            setup.role_definition_id(
+                ENVIRONMENT_BASE["AZURE_SUBSCRIPTION_ID"],
+                ENVIRONMENT_BASE["AZURE_RESOURCE_GROUP"],
+                ENVIRONMENT_BASE["DATABASE_ACCOUNT_NAME"],
+                setup.COSMOS_DATA_CONTRIBUTOR_ROLE_GUID,
+            ),
+        )
 
-    def test_skips_already_existing_assignment(self) -> None:
+    @patch("config.deployment.setup_settings.load_setup_settings", side_effect=dict)
+    def test_skips_already_existing_assignment(self, load_settings) -> None:
         environment = {**ENVIRONMENT_BASE, "APPLICATION_MODE": "workflow"}
         frontend_principal = "11111111-0000-0000-0000-000000000001"
 
@@ -228,6 +269,7 @@ class ConfigurePanelRbacTests(unittest.TestCase):
         with patch.object(setup, "_run_az", side_effect=fake_run_az) as run_az:
             created = setup.configure_panel_rbac(environment)
 
+        load_settings.assert_called_once_with(environment)
         # The only selected grant already exists; no duplicate or wider grant.
         self.assertEqual(created, 0)
         create_calls = [

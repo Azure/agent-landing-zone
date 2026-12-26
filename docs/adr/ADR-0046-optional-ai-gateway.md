@@ -121,6 +121,42 @@ Therefore:
   authoritative Gateway-specific Microsoft guidance establishes support,
   DNS, regions, and prerequisites.
 
+### Amendment 2026-12-22: private ingress
+
+The review trigger below fired. The AI Gateway product documentation
+([Configure inbound access](https://ai.gateway.azure.com/docs/networking/private-endpoints))
+now documents inbound private endpoints: group `Gateway`, the cluster-specific
+zone returned by the Gateway Private Link resource (`requiredZoneNames`), a
+subnet separate from the outbound integration subnet, and the
+`Microsoft.Network/AllowPrivateEndpoints` subscription feature, a preview that
+may require Microsoft approval. Live checks confirmed the Private Link resource
+shape and that public network access can be disabled after creation.
+
+Decision: with `networkIsolation=true`, `new` mode creates a private Gateway
+with public access disabled, a Gateway-owned private endpoint in the existing
+landing-zone private-endpoint subnet and, unless `policyManagedPrivateDns=true`,
+a Gateway-owned private DNS zone, spoke VNet link and zone group. These are
+removed with the Gateway. A hub-owned zone can be supplied instead through the
+environment-only `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID`; the
+zone group references it and Agent LZ never creates, links or deletes it. The backend subnet becomes required because Foundry is
+private. Provisioning fails closed unless the feature is `Registered`; Agent LZ
+never registers it or falls back to public access. No subnet is created or
+changed, and `existing` mode keeps the owner-managed private access. The
+bullets above remain for history; this amendment supersedes the private-ingress
+block.
+
+### Amendment 2026-12-22: telemetry
+
+The AI Gateway labs document an OpenTelemetry exporter that sends metrics,
+logs and traces with the Gateway managed identity to an OTLP-enabled
+Application Insights component; a live check confirmed records in the
+workspace without message content. Decision: a `new` Gateway owns a
+`<gateway>-insights` component on the workload Log Analytics workspace and the
+exporter, on by default when that workspace exists and turned off with
+`AI_GATEWAY_TELEMETRY_ENABLED=false`. Payload capture stays off. The shared
+post-provision lifecycle assigns Monitoring Metrics Publisher on the managed
+Data Collection Rule and creates the exporter for both providers. Everything is
+removed with the Gateway; `existing` Gateways are not changed.
 ## Consequences
 
 The default creates no Gateway resource and preserves the existing direct
@@ -166,8 +202,9 @@ deployment, release publication, or production changes.
 - Identity tests verify caller token audience, backend identity, credential
   isolation, and least privilege.
 - Network checks verify only documented backend subnet delegation and region
-  requirements without changing any subnet. Private ingress remains blocked
-  until official evidence and authorized live validation exist.
+  requirements without changing any subnet. Private ingress is verified by
+  provider contracts and, once the preview feature is approved, by authorized
+  live validation from the VNet.
 - Mocks, compilation, plans, public smoke tests, and a successful deployment
   are not private deployed parity evidence.
 

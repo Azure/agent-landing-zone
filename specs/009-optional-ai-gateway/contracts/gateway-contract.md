@@ -69,12 +69,35 @@ redelegated, or altered.
 
 For private backend connectivity, the Gateway ARM schema documents an optional
 `backend.subnet` delegated to `Microsoft.App/environments` in the Gateway
-region; no CIDR size is documented. Private ingress, Gateway-specific DNS,
-preview status, and private end-to-end validation remain blocked until
-authoritative Microsoft guidance establishes their prerequisites. Do not
-reuse the existing APIM-specific subnet.
+region; no CIDR size is documented. Do not reuse the existing APIM-specific
+subnet.
+
+Private ingress (`networkIsolation=true`, `new` mode only):
+
+| Element | Contract |
+|---|---|
+| Gateway | `publicNetworkAccess: Disabled`; backend subnet required |
+| Private endpoint | `pe-<gatewayName>` in the Gateway resource group, existing landing-zone private-endpoint subnet, group `Gateway` |
+| Private DNS zone | Name read from the Gateway Private Link resource `requiredZoneNames` (`privatelink.<cluster>.ai.gateway.azure.com`); Gateway-owned, in the Gateway resource group, linked to the spoke VNet; omitted with `policyManagedPrivateDns=true` or an existing zone |
+| Existing DNS zone | Optional azd environment value `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID` (no `main.bicep` parameter). Must be a `privatelink.<cluster>.ai.gateway.azure.com` zone ID. Only referenced by the zone group; never created, linked or deleted. Rejected when the Gateway is disabled, not private `new` mode, or with `policyManagedPrivateDns=true` |
+| DNS zone group | `aiGatewayDnsZoneGroup` on the endpoint, pointing to the created or existing zone; omitted with `policyManagedPrivateDns=true` |
+| Preview gate | `Microsoft.Network/AllowPrivateEndpoints` must be `Registered`; otherwise fail closed before creating the Gateway; never registered by Agent LZ |
+| Lifecycle | Endpoint, zone, link and zone group are removed with the Gateway; the subnet and VNet are never changed |
+
+Clients keep using the Gateway hostname; private DNS resolves it to the
+endpoint IP from linked networks. Peered or on-premises networks need their own
+zone link or DNS forwarding.
 
 ## Observability and evidence
+
+A `new` Gateway exports OpenTelemetry metrics, logs and traces to the workload Log Analytics workspace when one is deployed. `AI_GATEWAY_TELEMETRY_ENABLED` (azd environment, default `true`) turns it off with `false`; `true` is rejected for a disabled or `existing` Gateway, whose telemetry the owner manages.
+
+| Item | Contract |
+|---|---|
+| Destination | Gateway-owned `<gateway>-insights` Application Insights component with OTLP ingestion (`AzureMonitorWorkspaceIngestionMode=Enabled`) on the workload workspace. Bicep: in the Gateway-only stack; Terraform: `azapi_resource.ai_gateway_telemetry`. Removed with the Gateway; Azure removes its managed resource group (Data Collection Rule, endpoint and Azure Monitor workspace). |
+| Exporter | `aigateways/workspaces/default/telemetryExporters/appinsights`, type `OpenTelemetry`, `payloadCapture=false`, managed-identity audience `https://monitor.azure.com`. Created by the shared post-provision lifecycle for both providers, after the component reports its OTLP endpoints (up to 15 minutes; otherwise provisioning fails with a rerun instruction). Removed with the Gateway. |
+| Identity | Gateway system identity gets Monitoring Metrics Publisher on the managed Data Collection Rule through the role assignment API (the rule's deny assignment blocks template deployments). It is removed with the rule. |
+| Attribution | Entra caller claims `tid`, `oid` (logs, traces, metrics), `appid`, `azp` (logs, traces), plus `gen_ai.request.model`, `gen_ai.operation.name`, status and token usage. Records land in `OTelLogs` and `OTelSpans`; prompts and completions are never captured. |
 
 Record call outcome and supported attribution without sensitive content by
 default. Offline contracts prove behavior of the declared shapes and compiled

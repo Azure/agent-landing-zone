@@ -33,6 +33,18 @@
     "principalType":                       { "value": "${AZURE_PRINCIPAL_TYPE=User}" },
     "appConfigLabel":                      { "value": "agent-lz" },
     "applicationId":                       { "value": "${AGENTLZ_APP_ID=agent-lz-default}" },
+    "aiGatewayEnabled":                    { "value": "${AI_GATEWAY_ENABLED=false}" },
+    "aiGatewayMode":                       { "value": "${AI_GATEWAY_MODE=new}" },
+    "aiGatewayName":                       { "value": "${AI_GATEWAY_NAME=}" },
+    "aiGatewayBackendSubnetId":            { "value": "${AI_GATEWAY_BACKEND_SUBNET_ID=}" },
+    "existingAiGatewayResourceId":         { "value": "${AI_GATEWAY_RESOURCE_ID=}" },
+    "existingAiGatewayEndpoint":           { "value": "${AI_GATEWAY_ENDPOINT=}" },
+    "aiGatewayPolicyLimits":               { "value": {
+      "requestLimitCount": 0,
+      "requestLimitPeriod": "minute",
+      "tokenLimitCount": 0,
+      "tokenLimitPeriod": "minute"
+    } },
 
     "networkIsolation":                    { "value": "${NETWORK_ISOLATION}" },
     "allowedIpRanges":                     { "value": [] },

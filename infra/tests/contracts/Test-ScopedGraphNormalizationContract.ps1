@@ -37,7 +37,7 @@ try {
     # rather than normalizing all occurrences of Standard/GlobalStandard.
     # This is bounded compiled-expression evidence, not live ARM evaluation.
     $embeddingRule = (Get-EmbeddingDefaultProjection).changes.resources.changes.aiFoundry.changes.properties.changes.parameters.changes.aiModelDeployments
-    $selection = (ConvertTo-PreDeploymentMetadataGraph (ConvertTo-PreModelDeploymentsOptionalGraph (ConvertTo-PrePrivateMonitoringTraceRbacGraph (ConvertTo-PreArmLiteralSafetyGraph $actual)))).resources.aiFoundry.properties.parameters.aiModelDeployments
+    $selection = (ConvertTo-PreDeploymentMetadataGraph (ConvertTo-PreModelDeploymentsOptionalGraph (ConvertTo-PrePrivateMonitoringTraceRbacGraph (ConvertTo-PreArmLiteralSafetyGraph (ConvertTo-PreContainerAppIngressEndpointGraph $actual))))).resources.aiFoundry.properties.parameters.aiModelDeployments
     Assert-ScopedValue $selection $embeddingRule.after '/embedding/nativeListSelection'
     Assert-ScopedValue $embeddingRule.after `
         ($embeddingRule.before.Replace("'Standard', 'capacity', 10", "'GlobalStandard', 'capacity', 10")) `
@@ -90,7 +90,13 @@ try {
         @{ Name = 'metadata application replaced by label'; Change = { param($t) $t.outputs.DEPLOYMENT_METADATA.value.context.applicationId = "[parameters('appConfigLabel')]" } },
         @{ Name = 'metadata model default drift'; Change = { param($t) $t.variables._deploymentMetadataModels = $t.variables._deploymentMetadataModels.Replace("'capacity', 10", "'capacity', 100") } },
         @{ Name = 'model deployments default disabled'; Change = { param($t) $t.parameters.deployModelDeployments.defaultValue = $false } },
-        @{ Name = 'model deployments AppConfig canonical gate dropped'; Change = { param($t) ($t.variables.copy | Where-Object name -CEQ '_modelDeploymentNamesSettings').count = "[length(parameters('modelDeploymentList'))]" } },
+        @{ Name = 'model deployments AppConfig canonical gate dropped'; Change = { param($t) ($t.variables.copy | Where-Object name -CEQ '_configuredModelDeploymentNamesSettings').count = "[length(parameters('modelDeploymentList'))]" } },
+        @{ Name = 'Gateway enabled by default'; Change = { param($t) $t.parameters.aiGatewayEnabled.defaultValue = $true } },
+        @{ Name = 'Gateway private backend subnet guard bypassed'; Change = { param($t) $t.asserts.aiGatewayPrivateIngressRequiresBackendSubnet = '[true()]' } },
+        @{ Name = 'Gateway alias publication bypassed'; Change = { param($t) $t.variables._gatewayModelDeploymentNamesSettings = '[createArray()]' } },
+        @{ Name = 'Non-Gateway model label changed'; Change = { param($t) ($t.variables.copy | Where-Object name -CEQ '_configuredModelDeploymentNamesSettings').input.label = 'agent-lz' } },
+        @{ Name = 'Gateway caller role GUID drift'; Change = { param($t) $t.variables['_1._3'].AiGatewayModelsUser.guid = '00000000-0000-0000-0000-000000000000' } },
+        @{ Name = 'Gateway role catalog missing from firewall'; Change = { param($t) $null = $t.resources.firewall.properties.template.variables['_1._3'].Remove('AiGatewayModelsUser') } },
         @{ Name = 'model deployments AppConfig JSON gate dropped'; Change = { param($t) ($t.variables.copy | Where-Object name -CEQ '_modelDeploymentSettings').count = "[length(parameters('modelDeploymentList'))]" } },
         @{ Name = 'AzureAutomation DNS zone dot typo restored'; Change = { param($t) $t.variables._dnsZoneAzureAutomationId = $t.variables._dnsZoneAzureAutomationId.Replace('privatelink.agentsvc.azure-automation.net', 'privatelink.agentsvc.azure.automation.net') } },
         @{ Name = 'trace evaluation reader enabled by default'; Change = { param($t) $t.parameters.grantProjectTraceEvaluationReader.defaultValue = $true } },

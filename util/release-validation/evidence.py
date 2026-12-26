@@ -12,6 +12,7 @@ import json
 import logging
 import re
 from pathlib import Path
+from typing import Sequence
 
 LOGGER = logging.getLogger(__name__)
 PROVIDER_TITLES = {"bicep": "Bicep", "terraform": "Terraform"}
@@ -19,6 +20,13 @@ PRIVATE_ENV = re.compile(r"(rg-)?gptrag-\d{10}")
 TRANSCRIPT_TAIL = 400
 HISTORY_MARKER = "<!-- release-validation:history -->"
 HISTORY_KEEP = 30
+# Emitted by config/aifoundry/setup.py when only the custom blocklist degraded.
+DEGRADATION = re.compile(r"\bRAI_BLOCKLIST_DEGRADED state=(preserved|not-applied)\b")
+DEGRADATION_TEXT = {
+    "preserved": "Azure did not update the custom RAI blocklist; the RAI policy kept the existing list.",
+    "not-applied": ("Azure did not create the custom RAI blocklist; the RAI policy and content filters "
+                    "were applied without it."),
+}
 
 
 def provider_title(status: dict) -> str:
@@ -40,6 +48,15 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
 
 
+def degradations(transcript: str) -> list[str]:
+    """Fixed, publishable descriptions of setup steps that continued with a warning."""
+    return [DEGRADATION_TEXT[state] for state in sorted(set(DEGRADATION.findall(transcript)))]
+
+
+def evidence_warnings(status_path: Path) -> list[str]:
+    return degradations(_read(status_path.parent / "transcript.log"))
+
+
 def build_report(evidence: Path, release: str, run_url: str, values: list[str]) -> tuple[str, str]:
     """Return (full report, job summary) as Markdown."""
     status = json.loads(_read(evidence / "status.json") or "{}")
@@ -50,6 +67,7 @@ def build_report(evidence: Path, release: str, run_url: str, values: list[str]) 
         f"# Release validation: {release} ({provider_title(status)}, NETWORK_ISOLATION=true)",
         "",
         f"- Result: **{result}**",
+        *(f"- Warning: {warning}" for warning in degradations(transcript)),
         f"- Teardown (best effort, not part of the result): {status.get('teardown', 'unknown')}",
         f"- Region: {status.get('location', 'unknown')}",
         f"- Started: {status.get('started', 'unknown')}, last update: {status.get('updated', 'unknown')}",
@@ -78,14 +96,15 @@ def build_report(evidence: Path, release: str, run_url: str, values: list[str]) 
     return report, summary
 
 
-def amend_notes(notes: str, status: dict, run_url: str, asset_url: str) -> str:
+def amend_notes(notes: str, status: dict, run_url: str, asset_url: str, warnings: Sequence[str] = ()) -> str:
     """Add or replace the live-validation bullet of this provider under ## Validation."""
     date = (status.get("updated") or "")[:10]
+    warning = f"Warning: {' '.join(warnings)} " if warnings else ""
     bullet = (
         f"- Live {provider_title(status)} deployment of the standard scenario with `NETWORK_ISOLATION=true` in "
         f"`{status.get('location', 'unknown')}` passed on {date}: provision, deferred "
         "data-plane configuration from a VNet-connected host, `azd deploy` with the "
-        "agent smoke test. "
+        f"agent smoke test. {warning}"
         f"Evidence: [workflow run]({run_url}), [commands and transcript]({asset_url}). {marker(status)}"
     )
     lines = [line for line in notes.replace("\r\n", "\n").split("\n") if marker(status) not in line]
@@ -114,11 +133,13 @@ def _insert_in_validation(lines: list[str], bullets: list[str], before_history: 
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def amend_history(notes: str, statuses: list[dict], run_url: str, keep: int = HISTORY_KEEP) -> str:
+def amend_history(notes: str, statuses: list[dict], run_url: str, keep: int = HISTORY_KEEP,
+                  warnings: Sequence[str] = ()) -> str:
     """Append a compact revalidation entry under ## Validation and keep the last `keep`."""
     date = max((status.get("updated") or "")[:10] for status in statuses)
     providers = " and ".join(provider_title(status) for status in statuses)
-    entry = f"- Revalidated on {date}: {providers} passed ([workflow run]({run_url})). {HISTORY_MARKER}"
+    warning = f" Warning: {' '.join(warnings)}" if warnings else ""
+    entry = f"- Revalidated on {date}: {providers} passed ([workflow run]({run_url})).{warning} {HISTORY_MARKER}"
     lines = notes.replace("\r\n", "\n").split("\n")
     history = [line for line in lines if HISTORY_MARKER in line and run_url not in line]
     lines = [line for line in lines if HISTORY_MARKER not in line]
@@ -159,8 +180,10 @@ def main() -> int:
         if any(status.get("result") != "passed" for status in statuses):
             LOGGER.error("Release notes history is amended only when every provider passed.")
             return 1
+        warnings = [f"{provider_title(status)}: {warning}"
+                    for path, status in zip(args.status, statuses) for warning in evidence_warnings(path)]
         args.notes.write_text(
-            amend_history(args.notes.read_text(encoding="utf-8"), statuses, args.run_url),
+            amend_history(args.notes.read_text(encoding="utf-8"), statuses, args.run_url, warnings=warnings),
             encoding="utf-8",
         )
         LOGGER.info("Amended history in %s", args.notes)
@@ -170,7 +193,8 @@ def main() -> int:
         LOGGER.error("Release notes are amended only for a passed validation.")
         return 1
     args.notes.write_text(
-        amend_notes(args.notes.read_text(encoding="utf-8"), status, args.run_url, args.asset_url),
+        amend_notes(args.notes.read_text(encoding="utf-8"), status, args.run_url, args.asset_url,
+                    evidence_warnings(args.status)),
         encoding="utf-8",
     )
     LOGGER.info("Amended %s", args.notes)

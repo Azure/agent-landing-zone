@@ -192,6 +192,123 @@ variable "additionalAppConfigurationSettings" {
     error_message = "Obsolete application settings are unsupported. Configure ORCHESTRATION_HOST=hosted|container_apps and APPLICATION_MODE=conversational|workflow|both with independent native feature flags."
   }
 }
+variable "aiGatewayEnabled" {
+  description = "Opt in to native Azure AI Gateway model routing. Disabled preserves direct model routing and creates no Gateway."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+variable "aiGatewayMode" {
+  description = "Ownership mode for the native Azure AI Gateway."
+  type        = string
+  default     = "existing"
+  nullable    = false
+  validation {
+    condition     = contains(["new", "existing"], var.aiGatewayMode)
+    error_message = "aiGatewayMode must be new or existing."
+  }
+}
+variable "aiGatewayName" {
+  description = "Name of a new native Azure AI Gateway."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition     = var.aiGatewayName == "" || can(regex("^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$", var.aiGatewayName))
+    error_message = "aiGatewayName must be empty or a 3-24 character lowercase Azure AI Gateway name."
+  }
+}
+variable "aiGatewayBackendSubnetId" {
+  description = "Existing subnet, delegated to Microsoft.App/environments in the Gateway region, for private Gateway-to-backend connectivity in new mode. Required when networkIsolation is true. It is never created or changed."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.aiGatewayBackendSubnetId == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/virtualNetworks/[^/]+/subnets/[^/]+$",
+      var.aiGatewayBackendSubnetId
+    ))
+    error_message = "aiGatewayBackendSubnetId must be empty or identify a Microsoft.Network subnet."
+  }
+}
+variable "existingAiGatewayResourceId" {
+  description = "Resource ID of an administrator-owned native Azure AI Gateway."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.existingAiGatewayResourceId == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.ApiManagement/aigateways/[^/]+$",
+      var.existingAiGatewayResourceId
+    ))
+    error_message = "existingAiGatewayResourceId must identify a Microsoft.ApiManagement/aigateways resource."
+  }
+}
+variable "existingAiGatewayEndpoint" {
+  description = "HTTPS frontend hostname URL returned by an existing native Azure AI Gateway."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.existingAiGatewayEndpoint == "" || (
+      can(regex("^https://[^/@?#]+/?$", var.existingAiGatewayEndpoint)) &&
+      !strcontains(var.existingAiGatewayEndpoint, " ")
+    )
+    error_message = "existingAiGatewayEndpoint must be an HTTPS hostname URL without credentials, path, query, or fragment."
+  }
+}
+variable "existingPrivateDnsZoneAiGatewayResourceId" {
+  description = "Optional existing privatelink.<cluster>.ai.gateway.azure.com Private DNS zone for a new private Gateway (networkIsolation=true). Set through the EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID environment value. Empty creates a Gateway-owned zone linked to the spoke VNet unless policyManagedPrivateDns is true. Link an existing zone to the client VNets yourself."
+  type        = string
+  default     = ""
+  nullable    = false
+  validation {
+    condition = var.existingPrivateDnsZoneAiGatewayResourceId == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/privatelink\\.[a-z0-9-]+\\.ai\\.gateway\\.azure\\.com$",
+      var.existingPrivateDnsZoneAiGatewayResourceId
+    ))
+    error_message = "existingPrivateDnsZoneAiGatewayResourceId must be empty or identify a privatelink.<cluster>.ai.gateway.azure.com private DNS zone."
+  }
+}
+variable "aiGatewayTelemetryEnabled" {
+  description = "Export new-mode AI Gateway OpenTelemetry metrics, logs and traces to the workload Log Analytics workspace through a Gateway-owned Application Insights component. Supplied from AI_GATEWAY_TELEMETRY_ENABLED; payloads are never captured."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "aiGatewayPolicyLimits" {
+  description = "Optional per-caller request and token policies for workload-owned model aliases. Each count defaults to zero (no policy)."
+  type = object({
+    requestLimitCount  = number
+    requestLimitPeriod = string
+    tokenLimitCount    = number
+    tokenLimitPeriod   = string
+  })
+  default = {
+    requestLimitCount  = 0
+    requestLimitPeriod = "minute"
+    tokenLimitCount    = 0
+    tokenLimitPeriod   = "minute"
+  }
+  nullable = false
+  validation {
+    condition = (
+      var.aiGatewayPolicyLimits.requestLimitCount >= 0 &&
+      floor(var.aiGatewayPolicyLimits.requestLimitCount) == var.aiGatewayPolicyLimits.requestLimitCount &&
+      var.aiGatewayPolicyLimits.tokenLimitCount >= 0 &&
+      floor(var.aiGatewayPolicyLimits.tokenLimitCount) == var.aiGatewayPolicyLimits.tokenLimitCount
+    )
+    error_message = "AI Gateway policy counts must be nonnegative whole numbers."
+  }
+  validation {
+    condition = (
+      contains(["minute", "hour", "day"], var.aiGatewayPolicyLimits.requestLimitPeriod) &&
+      contains(["minute", "hour", "day"], var.aiGatewayPolicyLimits.tokenLimitPeriod)
+    )
+    error_message = "AI Gateway request and token periods must be minute, hour, or day."
+  }
+}
 variable "networkIsolation" {
   type     = bool
   default  = false

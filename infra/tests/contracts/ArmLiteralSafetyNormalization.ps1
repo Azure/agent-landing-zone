@@ -151,7 +151,8 @@ function ConvertTo-PrePrivateEndpointNamesGraph {
 
 function ConvertTo-PreArmLiteralSafetyGraph {
     param([Parameter(Mandatory)] $Template)
-    $copy = ConvertTo-PreCustomerManagedRoutingGraph (ConvertTo-PreMultipleFoundryProjectsGraph $Template)
+    $copy = ConvertTo-PreAiGatewayRootGraph $Template
+    $copy = ConvertTo-PreCustomerManagedRoutingGraph (ConvertTo-PreMultipleFoundryProjectsGraph $copy)
     $copy = ConvertTo-PrePrivateEndpointNamesGraph $copy
     $copy = Invoke-ScopedProjection $copy (Get-CapabilityHostNamesProjection)
     $rule = Get-ArmLiteralSafetyProjection

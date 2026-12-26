@@ -16,9 +16,10 @@ but does not explicitly delete them on disable; stale assignments may require
 operator cleanup. Preserve Foundry accounts and
 deployments, resource groups, networks, subnets, private endpoints, unrelated
 role assignments, and administrator-owned Gateways. APIM remains outside Agent
-LZ and belongs to the separate AI Gateway Landing Zone. Private ingress
-remains blocked pending authoritative Gateway-specific networking and DNS
-evidence.
+LZ and belongs to the separate AI Gateway Landing Zone. Under network
+isolation (2026-12-22 amendment), `new` mode creates a private Gateway with a
+Gateway-owned private endpoint and DNS, gated by the approved
+`Microsoft.Network/AllowPrivateEndpoints` preview feature.
 
 This feature is gated on review and merge of its specification-only PR.
 
@@ -47,7 +48,8 @@ authorized live Azure acceptance.
 
 **Target Platform**: Azure. Gateway region and backend subnet requirements
 must be checked against current Microsoft documentation. Private Gateway
-ingress is blocked pending authoritative service-specific evidence.
+ingress follows the AI Gateway "Configure inbound access" documentation and
+requires the approved private-endpoint preview feature.
 
 **Project Type**: Cross-repository infrastructure, runtime configuration,
 identity, and deployment lifecycle.
@@ -88,7 +90,7 @@ configuration.
 | Architecture | ADR-0046 records the native-only boundary and network blocker; proposed ADR-0050 records the owned-resource cleanup lifecycle before implementation. |
 
 No principle is waived. Native Gateway API/embedding support, caller identity,
-private ingress, and provider-safe owned-resource cleanup remain evidence gates.
+deployed private ingress, and provider-safe owned-resource cleanup remain evidence gates.
 
 ## Project Structure
 
@@ -160,7 +162,8 @@ This file is a design artifact, not permission to edit implementation paths.
 This feature crosses both infrastructure providers and two runtime consumers.
 The complexity is required by the existing repository boundaries; it does not
 justify deferring provider parity or weakening identity requirements. No
-private-ingress design or subnet allocation is approved by this plan. The
+subnet allocation is approved by this plan; private ingress reuses the existing
+private-endpoint subnet and a supplied backend subnet. The
 Bicep stack and Terraform state must prove Gateway ownership and limit
 false-triggered deletion to the Gateway. Required role assignments are created
 with least privilege and retained when disabled; verify state handling and

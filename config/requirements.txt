@@ -10,7 +10,7 @@ azure-mgmt-appcontainers==5.1.0
 # aifoundry
 
 azure-mgmt-cognitiveservices==15.0.0
-azure-ai-projects==2.12.0
+azure-ai-projects==2.12.1
 
 # search
 
@@ -24,8 +24,8 @@ jsonschema==4.26.0
 
 # application definitions
 
-PyYAML==6.0.4
+PyYAML==6.0.5
 
 # native Terraform metadata declaration inspection
 
-python-hcl2==8.2.0
+python-hcl2==8.3.0

@@ -11,6 +11,7 @@ import subprocess
 from typing import Mapping
 
 from config import find_repo_root
+from config.deployment.ai_gateway import resolve_runtime_settings
 from config.deployment.appconfig_intent import Setting, prepare_publication, resolve_intent
 from config.deployment.egress import selected_environment
 from config.deployment.composition import (
@@ -171,7 +172,11 @@ def build_settings(
         subscription = (environment.get("AZURE_SUBSCRIPTION_ID") or "").strip()
         token = _required(environment, "RESOURCE_TOKEN")
         applications = custom_container_apps(environment, [], hosted_orchestration=False)
-        settings = {**resolve_application(environment).settings(), **context_settings(environment)}
+        settings = {
+            **resolve_application(environment).settings(),
+            **context_settings(environment),
+            **resolve_runtime_settings(environment, _run_az, bundled=False),
+        }
         containers = []
         for application in applications:
             service = application["service_name"]
@@ -228,6 +233,9 @@ def build_settings(
             )
     retrieval_settings = retrieval_public_settings(environment, hosted=hosted)
     source_settings = source_public_settings(environment)
+    gateway_settings = resolve_runtime_settings(
+        environment, _run_az, bundled=True,
+    )
 
     frontend = _container_app(
         resource_group, app_names["frontend"], required=True, subscription=subscription
@@ -344,6 +352,7 @@ def build_settings(
         ),
         **retrieval_settings,
         **source_settings,
+        **gateway_settings,
     }
 
 

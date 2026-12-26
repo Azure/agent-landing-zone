@@ -93,4 +93,4 @@ def test_ci_qualifies_the_matched_reader_on_both_platforms():
     assert test["env"]["PYTHONPATH"] == (
         "${{ github.workspace }}/" + checkout["path"] + "/src"
     )
-    assert test["run"] == "python -m pytest tests --quiet"
+    assert test["run"] == "python -m pytest tests config/panel/tests --quiet"

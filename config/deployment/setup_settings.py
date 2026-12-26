@@ -33,6 +33,7 @@ INGESTION_DEFAULT_CLASSIFICATION INGESTION_DEFAULT_RIGHT_TO_USE
 INPUTS = {
     "location": "LOCATION", "resourceToken": "RESOURCE_TOKEN", "useUAI": "USE_UAI",
     "useCAppAPIKey": "USE_CAPP_API_KEY", "networkIsolation": "NETWORK_ISOLATION",
+    "aiGatewayEnabled": "AI_GATEWAY_ENABLED",
     "deployAppConfig": "DEPLOY_APP_CONFIG", "deploySoftware": "DEPLOY_SOFTWARE",
     "deployAiFoundry": "DEPLOY_AI_FOUNDRY", "deployModelDeployments": "DEPLOY_MODEL_DEPLOYMENTS",
     "deployAfProject": "DEPLOY_AF_PROJECT",
@@ -87,6 +88,23 @@ def resolve_setup_settings(verified: VerifiedMetadata) -> dict[str, object]:
     for parameter, name in INPUTS.items():
         if parameter in parameters:
             settings[name] = _text(parameters[parameter])
+    if parameters.get("aiGatewayEnabled") is True:
+        deployments = parameters.get("modelDeploymentList")
+        if not isinstance(deployments, list):
+            raise MetadataError("intent.modelDeploymentList: Gateway aliases are not declared.")
+        for canonical_names, setting_name in (
+            ({"CHAT_DEPLOYMENT_NAME", "GPT_MODEL"}, "CHAT_DEPLOYMENT_NAME"),
+            ({"EMBEDDING_DEPLOYMENT_NAME", "EMBEDDING_MODEL"}, "EMBEDDING_DEPLOYMENT_NAME"),
+        ):
+            matches = [
+                row for row in deployments
+                if isinstance(row, dict) and row.get("canonical_name") in canonical_names
+            ]
+            if len(matches) != 1 or not isinstance(matches[0].get("name"), str) or not matches[0]["name"].strip():
+                raise MetadataError(
+                    f"intent.modelDeploymentList: Gateway requires exactly one declared {setting_name} alias."
+                )
+            settings[setting_name] = matches[0]["name"]
     for slot, name in (
         ("foundryAccount", "DEPLOY_AI_FOUNDRY"),
         ("foundryProject", "DEPLOY_AF_PROJECT"),

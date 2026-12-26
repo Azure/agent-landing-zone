@@ -7,16 +7,26 @@ declarations must be available. Azure CLI or managed identity authentication
 and the local RAI JSON definitions are required. No runtime store is used for
 discovery. Evaluation API-key injection requires a selected vault when local
 authentication is enabled; Entra-only accounts never request an API key.
+
+Only a transient Azure failure of the custom blocklist may degrade, and only as
+RAI_BLOCKLIST_ON_FAILURE allows. Content filters, the policy and its deployment
+association always fail the setup when they cannot be applied.
 """
 
 import os
 import sys
 import json
 import logging
-from typing import Any, Dict, Optional
+import time
+from typing import Any, Callable, Dict, Literal, Optional, TypeVar
 
 from azure.identity import AzureCliCredential, ManagedIdentityCredential, ChainedTokenCredential
-from azure.core.exceptions import ResourceNotFoundError
+from azure.core.exceptions import (
+    HttpResponseError,
+    ResourceNotFoundError,
+    ServiceRequestError,
+    ServiceResponseError,
+)
 from azure.appconfiguration import AzureAppConfigurationClient
 from config.deployment.setup_settings import load_setup_settings
 from azure.mgmt.cognitiveservices import CognitiveServicesManagementClient
@@ -38,6 +48,17 @@ RAI_POLICIES_JSON_FILE = "config/aifoundry/raipolicies.json"
 RAI_BLOCKLIST_JSON_FILE = "config/aifoundry/raiblocklist.json"
 CANONICAL_DEPLOYMENT_NAME = "CHAT_DEPLOYMENT_NAME"
 SECRET_NAME = "evaluationsModelApiKey"
+BLOCKLIST_FAILURE_MODE_ENV = "RAI_BLOCKLIST_ON_FAILURE"
+BLOCKLIST_FAILURE_MODES = ("auto", "warn", "fail")
+BLOCKLIST_RETRY_DELAYS_SECONDS = (30, 90)
+# Release validation reads this marker from the hook output; keep it stable.
+BLOCKLIST_DEGRADED_MARKER = "RAI_BLOCKLIST_DEGRADED"
+TRANSIENT_ERROR_CODES = frozenset({
+    "InternalServerError", "ServiceUnavailable", "TooManyRequests",
+    "GatewayTimeout", "RequestTimeout", "ServerBusy",
+})
+BlocklistState = Literal["applied", "preserved", "not-applied"]
+T = TypeVar("T")
 
 # ── Logging ───────────────────────────────────────────
 def configure_logging():
@@ -181,56 +202,206 @@ def add_ai_foundry_account_api_key_to_key_vault(
         sys.exit(1)
 
 # ── Blocklist Logic ──────────────────────────────────
-def configure_blocklist(client: CognitiveServicesManagementClient, resource_group: str, account_name: str, bl_def: Dict[str, Any], bl_name: str) -> None:
-    """Create or update the RAI blocklist and its items."""
-    try:
-        logging.info(f"📑 Creating/updating blocklist {bl_name} …")
-        client.rai_blocklists.create_or_update(
+def blocklist_failure_mode() -> str:
+    """Return how transient blocklist failures are handled; ``auto`` by default."""
+    mode = os.environ.get(BLOCKLIST_FAILURE_MODE_ENV, "auto").strip().lower()
+    if mode not in BLOCKLIST_FAILURE_MODES:
+        logging.error(
+            "❗️ %s must be one of %s; got %r.",
+            BLOCKLIST_FAILURE_MODE_ENV, ", ".join(BLOCKLIST_FAILURE_MODES), mode,
+        )
+        sys.exit(1)
+    return mode
+
+
+def is_transient(error: Exception) -> bool:
+    """Return whether Azure may succeed on a later attempt (throttling, timeout or 5xx)."""
+    if isinstance(error, (ServiceRequestError, ServiceResponseError)):
+        return True
+    if not isinstance(error, HttpResponseError):
+        return False
+    status = error.status_code
+    if status is not None:
+        return status in (408, 429) or (500 <= status < 600 and status not in (501, 505))
+    return getattr(error.error, "code", None) in TRANSIENT_ERROR_CODES
+
+
+def describe(error: Exception) -> str:
+    # Service messages can echo a customer's blocklist pattern into the public transcript.
+    if isinstance(error, HttpResponseError):
+        code = getattr(error.error, "code", None) or type(error).__name__
+        return f"HTTP {error.status_code}: {code}" if error.status_code else code
+    if isinstance(error, (ServiceRequestError, ServiceResponseError)):
+        return type(error).__name__
+    lines = str(error).strip().splitlines()
+    return f"{type(error).__name__}: {lines[0]}" if lines else type(error).__name__
+
+
+def retry_transient(operation: Callable[[], T], description: str, sleep: Callable[[float], None]) -> T:
+    """Run ``operation`` again after transient Azure failures; raise anything else at once."""
+    attempts = len(BLOCKLIST_RETRY_DELAYS_SECONDS) + 1
+    for attempt, delay in enumerate(BLOCKLIST_RETRY_DELAYS_SECONDS, start=1):
+        try:
+            return operation()
+        except Exception as error:
+            if not is_transient(error):
+                raise
+            logging.warning(
+                "⚠️ %s failed with a transient Azure error (attempt %d of %d): %s. Retrying in %d s …",
+                description, attempt, attempts, describe(error), delay,
+            )
+            sleep(delay)
+    return operation()
+
+
+def configured_terms(bl_def: Dict[str, Any]) -> int:
+    return sum(1 for item in bl_def.get("blocklistItems", []) if (item.get("pattern") or "").strip())
+
+
+def sync_blocklist(client: CognitiveServicesManagementClient, resource_group: str, account_name: str, bl_def: Dict[str, Any], bl_name: str) -> None:
+    """Create or update the RAI blocklist and make its items match the definition."""
+    logging.info(f"📑 Creating/updating blocklist {bl_name} …")
+    client.rai_blocklists.create_or_update(
+        resource_group_name=resource_group,
+        account_name=account_name,
+        rai_blocklist_name=bl_name,
+        rai_blocklist=RaiBlocklist(
+            properties=RaiBlocklistProperties(
+                description=bl_def.get("description", "")
+            )
+        )
+    )
+    desired: Dict[str, Dict[str, Any]] = {}
+    for idx, item in enumerate(bl_def.get("blocklistItems", [])):
+        pat = item.get("pattern", "") or ""
+        if not pat.strip():
+            logging.warning(f"⚠️ Skipping blocklist item {idx}: empty pattern")
+            continue
+        desired[f"{bl_name}Item{idx}"] = item
+    # Write every desired item before removing stale ones, so an interrupted
+    # update never drops an existing term before its replacement exists.
+    for item_name, item in desired.items():
+        logging.info(f"➕ Adding blocklist item {item_name} …")
+        client.rai_blocklist_items.create_or_update(
             resource_group_name=resource_group,
             account_name=account_name,
             rai_blocklist_name=bl_name,
-            rai_blocklist=RaiBlocklist(
-                properties=RaiBlocklistProperties(
-                    description=bl_def.get("description", "")
+            rai_blocklist_item_name=item_name,
+            rai_blocklist_item=RaiBlocklistItem(
+                properties=RaiBlocklistItemProperties(
+                    pattern=item["pattern"],
+                    is_regex=item.get("isRegex", False)
                 )
             )
         )
-        # Remove existing items
-        for existing in client.rai_blocklist_items.list(resource_group, account_name, bl_name):
-            logging.info(f"🗑️ Deleting blocklist item: {existing.name}")
-            client.rai_blocklist_items.begin_delete(
-                resource_group_name=resource_group,
-                account_name=account_name,
-                rai_blocklist_name=bl_name,
-                rai_blocklist_item_name=existing.name
-            ).result()
-        # Re-add items
-        for idx, item in enumerate(bl_def.get("blocklistItems", [])):
-            pat = item.get("pattern", "") or ""
-            if not pat.strip():
-                logging.warning(f"⚠️ Skipping blocklist item {idx}: empty pattern")
-                continue
-            item_name = f"{bl_name}Item{idx}"
-            logging.info(f"➕ Adding blocklist item {item_name} …")
-            client.rai_blocklist_items.create_or_update(
-                resource_group_name=resource_group,
-                account_name=account_name,
-                rai_blocklist_name=bl_name,
-                rai_blocklist_item_name=item_name,
-                rai_blocklist_item=RaiBlocklistItem(
-                    properties=RaiBlocklistItemProperties(
-                        pattern=pat,
-                        is_regex=item.get("isRegex", False)
-                    )
-                )
+    stale = [
+        existing.name
+        for existing in client.rai_blocklist_items.list(resource_group, account_name, bl_name)
+        if existing.name not in desired
+    ]
+    for item_name in stale:
+        logging.info(f"🗑️ Deleting blocklist item: {item_name}")
+        client.rai_blocklist_items.begin_delete(
+            resource_group_name=resource_group,
+            account_name=account_name,
+            rai_blocklist_name=bl_name,
+            rai_blocklist_item_name=item_name
+        ).result()
+
+
+def blocklist_exists(
+    client: CognitiveServicesManagementClient, resource_group: str, account_name: str, bl_name: str,
+) -> bool:
+    """Confirm the named list, not a missing parent or an incomplete response."""
+    try:
+        existing = client.rai_blocklists.get(resource_group, account_name, bl_name)
+    except ResourceNotFoundError as error:
+        # The SDK maps every 404 to this exception, including ParentResourceNotFound.
+        if error.status_code == 404 and getattr(error.error, "code", None) in (
+            None, "NotFound", "ResourceNotFound", "RaiBlocklistNotFound", "BlocklistNotFound",
+        ):
+            return False
+        raise
+    if not existing or not existing.name or existing.name.casefold() != bl_name.casefold():
+        raise ValueError("Azure did not return the requested blocklist.")
+    return True
+
+
+def configure_blocklist(
+    client: CognitiveServicesManagementClient,
+    resource_group: str,
+    account_name: str,
+    bl_def: Dict[str, Any],
+    bl_name: str,
+    mode: str = "auto",
+    sleep: Callable[[float], None] = time.sleep,
+) -> BlocklistState:
+    """Apply the blocklist and return its state for the RAI policy.
+
+    A transient failure degrades only when ``mode`` is ``warn``, or ``auto``
+    with no configured terms. A list that exists keeps its policy reference
+    (``preserved``); only a confirmed absence omits it (``not-applied``). An
+    unconfirmed state is never treated as absence.
+    """
+    try:
+        retry_transient(
+            lambda: sync_blocklist(client, resource_group, account_name, bl_def, bl_name),
+            f"Blocklist {bl_name} configuration", sleep,
+        )
+        return "applied"
+    except Exception as error:
+        failure = error
+    terms = configured_terms(bl_def)
+    allow_warning = mode == "warn" or (mode == "auto" and terms == 0)
+    if not is_transient(failure) or not allow_warning:
+        logging.error(f"❗️ Blocklist configuration failed: {describe(failure)}")
+        if is_transient(failure) and mode == "auto" and terms:
+            logging.error(
+                "❗️ The blocklist defines %d term(s) that would not be enforced. Rerun after "
+                "the service recovers, or set %s=warn to continue with a warning.",
+                terms, BLOCKLIST_FAILURE_MODE_ENV,
             )
-    except Exception as e:
-        logging.error(f"❗️ Blocklist configuration failed: {e}")
         sys.exit(1)
+    try:
+        exists = retry_transient(
+            lambda: blocklist_exists(client, resource_group, account_name, bl_name),
+            f"Blocklist {bl_name} confirmation", sleep,
+        )
+    except Exception as error:
+        logging.error(
+            "❗️ Blocklist configuration failed (%s) and its current state could not be "
+            "confirmed (%s). An unknown state is not treated as absent; rerun after the "
+            "service recovers.", describe(failure), describe(error),
+        )
+        sys.exit(1)
+    state: BlocklistState = "preserved" if exists else "not-applied"
+    attempts = len(BLOCKLIST_RETRY_DELAYS_SECONDS) + 1
+    if state == "preserved":
+        effect = (
+            f"The RAI policy keeps using the existing list {bl_name}, but its items may not "
+            f"match {RAI_BLOCKLIST_JSON_FILE}."
+        )
+    else:
+        effect = (
+            f"The RAI policy is applied without list {bl_name}; "
+            + (f"{terms} configured term(s) are not enforced." if terms
+               else "the list defines no terms, so no term loses enforcement.")
+        )
+    logging.warning(
+        "⚠️ %s state=%s blocklist=%s: Azure did not complete the blocklist update after "
+        "%d attempts (%s). %s Content filters remain active. Rerun `azd hooks run "
+        "postprovision` after the service recovers to apply the blocklist.",
+        BLOCKLIST_DEGRADED_MARKER, state, bl_name, attempts, describe(failure), effect,
+    )
+    return state
 
 # ── Policy Logic ─────────────────────────────────────
-def configure_policy(client: CognitiveServicesManagementClient, resource_group: str, account_name: str, pol_def: Dict[str, Any], bl_name: str, policy_name: str) -> str:
-    """Create or update the RAI policy and return its name."""
+def configure_policy(client: CognitiveServicesManagementClient, resource_group: str, account_name: str, pol_def: Dict[str, Any], bl_name: str, policy_name: str, include_blocklist: bool = True) -> str:
+    """Create or update the RAI policy and return its name.
+
+    ``include_blocklist=False`` omits only references to ``bl_name``, which must
+    be confirmed absent; content filters are always applied.
+    """
     try:
         p_name = pol_def.get("name")
         if not p_name:
@@ -241,7 +412,12 @@ def configure_policy(client: CognitiveServicesManagementClient, resource_group: 
         comp_bl = props.pop("completionBlocklists", [])
         for x in prompt_bl: x["source"] = "Prompt"
         for x in comp_bl: x["source"] = "Completion"
-        props["customBlocklists"] = prompt_bl + comp_bl
+        blocklists = [
+            x for x in prompt_bl + comp_bl + props.pop("customBlocklists", [])
+            if include_blocklist or x.get("blocklistName") != bl_name
+        ]
+        if blocklists:
+            props["customBlocklists"] = blocklists
         # Normalize casing
         for f in props.get("contentFilters", []):
             if "allowedContentLevel" in f:
@@ -288,6 +464,7 @@ def main() -> None:
     if settings.get("DEPLOY_AI_FOUNDRY") == "false":
         logging.info("Foundry account setup is not selected.")
         return
+    blocklist_mode = blocklist_failure_mode()
     validate_json_file(RAI_POLICIES_JSON_FILE)
     validate_json_file(RAI_BLOCKLIST_JSON_FILE)
     cred = get_azure_credential()
@@ -347,7 +524,7 @@ def main() -> None:
     if not bl_name:
         logging.error("❗️ Blocklist JSON must have top-level 'name' or 'blocklistname'.")
         sys.exit(1)
-    configure_blocklist(client, resource_group, account_name, bl_def, bl_name)
+    bl_state = configure_blocklist(client, resource_group, account_name, bl_def, bl_name, blocklist_mode)
     # Policy
     pol_def = load_and_replace(
         RAI_POLICIES_JSON_FILE,
@@ -356,15 +533,18 @@ def main() -> None:
             "{{BlocklistName}}": bl_name
         }
     )
-    p_name = configure_policy(client, resource_group, account_name, pol_def, bl_name, POLICY_NAME)
+    p_name = configure_policy(
+        client, resource_group, account_name, pol_def, bl_name, POLICY_NAME,
+        include_blocklist=bl_state != "not-applied",
+    )
     # Associate policy to deployment when local model deployments are enabled
     if deployment_name:
         associate_policy_to_deployment(client, resource_group, account_name, deployment_name, p_name)
     else:
         logging.info(
             "Local model deployments are disabled (DEPLOY_MODEL_DEPLOYMENTS=false). "
-            "Skipping RAI policy association to a local deployment while account-level "
-            "RAI blocklist and policy remain configured."
+            "Skipping RAI policy association to a local deployment while the account-level "
+            "RAI policy remains configured."
         )
     # Store API key in Key Vault
     logging.info("🔑 Adding AI Foundry Account API Key to Key Vault …")
@@ -376,7 +556,13 @@ def main() -> None:
         key_vault_uri,
         SECRET_NAME
     )
-    if deployment_name:
+    if bl_state != "applied":
+        logging.warning(
+            "⚠️ RAI setup finished with a warning: blocklist %s is %s. The RAI policy%s "
+            "is configured; see the blocklist warning above.",
+            bl_name, bl_state, " and its deployment association" if deployment_name else "",
+        )
+    elif deployment_name:
         logging.info("✅ RAI blocklist, policy, and deployment association complete.")
     else:
         logging.info("✅ Account-level RAI blocklist and policy configuration complete.")

@@ -105,6 +105,7 @@ _GROUPS: dict[InputKind, str] = {
         foundryIqIsAdlsGen2 foundryIqFilterAddOnEnabled useUAI useCAppAPIKey
         useZoneRedundancy enableCosmosAnalyticalStorage enableCosmosVectorSearch
         deployJumpbox deployBastion deployNatGateway deployVM
+        aiGatewayEnabled
     """,
     "int": "acrTaskAgentPoolCount dbDatabaseThroughput durableTaskSchedulerCapacity postgreSqlStorageSizeGb postgreSqlBackupRetentionDays",
     "array": """
@@ -114,7 +115,7 @@ _GROUPS: dict[InputKind, str] = {
         containerAppsList workloadProfiles databaseContainersList storageAccountContainersList
         additionalAppConfigurationSettings storageAccountResourceAccessRules cosmosAccountCapabilities
     """,
-    "object": "deploymentTags publicIngress hostedAgent privateEndpointNames",
+    "object": "deploymentTags publicIngress hostedAgent privateEndpointNames aiGatewayPolicyLimits",
     "string": """
         environmentName applicationResourceGroupName networkResourceGroupName
         postgreSqlServerName postgreSqlDatabaseName postgreSqlVersion postgreSqlTier
@@ -163,6 +164,7 @@ _GROUPS: dict[InputKind, str] = {
         storageAccountNetworkAclsBypass
         durableTaskSchedulerName durableTaskHubName durableTaskSchedulerSku
         existingPrivateDnsZoneDurableTaskResourceId
+        aiGatewayMode aiGatewayName aiGatewayBackendSubnetId existingAiGatewayResourceId existingAiGatewayEndpoint
     """,
 }
 

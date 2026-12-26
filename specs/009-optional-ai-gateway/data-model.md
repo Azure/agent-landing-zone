@@ -36,7 +36,11 @@ A policy contains a requested model limit only when configured and supported.
 An unsupported request fails; absence of a configured limit does not imply
 unlimited service quota. A call record contains call outcome and available
 caller, workload, agent, model, and token dimensions. Default records exclude
-sensitive content.
+sensitive content. For a `new` Gateway these are OpenTelemetry records in the
+workload Log Analytics workspace (`OTelLogs`, `OTelSpans`) and metrics in the
+component's managed Azure Monitor workspace, with the Entra caller claims
+`tid`, `oid`, `appid` and `azp`; `AI_GATEWAY_TELEMETRY_ENABLED=false` turns
+them off.
 
 ## Lifecycle
 

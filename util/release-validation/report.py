@@ -170,7 +170,11 @@ def report(
     """Return summary lines. Only confirmed regressions create/update issues."""
     lines = [f"## Failure classification: {tag}", f"Run: {run_url}"]
     for result in results:
-        lines.append(f"- {result['provider']}: **{result['category']}**. {' '.join(result['reasons'])}")
+        warnings = result.get("warnings") or []
+        detail = " ".join(result["reasons"] + [f"Warning: {warning}" for warning in warnings])
+        lines.append(f"- {result['provider']}: **{result['category']}**. {detail}")
+        if warnings and result["category"] == "passed":
+            LOGGER.warning("::warning::%s passed with a warning: %s", result["provider"], " ".join(warnings))
     failed = [result for result in results if result["category"] != "passed"]
     last_good = last_good_runs(repo, tag) if failed or any(r.get("recovered") for r in results) else {}
     for result in results:

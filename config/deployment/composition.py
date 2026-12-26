@@ -16,6 +16,7 @@ from config.deployment.app_settings import merge_app_configuration_settings, sub
 from config.deployment.existing_images import apply_existing_images, discover_existing_images
 from config.deployment.resource_groups import resource_group_for
 from config.deployment import mcp_config
+from config.deployment.ai_gateway import resolve_inputs as resolve_ai_gateway_inputs
 from config.deployment.firewall import resolve_firewall_inputs
 from config.deployment.postgresql import resolve_inputs as resolve_postgresql_inputs
 from config.deployment.capability_hosts import resolve_inputs as resolve_capability_host_inputs
@@ -406,6 +407,13 @@ def compose_parameters(
               for name, entry in parameters.items()}
     if "additionalAppConfigurationSettings" in values:
         values["additionalAppConfigurationSettings"] = substitute_values(values["additionalAppConfigurationSettings"], environment)
+    for name in (
+        "aiGatewayEnabled", "aiGatewayMode", "aiGatewayName", "aiGatewayBackendSubnetId",
+        "existingAiGatewayResourceId", "existingAiGatewayEndpoint",
+        "aiGatewayPolicyLimits",
+    ):
+        if name in values:
+            values[name] = substitute_values(values[name], environment)
     private_endpoint_names = resolve_private_endpoint_names(values.get("privateEndpointNames"), environment)
     parameters.update({name: {"value": value} for name, value in _resolve_application_overrides(
         values, environment, expected_hosted_source_commit=expected_hosted_source_commit,
@@ -434,6 +442,7 @@ def _resolve_application_overrides(
     hosted = app.host is OrchestrationHost.HOSTED
     bundled = is_bundled_application(environment)
     deploy_mcp = mcp_config.selected(environment)
+    gateway_inputs = resolve_ai_gateway_inputs(source, environment, bundled=bundled)
     if deploy_mcp and not bundled:
         raise DeploymentTopologyError(
             "DEPLOY_AGENT_APP_MCP selects the bundled MCP component. "
@@ -445,6 +454,7 @@ def _resolve_application_overrides(
     nl2sql_selected(environment)  # Reject a selected retired direct SQL capability.
     prepare_hosted = requires_hosted_foundation(environment, hosted_orchestration=hosted and bundled)
     parameters: dict[str, object] = {
+        **gateway_inputs,
         "prepareHostedAgent": prepare_hosted,
         "deployDurableTaskScheduler": bundled and app.host is OrchestrationHost.CONTAINER_APPS,
         "deployHostedAgent": False,

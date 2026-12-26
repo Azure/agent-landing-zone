@@ -75,6 +75,24 @@ def test_isolated_foundation_publishes_keys_runtime_consumers_require():
     assert all(isinstance(value, str) and value for value in settings.values())
 
 
+def test_isolated_existing_gateway_publishes_aliases_without_local_deployments():
+    verified = _metadata(True)
+    verified.document["modelDeployments"] = []
+    verified.parameters.update(
+        aiGatewayEnabled=True,
+        deployModelDeployments=False,
+        modelDeploymentList=[
+            {"name": "gateway-chat", "canonical_name": "GPT_MODEL"},
+            {"name": "gateway-embedding", "canonical_name": "EMBEDDING_MODEL"},
+        ],
+    )
+
+    settings = outputs.foundation_settings(verified, REPO_ROOT)
+
+    assert settings["CHAT_DEPLOYMENT_NAME"] == "gateway-chat"
+    assert settings["EMBEDDING_DEPLOYMENT_NAME"] == "gateway-embedding"
+
+
 def test_cli_publishes_foundation_only_under_network_isolation(monkeypatch, platform_cli):
     for key, value in ENVIRONMENT.items():
         monkeypatch.setenv(key, value)
