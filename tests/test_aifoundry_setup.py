@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from azure.core.exceptions import HttpResponseError, ResourceNotFoundError
 from azure.mgmt.cognitiveservices import CognitiveServicesManagementClient
 from azure.mgmt.cognitiveservices.models import Deployment, DeploymentProperties, DeploymentModel, Sku
 
@@ -22,7 +23,7 @@ class FoundrySdkCompatibilityTests(unittest.TestCase):
             patch.object(sdk.rai_blocklist_items, "begin_delete") as delete,
             patch.object(sdk.rai_blocklist_items, "create_or_update") as create_item,
         ):
-            delete.return_value.result.side_effect = lambda: create_item.assert_not_called()
+            delete.return_value.result.side_effect = lambda: create_item.assert_called_once()
             setup.configure_blocklist(sdk, "group", "account", {
                 "description": "Blocked terms",
                 "blocklistItems": [{"pattern": "blocked.*", "isRegex": True}],
@@ -41,7 +42,7 @@ class FoundrySdkCompatibilityTests(unittest.TestCase):
             {"properties": {"pattern": "blocked.*", "isRegex": True}},
         )
 
-    def test_failed_item_deletion_stops_before_replacement(self):
+    def test_stale_items_are_deleted_only_after_replacements_exist(self):
         client = Mock()
         client.rai_blocklist_items.list.return_value = [SimpleNamespace(name="old-item")]
         client.rai_blocklist_items.begin_delete.return_value.result.side_effect = RuntimeError(
@@ -50,9 +51,10 @@ class FoundrySdkCompatibilityTests(unittest.TestCase):
         with self.assertLogs(level="ERROR"), self.assertRaises(SystemExit) as error:
             setup.configure_blocklist(client, "group", "account", {
                 "blocklistItems": [{"pattern": "replacement"}],
-            }, "blocklist")
+            }, "blocklist", "warn")
         self.assertEqual(error.exception.code, 1)
-        client.rai_blocklist_items.create_or_update.assert_not_called()
+        client.rai_blocklist_items.create_or_update.assert_called_once()
+        client.rai_blocklists.get.assert_not_called()
 
     def test_policy_association_preserves_deployment_model_and_capacity(self):
         sdk = CognitiveServicesManagementClient(Mock(), "subscription")
@@ -98,6 +100,154 @@ class FoundrySdkCompatibilityTests(unittest.TestCase):
         self.assertEqual(expected["sku"]["capacity"], 10)
         self.assertEqual(expected["properties"]["model"]["name"], "gpt-4")
         update.return_value.result.assert_called_once_with()
+
+
+def http_error(status: int) -> HttpResponseError:
+    error = HttpResponseError(message="(InternalServerError) Failed to create blocklist.")
+    error.status_code = status
+    return error
+
+
+class BlocklistResilienceTests(unittest.TestCase):
+    EMPTY = {"blocklistItems": [{"pattern": ""}]}
+    TERMS = {"blocklistItems": [{"pattern": "blocked"}]}
+
+    def setUp(self):
+        self.client = Mock()
+        self.client.rai_blocklist_items.list.return_value = []
+        self.sleep = Mock()
+
+    def configure(self, definition, mode="auto"):
+        return setup.configure_blocklist(
+            self.client, "group", "account", definition, "blocklist", mode, sleep=self.sleep,
+        )
+
+    def test_transient_failure_recovers_without_a_warning(self):
+        self.client.rai_blocklists.create_or_update.side_effect = [http_error(500), None]
+        with self.assertLogs(level="INFO") as logs:
+            self.assertEqual(self.configure(self.TERMS), "applied")
+        self.sleep.assert_called_once_with(30)
+        self.assertNotIn(setup.BLOCKLIST_DEGRADED_MARKER, "\n".join(logs.output))
+
+    def test_confirmed_absent_list_without_terms_is_not_applied_with_a_warning(self):
+        self.client.rai_blocklists.create_or_update.side_effect = http_error(500)
+        self.client.rai_blocklists.get.side_effect = ResourceNotFoundError("missing")
+        with self.assertLogs(level="WARNING") as logs:
+            self.assertEqual(self.configure(self.EMPTY), "not-applied")
+        self.assertEqual([call.args[0] for call in self.sleep.call_args_list], [30, 90])
+        self.assertEqual(self.client.rai_blocklists.create_or_update.call_count, 3)
+        output = "\n".join(logs.output)
+        self.assertIn("RAI_BLOCKLIST_DEGRADED state=not-applied blocklist=blocklist", output)
+        self.assertIn("Content filters remain active", output)
+
+    def test_existing_list_is_preserved_when_items_fail_midway(self):
+        self.client.rai_blocklist_items.list.return_value = [SimpleNamespace(name="old-item")]
+        self.client.rai_blocklist_items.create_or_update.side_effect = http_error(503)
+        with self.assertLogs(level="WARNING") as logs:
+            self.assertEqual(self.configure(self.TERMS, "warn"), "preserved")
+        self.client.rai_blocklist_items.begin_delete.assert_not_called()
+        output = "\n".join(logs.output)
+        self.assertIn("RAI_BLOCKLIST_DEGRADED state=preserved", output)
+        self.assertIn("keeps using the existing list", output)
+
+    def test_unknown_list_state_is_not_treated_as_absent(self):
+        self.client.rai_blocklists.create_or_update.side_effect = http_error(500)
+        self.client.rai_blocklists.get.side_effect = http_error(500)
+        with self.assertLogs(level="ERROR") as logs, self.assertRaises(SystemExit) as error:
+            self.configure(self.EMPTY)
+        self.assertEqual(error.exception.code, 1)
+        output = "\n".join(logs.output)
+        self.assertIn("could not be confirmed", output)
+        self.assertNotIn(setup.BLOCKLIST_DEGRADED_MARKER, output)
+
+    def test_mode_decides_whether_a_transient_failure_stops_setup(self):
+        for definition, mode in ((self.TERMS, "auto"), (self.EMPTY, "fail")):
+            with self.subTest(mode=mode):
+                self.client.rai_blocklists.create_or_update.side_effect = http_error(500)
+                with self.assertLogs(level="ERROR"), self.assertRaises(SystemExit):
+                    self.configure(definition, mode)
+                self.client.rai_blocklists.get.assert_not_called()
+
+    def test_permanent_errors_fail_in_every_mode(self):
+        for status in (400, 403):
+            with self.subTest(status=status):
+                self.sleep.reset_mock()
+                self.client.rai_blocklists.create_or_update.side_effect = http_error(status)
+                with self.assertLogs(level="ERROR"), self.assertRaises(SystemExit):
+                    self.configure(self.EMPTY, "warn")
+                self.sleep.assert_not_called()
+                self.client.rai_blocklists.get.assert_not_called()
+
+    def test_invalid_failure_mode_is_rejected(self):
+        with (
+            patch.dict("os.environ", {"RAI_BLOCKLIST_ON_FAILURE": "ignore"}),
+            self.assertLogs(level="ERROR"), self.assertRaises(SystemExit),
+        ):
+            setup.blocklist_failure_mode()
+        with patch.dict("os.environ", {"RAI_BLOCKLIST_ON_FAILURE": " Warn "}):
+            self.assertEqual(setup.blocklist_failure_mode(), "warn")
+
+    def test_policy_omits_only_the_absent_blocklist_and_keeps_filters(self):
+        self.client.rai_policies.create_or_update.return_value = None
+        filters = [{"name": "hate", "source": "prompt", "allowedContentLevel": "medium"}]
+        setup.configure_policy(self.client, "group", "account", {
+            "name": "policy",
+            "properties": {
+                "contentFilters": filters,
+                "promptBlocklists": [{"blocklistName": "blocklist"}, {"blocklistName": "other"}],
+                "completionBlocklists": [{"blocklistName": "blocklist"}],
+            },
+        }, "blocklist", "policy", include_blocklist=False)
+        properties = self.client.rai_policies.create_or_update.call_args.kwargs["rai_policy"]["properties"]
+        self.assertEqual(properties["customBlocklists"], [{"blocklistName": "other", "source": "Prompt"}])
+        self.assertEqual(properties["contentFilters"][0]["severityThreshold"], "Medium")
+
+    def test_policy_failure_after_a_degraded_blocklist_still_stops_setup(self):
+        settings = {
+            "DEPLOY_AI_FOUNDRY": "true", "SUBSCRIPTION_ID": "sub",
+            "AZURE_RESOURCE_GROUP": "group", "AI_FOUNDRY_ACCOUNT_NAME": "foundry",
+            "MODEL_DEPLOYMENTS": [{"canonical_name": "GPT_MODEL", "name": "chat"}],
+        }
+        self.client.accounts.get.return_value = SimpleNamespace(
+            properties=SimpleNamespace(disable_local_auth=True)
+        )
+        self.client.rai_policies.create_or_update.side_effect = http_error(500)
+        with (
+            patch.object(setup, "load_setup_settings", return_value=settings),
+            patch.object(setup, "get_azure_credential"),
+            patch.object(setup, "CognitiveServicesManagementClient", return_value=self.client),
+            patch.object(setup, "configure_blocklist", return_value="not-applied"),
+            patch.object(setup, "associate_policy_to_deployment") as associate,
+            self.assertLogs(level="ERROR"), self.assertRaises(SystemExit) as error,
+        ):
+            setup.main()
+        self.assertEqual(error.exception.code, 1)
+        associate.assert_not_called()
+
+    def test_degraded_blocklist_keeps_policy_association_and_reports_a_warning(self):
+        settings = {
+            "DEPLOY_AI_FOUNDRY": "true", "SUBSCRIPTION_ID": "sub",
+            "AZURE_RESOURCE_GROUP": "group", "AI_FOUNDRY_ACCOUNT_NAME": "foundry",
+            "MODEL_DEPLOYMENTS": [{"canonical_name": "GPT_MODEL", "name": "chat"}],
+        }
+        self.client.accounts.get.return_value = SimpleNamespace(
+            properties=SimpleNamespace(disable_local_auth=True)
+        )
+        with (
+            patch.object(setup, "load_setup_settings", return_value=settings),
+            patch.object(setup, "get_azure_credential"),
+            patch.object(setup, "CognitiveServicesManagementClient", return_value=self.client),
+            patch.object(setup, "configure_blocklist", return_value="not-applied"),
+            patch.object(setup, "configure_policy", return_value="policy") as policy,
+            patch.object(setup, "associate_policy_to_deployment") as associate,
+            self.assertLogs(level="INFO") as logs,
+        ):
+            setup.main()
+        self.assertFalse(policy.call_args.kwargs["include_blocklist"])
+        associate.assert_called_once_with(self.client, "group", "foundry", "chat", "policy")
+        output = "\n".join(logs.output)
+        self.assertIn("finished with a warning", output)
+        self.assertNotIn("✅ RAI blocklist, policy, and deployment association complete.", output)
 
 
 class FoundryEvaluationKeyTests(unittest.TestCase):
