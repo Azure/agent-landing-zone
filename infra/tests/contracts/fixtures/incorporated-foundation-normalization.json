@@ -5592,14 +5592,14 @@
                   {
                     "name": "agent-app-orchestrator",
                     "repo": "https://github.com/Azure/agent-app-orchestrator.git",
-                    "tag": "v7.4.0",
-                    "commit": "ba68e6b7bf267d22461f875636c409c754b4ee49"
+                    "tag": "v7.4.2",
+                    "commit": "6a947a1c25ae204be8696641ed0233caf04090ff"
                   },
                   {
                     "name": "agent-app-ingestion",
                     "repo": "https://github.com/Azure/agent-app-ingestion.git",
-                    "tag": "v3.1.12",
-                    "commit": "0625c895d571ee4cdd8aece12cb016da60c4cacb"
+                    "tag": "v3.1.13",
+                    "commit": "25af7dbdace3c8094dbac38e7653a03bb3c090e5"
                   }
                 ]
               }

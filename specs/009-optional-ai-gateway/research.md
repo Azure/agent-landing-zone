@@ -687,6 +687,8 @@ deferred private endpoint smoke test is separate from the public `new` and
 
 Both releases have the same trees as the tested candidates.
 
+Orchestrator `v7.4.2` (`6a947a1c25ae204be8696641ed0233caf04090ff`) supersedes `v7.4.0` with dependency security updates only. It descends directly from `v7.4.0` (2 commits, no Gateway change) and its `main` CI passed. The umbrella pins `v7.4.2`.
+
 ## Integrated live acceptance attempt (T030, 2026-12-24 to 2026-12-25)
 
 Scenario: `ORCHESTRATION_HOST=container_apps`, `NETWORK_ISOLATION=false`,
