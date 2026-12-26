@@ -267,6 +267,21 @@ def test_passed_region_promotes_even_when_fallback_jobs_are_skipped(fallbacks):
     assert job_condition("record-revalidation", fallbacks=fallbacks)
 
 
+def test_blocklist_warnings_allow_promotion_only_with_two_passing_providers(tmp_path):
+    for provider, state in (("bicep", "not-applied"), ("terraform", "preserved")):
+        path = write_evidence(tmp_path, provider, status_changes={"steps": [
+            {"name": "azd-hooks-postprovision", "kind": "user", "exit": 0, "seconds": 1},
+        ]})
+        (path / "transcript.log").write_text(
+            f"$ azd hooks run postprovision\nWARNING RAI_BLOCKLIST_DEGRADED state={state}\n[exit 0, 1s]\n",
+            encoding="utf-8",
+        )
+        assert region.classify_provider(path, provider, TAG)["warnings"]
+    assert job_condition("promote", fallbacks=("skipped", "skipped"), **{"needs.gate.outputs.result": result(tmp_path)})
+    write_evidence(tmp_path, "terraform", output="Error BCP035: invalid template")
+    assert not job_condition("promote", fallbacks=("skipped", "skipped"), **{"needs.gate.outputs.result": result(tmp_path)})
+
+
 @pytest.mark.parametrize("override", [
     {"needs.prepare.outputs.promote": "false"},
     {"needs.prepare.outputs.providers": '["bicep"]'},

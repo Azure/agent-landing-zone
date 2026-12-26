@@ -133,6 +133,15 @@ signature (for example `InternalServerError`, `ServiceUnavailable`,
 `TooManyRequests` or an ACR run that succeeded without listing its output
 image). The failed attempt stays in the evidence and a recovered run lists it.
 
+Post-provisioning can continue after a persistent transient Azure failure of
+the custom RAI blocklist only, and logs `RAI_BLOCKLIST_DEGRADED` with
+`state=preserved` (the policy kept the existing list) or `state=not-applied`
+(the list was confirmed absent and the policy was applied without it). The
+classifier and evidence report keep such a run `passed` and show a fixed
+warning in the run summary, a `::warning::` annotation and the release-notes
+evidence, so promotion proceeds. Raw hook output is never copied into the
+release notes. Any other failed step still fails the run.
+
 `report.py` writes that diagnosis, the last good run read from the release
 notes evidence, the uncertainties and a next step for the category to the run
 summary. Only regressions open or update a `Release validation regression in

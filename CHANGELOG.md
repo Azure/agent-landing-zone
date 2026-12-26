@@ -10,6 +10,17 @@
 
 ### Fixed
 
+- **Resilient RAI blocklist setup.** Retry transient Azure failures of the
+  custom RAI blocklist during post-provisioning. When they persist, setup can
+  continue with a `RAI_BLOCKLIST_DEGRADED` warning instead of stopping. The
+  RAI policy keeps an existing list, or omits only a list confirmed absent;
+  failures applying content filters, the policy or its deployment association
+  still stop setup. `RAI_BLOCKLIST_ON_FAILURE` (`auto`, `warn` or `fail`) decides.
+  `auto`, the default, continues only when the list defines no terms; the
+  shipped list defines none. Permanent errors and an unconfirmed list state
+  always fail. Item updates now write desired terms before removing stale
+  ones. Release validation reports a degraded run as passed with a warning in
+  the run summary and release notes.
 - **Security dependency updates.** Pin orchestrator v7.4.2 (patched Vite,
   es-toolkit and postcss-selector-parser) and ingestion v3.1.13 (patched
   pypdf and frontend dependencies).

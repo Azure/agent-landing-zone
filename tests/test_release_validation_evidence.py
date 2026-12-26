@@ -2,6 +2,7 @@
 
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 _PATH = Path(__file__).resolve().parents[1] / "util" / "release-validation" / "evidence.py"
@@ -81,6 +82,32 @@ class AmendHistoryTests(unittest.TestCase):
         lines = notes.splitlines()
         self.assertIn("release-validation:history", lines[-1])
         self.assertIn("passed on 2026-12-09", lines[-2])
+
+
+class DegradationTests(unittest.TestCase):
+    def test_only_marked_blocklist_degradations_become_fixed_warnings(self):
+        transcript = (
+            "WARNING ⚠️ RAI_BLOCKLIST_DEGRADED state=not-applied blocklist=b: HTTP 500 token=canary\n"
+            "WARNING ⚠️ RAI_BLOCKLIST_DEGRADED state=not-applied blocklist=b: repeated\n"
+            "Docs mention RAI_BLOCKLIST_DEGRADED without a state.\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "transcript.log").write_text(transcript, encoding="utf-8")
+            warnings = evidence.evidence_warnings(Path(tmp) / "status.json")
+        self.assertEqual(warnings, [evidence.DEGRADATION_TEXT["not-applied"]])
+        self.assertNotIn("canary", " ".join(warnings))
+        self.assertEqual(evidence.degradations("RAI_BLOCKLIST_DEGRADED state=preserved blocklist=b"),
+                         [evidence.DEGRADATION_TEXT["preserved"]])
+
+    def test_release_notes_keep_the_warning_next_to_the_pass(self):
+        warning = evidence.DEGRADATION_TEXT["not-applied"]
+        notes = evidence.amend_notes(NOTES, status("bicep"), "https://run", "https://b.md", [warning])
+        line = next(line for line in notes.splitlines() if "release-validation:bicep" in line)
+        self.assertIn(f"Warning: {warning}", line)
+        notes = evidence.amend_history(notes, [status("bicep"), status("terraform")], "https://run/2",
+                                       warnings=[f"Bicep: {warning}"])
+        history = next(line for line in notes.splitlines() if "release-validation:history" in line)
+        self.assertIn(f"passed ([workflow run](https://run/2)). Warning: Bicep: {warning}", history)
 
 
 if __name__ == "__main__":

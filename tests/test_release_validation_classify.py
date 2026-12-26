@@ -152,6 +152,21 @@ class ClassifyProviderTests(unittest.TestCase):
         self.assertEqual(result["category"], "passed")
         self.assertEqual(result["recovered"], ["azd-deploy"])
 
+    def test_blocklist_degradation_is_a_warning_only_on_a_passed_run(self):
+        hook = ("$ azd hooks run postprovision --no-prompt\nWARNING ⚠️ RAI_BLOCKLIST_DEGRADED "
+                "state=not-applied blocklist=b: HTTP 500: (InternalServerError) Failed.\n[exit 0, 60s]\n")
+        passed = self.classify([("azd-hooks-postprovision", "user", 0)], hook, result="passed")
+        self.assertEqual(passed["category"], "passed")
+        self.assertEqual(len(passed["warnings"]), 1)
+        self.assertIn("did not create the custom RAI blocklist", passed["warnings"][0])
+        summary = "\n".join(classify.summary_lines([passed], ""))
+        self.assertIn("**Bicep passed with a warning**", summary)
+        self.assertIn("custom RAI blocklist", summary)
+        failed = self.classify([("azd-hooks-postprovision", "user", 0), ("azd-deploy", "user", 1)],
+                               hook + "$ azd deploy --no-prompt\nERROR: GatewayTimeout\n[exit 1, 9s]\n")
+        self.assertEqual(failed["category"], "environment")
+        self.assertEqual(failed["step"], "azd-deploy")
+
     def test_overall_prefers_regression_then_ambiguous(self):
         results = [{"category": "environment"}, {"category": "ambiguous"}, {"category": "passed"}]
         self.assertEqual(classify.overall(results), "ambiguous")
@@ -250,6 +265,17 @@ class ReportingTests(unittest.TestCase):
         with patch.object(report, "gh") as github:
             report.report([self.result("ambiguous")], **{**self.CONTEXT, "tag": "v1.2.3"})
             github.assert_not_called()
+
+    def test_passed_warning_is_reported_without_blocking_or_opening_issues(self):
+        results = [{**self.result("passed"), "reasons": [], "warnings": ["Blocklist not applied."]},
+                   {**self.result("passed", "terraform"), "reasons": []}]
+        with patch.object(report, "close_issues") as close, patch.object(report, "open_issue") as issue, \
+                self.assertLogs(report.LOGGER, level="WARNING") as logs:
+            lines = report.report(results, **{**self.CONTEXT, "validate_result": "success"})
+        close.assert_called_once()
+        issue.assert_not_called()
+        self.assertIn("- bicep: **passed**. Warning: Blocklist not applied.", lines)
+        self.assertIn("::warning::bicep passed with a warning: Blocklist not applied.", logs.output[0])
 
     def test_only_a_successful_both_provider_run_closes_issues(self):
         results = [self.result("passed"), self.result("passed", "terraform")]

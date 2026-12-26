@@ -23,7 +23,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from evidence import PRIVATE_ENV
+from evidence import PRIVATE_ENV, degradations
 
 LOGGER = logging.getLogger(__name__)
 
@@ -195,6 +195,9 @@ def classify_provider(evidence: Path, provider: str | None = None, release: str 
     if status and ((provider and status.get("provider") != provider) or (release and status.get("release") != release)):
         return {**result, "category": "ambiguous", "reasons": ["Evidence does not match the requested release/provider."]}
     result["recovered"] = recovered_steps(status)
+    transcript = (evidence / "transcript.log").read_text(encoding="utf-8", errors="replace") \
+        if (evidence / "transcript.log").is_file() else ""
+    result["warnings"] = degradations(transcript)
     if status.get("result") == "passed" and status.get("state") == "completed":
         return {**result, "category": "passed", "cause": "none", "reasons": []}
     if not status:
@@ -209,8 +212,6 @@ def classify_provider(evidence: Path, provider: str | None = None, release: str 
         return {**result, "category": "ambiguous", "cause": "unknown",
                 "reasons": [f"No command failed, the validation stopped at step {status.get('step')} (timeout)."]}
     result["step"] = step.get("name")
-    transcript = (evidence / "transcript.log").read_text(encoding="utf-8", errors="replace") \
-        if (evidence / "transcript.log").is_file() else ""
     output = step_output(transcript, int(step.get("exit")), status["steps"].index(step))
     excerpt = error_excerpt(output)
     result.update(command_kind=step.get("kind"), exit=step.get("exit"), error_excerpt=excerpt,
@@ -254,7 +255,9 @@ def summary_lines(results: list[dict], run_url: str) -> list[str]:
         location = result.get("location")
         where = f" in `{location}`" if location else ""
         if result["category"] == "passed":
-            lines.append(f"- **{provider} passed**{where}.")
+            warnings = " ".join(result.get("warnings") or [])
+            lines.append(f"- **{provider} passed with a warning**{where}: {warnings}" if warnings
+                         else f"- **{provider} passed**{where}.")
             continue
         step = result.get("step")
         failed_at = f" at `{step}`" if step else ""
