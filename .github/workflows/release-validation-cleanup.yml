@@ -22,7 +22,7 @@ on:
         type: boolean
   schedule:
     # After the nightly governance shutdown window (about 00:00-05:00 UTC) and
-    # before the daily validation at 09:00 UTC.
+    # before the daily validation at 11:00 UTC.
     - cron: "0 6 * * *"
 
 permissions:

@@ -85,7 +85,9 @@ change the file only through a reviewed pull request.
 
 ## Daily validation
 
-Every day at 09:00 UTC the workflow picks its target with both providers:
+The workflow is scheduled daily at 11:00 UTC (08:00 in Brasilia), after the
+Saturday peering deletions observed around 10:00 UTC in the validation
+subscription. It selects a target for both providers:
 
 - When a pre-release with a higher `vX.Y.Z` than the Latest release exists, it
   validates the newest one and promotes it to Latest when both providers pass.

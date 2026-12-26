@@ -1,12 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [v7.7.0] - 2026-12-26
 
 ### Added
 
 - **Native Azure AI Gateway (optional).** Set `AI_GATEWAY_ENABLED=true` to
   route Orchestrator and MCP model calls through a new or existing Gateway.
   Direct routing stays the default. Pin MCP v2.1.0 and orchestrator v7.4.2.
+
+### Changed
+
+- **Daily release validation.** Move the scheduled Bicep and Terraform
+  validation from 09:00 to 11:00 UTC to avoid the observed Saturday peering
+  cleanup window. Daily resource cleanup remains at 06:00 UTC.
 
 ### Fixed
 
@@ -28,6 +34,15 @@
   different indexing and vector policies, and omit unset nested index members.
 - **Container Apps without ingress (Bicep).** Publish no endpoint for an app
   without ingress, matching Terraform, instead of `https://IngressDisabled`.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.1.0 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.4.2 |
+| agent-app-ingestion | v3.1.13 |
 
 ## [v7.6.2] - 2026-12-22
 
