@@ -8,6 +8,12 @@
   route Orchestrator and MCP model calls through a new or existing Gateway.
   Direct routing stays the default. Pin MCP v2.1.0 and orchestrator v7.4.2.
 
+### Changed
+
+- **Daily release validation.** Move the scheduled Bicep and Terraform
+  validation from 09:00 to 11:00 UTC to avoid the observed Saturday peering
+  cleanup window. Daily resource cleanup remains at 06:00 UTC.
+
 ### Fixed
 
 - **Resilient RAI blocklist setup.** Retry transient Azure failures of the
