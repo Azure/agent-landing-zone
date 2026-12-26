@@ -28,4 +28,4 @@ PyYAML==6.0.5
 
 # native Terraform metadata declaration inspection
 
-python-hcl2==8.2.0
+python-hcl2==8.3.0
