@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v7.7.0] - 2026-12-26
 
 ### Added
 
@@ -28,6 +28,15 @@
   different indexing and vector policies, and omit unset nested index members.
 - **Container Apps without ingress (Bicep).** Publish no endpoint for an app
   without ingress, matching Terraform, instead of `https://IngressDisabled`.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.1.0 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.4.2 |
+| agent-app-ingestion | v3.1.13 |
 
 ## [v7.6.2] - 2026-12-22
 
