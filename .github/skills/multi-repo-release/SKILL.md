@@ -52,7 +52,9 @@ issue-reference and documentation rules.
 11. A maintainer's merge of a qualified `release/X.Y.Z` PR authorizes
     `.github/workflows/publish-release.yml` to create the tag and pre-release
     after the merged commit's Quality gate succeeds. Check that the release
-    notes identify the verified included PRs and issues. If the workflow fails,
+    notes identify the verified included PRs and issues. Issues referenced
+    only by spec-only or ADR-only PRs are planned, not delivered, and are
+    omitted. If the workflow fails,
     inspect the run and existing tag and release before any explicitly
     approved manual recovery. Never publish directly as Latest.
 12. Dispatch `.github/workflows/release-validation.yml` with `release_tag=vX.Y.Z`
