@@ -8,7 +8,7 @@
       "name": "mcp",
       "kind": "containerapp",
       "path": "mcp",
-      "source": { "commit": "2219436035d1eedb02c730dc7fdb1b1eaeed613e" },
+      "source": { "commit": "33e85c1c169c6c45f27c6411bfa4beb4d39b26a7" },
       "profiles": [],
       "egress": [
         {
@@ -33,7 +33,7 @@
       "name": "orchestrator",
       "kind": "containerapp",
       "path": "orchestrator",
-      "source": { "commit": "b815b2d466989f4c66ce11dc0de5ec325b31e46c" },
+      "source": { "commit": "6a947a1c25ae204be8696641ed0233caf04090ff" },
       "profiles": ["model-user", "retrieval-reader"],
       "egress": [
         {
@@ -49,7 +49,7 @@
       "name": "ingestion",
       "kind": "containerapp",
       "path": "ingestion",
-      "source": { "commit": "0625c895d571ee4cdd8aece12cb016da60c4cacb" },
+      "source": { "commit": "25af7dbdace3c8094dbac38e7653a03bb3c090e5" },
       "profiles": ["model-user", "conversation-store", "ingestion-writer"],
       "egress": [
         {
