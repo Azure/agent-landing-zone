@@ -13,12 +13,26 @@
 - **Security dependency updates.** Pin orchestrator v7.4.2 (patched Vite,
   es-toolkit and postcss-selector-parser) and ingestion v3.1.13 (patched
   pypdf and frontend dependencies).
-- **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
-  reasoning and answer parts without aborting valid response streams.
 - **Terraform Cosmos containers with MCP NL2SQL.** Plan containers with
   different indexing and vector policies, and omit unset nested index members.
 - **Container Apps without ingress (Bicep).** Publish no endpoint for an app
   without ingress, matching Terraform, instead of `https://IngressDisabled`.
+
+## [v7.6.2] - 2026-12-22
+
+### Fixed
+
+- **Hosted reasoning streams.** Pin orchestrator v7.3.1 to preserve distinct
+  reasoning and answer parts without aborting valid response streams.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.0.7 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.3.1 |
+| agent-app-ingestion | v3.1.12 |
 
 ## [v7.6.1] - 2026-12-17
 
