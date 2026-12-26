@@ -204,7 +204,7 @@ def add_ai_foundry_account_api_key_to_key_vault(
 # ── Blocklist Logic ──────────────────────────────────
 def blocklist_failure_mode() -> str:
     """Return how transient blocklist failures are handled; ``auto`` by default."""
-    mode = (os.environ.get(BLOCKLIST_FAILURE_MODE_ENV) or "auto").strip().lower()
+    mode = os.environ.get(BLOCKLIST_FAILURE_MODE_ENV, "auto").strip().lower()
     if mode not in BLOCKLIST_FAILURE_MODES:
         logging.error(
             "❗️ %s must be one of %s; got %r.",
@@ -220,16 +220,21 @@ def is_transient(error: Exception) -> bool:
         return True
     if not isinstance(error, HttpResponseError):
         return False
-    status = error.status_code or 0
-    code = getattr(getattr(error, "error", None), "code", None)
-    return status in (408, 429) or (status >= 500 and status not in (501, 505)) or code in TRANSIENT_ERROR_CODES
+    status = error.status_code
+    if status is not None:
+        return status in (408, 429) or (500 <= status < 600 and status not in (501, 505))
+    return getattr(error.error, "code", None) in TRANSIENT_ERROR_CODES
 
 
 def describe(error: Exception) -> str:
+    # Service messages can echo a customer's blocklist pattern into the public transcript.
+    if isinstance(error, HttpResponseError):
+        code = getattr(error.error, "code", None) or type(error).__name__
+        return f"HTTP {error.status_code}: {code}" if error.status_code else code
+    if isinstance(error, (ServiceRequestError, ServiceResponseError)):
+        return type(error).__name__
     lines = str(error).strip().splitlines()
-    first = lines[0] if lines else type(error).__name__
-    status = getattr(error, "status_code", None)
-    return f"HTTP {status}: {first}" if status else f"{type(error).__name__}: {first}"
+    return f"{type(error).__name__}: {lines[0]}" if lines else type(error).__name__
 
 
 def retry_transient(operation: Callable[[], T], description: str, sleep: Callable[[float], None]) -> T:
@@ -304,6 +309,24 @@ def sync_blocklist(client: CognitiveServicesManagementClient, resource_group: st
         ).result()
 
 
+def blocklist_exists(
+    client: CognitiveServicesManagementClient, resource_group: str, account_name: str, bl_name: str,
+) -> bool:
+    """Confirm the named list, not a missing parent or an incomplete response."""
+    try:
+        existing = client.rai_blocklists.get(resource_group, account_name, bl_name)
+    except ResourceNotFoundError as error:
+        # The SDK maps every 404 to this exception, including ParentResourceNotFound.
+        if error.status_code == 404 and getattr(error.error, "code", None) in (
+            None, "NotFound", "ResourceNotFound", "RaiBlocklistNotFound", "BlocklistNotFound",
+        ):
+            return False
+        raise
+    if not existing or not existing.name or existing.name.casefold() != bl_name.casefold():
+        raise ValueError("Azure did not return the requested blocklist.")
+    return True
+
+
 def configure_blocklist(
     client: CognitiveServicesManagementClient,
     resource_group: str,
@@ -329,7 +352,8 @@ def configure_blocklist(
     except Exception as error:
         failure = error
     terms = configured_terms(bl_def)
-    if not is_transient(failure) or mode == "fail" or (mode == "auto" and terms):
+    allow_warning = mode == "warn" or (mode == "auto" and terms == 0)
+    if not is_transient(failure) or not allow_warning:
         logging.error(f"❗️ Blocklist configuration failed: {describe(failure)}")
         if is_transient(failure) and mode == "auto" and terms:
             logging.error(
@@ -339,13 +363,10 @@ def configure_blocklist(
             )
         sys.exit(1)
     try:
-        retry_transient(
-            lambda: client.rai_blocklists.get(resource_group, account_name, bl_name),
+        exists = retry_transient(
+            lambda: blocklist_exists(client, resource_group, account_name, bl_name),
             f"Blocklist {bl_name} confirmation", sleep,
         )
-        state: BlocklistState = "preserved"
-    except ResourceNotFoundError:
-        state = "not-applied"
     except Exception as error:
         logging.error(
             "❗️ Blocklist configuration failed (%s) and its current state could not be "
@@ -353,6 +374,7 @@ def configure_blocklist(
             "service recovers.", describe(failure), describe(error),
         )
         sys.exit(1)
+    state: BlocklistState = "preserved" if exists else "not-applied"
     attempts = len(BLOCKLIST_RETRY_DELAYS_SECONDS) + 1
     if state == "preserved":
         effect = (
@@ -390,10 +412,12 @@ def configure_policy(client: CognitiveServicesManagementClient, resource_group: 
         comp_bl = props.pop("completionBlocklists", [])
         for x in prompt_bl: x["source"] = "Prompt"
         for x in comp_bl: x["source"] = "Completion"
-        props["customBlocklists"] = [
-            x for x in prompt_bl + comp_bl
+        blocklists = [
+            x for x in prompt_bl + comp_bl + props.pop("customBlocklists", [])
             if include_blocklist or x.get("blocklistName") != bl_name
         ]
+        if blocklists:
+            props["customBlocklists"] = blocklists
         # Normalize casing
         for f in props.get("contentFilters", []):
             if "allowedContentLevel" in f:
