@@ -6,14 +6,16 @@ description: "Implementation tasks for native Azure AI Gateway model routing"
 
 **Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md),
 [data-model.md](data-model.md), [Gateway contract](contracts/gateway-contract.md),
-and [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md),
+[ADR-0027](../../docs/adr/ADR-0027-architecture-subnet-layout.md),
+[ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md), and
 [ADR-0050](../../docs/adr/ADR-0050-ai-gateway-owned-resource-cleanup.md).
 
 **Gate**: This package is specification-only. Do not start implementation
 until its spec-only PR is reviewed and merged. Do not open a PR without an
 explicit request. Do not deploy or run Azure validation without explicit
-authorization. Private ingress remains blocked pending authoritative
-Gateway-specific evidence.
+authorization. Private ingress requires the subscription feature. Private
+Hosted connectivity remains unverified. T001-T035 describe the original
+work; the proposed amendment starts at T036.
 
 ## Phase 1: Setup
 
@@ -74,8 +76,8 @@ Gateway-specific evidence.
 - [X] T024 [US5] Keep private ingress and private end-to-end tests blocked in `specs/009-optional-ai-gateway/quickstart.md` until official Gateway-specific endpoint/DNS prerequisites are available. (Superseded by T032-T034 after the 2026-12-22 amendment.)
 - [X] T032 [US5] Implement private ingress for `new` mode under network isolation in `infra/bicep/modules/ai-gateway/gateway.bicep`, `config/deployment/ai_gateway_lifecycle.py` and `infra/terraform/main.ai_gateway.tf`: public access disabled, Gateway-owned endpoint and DNS, policy-managed DNS variant, required backend subnet, and the `AllowPrivateEndpoints` feature gate.
 - [X] T033 [P] [US5] Add provider and lifecycle tests for the private shape, policy-managed DNS, feature gate, missing subnet and stack ownership of private ingress in `infra/terraform/tests/ai_gateway.tftest.hcl`, `infra/tests/contracts/Test-AiGatewayContract.ps1`, `tests/test_ai_gateway.py` and `tests/test_ai_gateway_lifecycle.py`.
-- [X] T035 [US5] Accept an existing Gateway private DNS zone through the environment-only `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID` in `config/deployment/ai_gateway.py`, `config/deployment/ai_gateway_lifecycle.py`, `config/deployment/terraform_inputs.py`, `infra/bicep/modules/ai-gateway/gateway.bicep` and `infra/terraform/main.ai_gateway.tf`, with resolver, lifecycle, input and Terraform tests.
 - [ ] T034 [US5] Validate private ingress live per quickstart step 7 once `Microsoft.Network/AllowPrivateEndpoints` is approved on the validation subscription. (Deferred by maintainer on 2026-12-22. Deliver the private ingress implementation with its Azure feature gate intact; live validation is a separate follow-up.)
+- [X] T035 [US5] Accept an existing Gateway private DNS zone through the environment-only `EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID` in `config/deployment/ai_gateway.py`, `config/deployment/ai_gateway_lifecycle.py`, `config/deployment/terraform_inputs.py`, `infra/bicep/modules/ai-gateway/gateway.bicep` and `infra/terraform/main.ai_gateway.tf`, with resolver, lifecycle, input and Terraform tests.
 
 ## Phase 7: User Story 4 - Govern usage and investigate calls (P2)
 
@@ -94,6 +96,40 @@ Gateway-specific evidence.
 - [ ] T030 Record exact compatible component commits/tags and acceptance evidence in `specs/009-optional-ai-gateway/research.md`; update compatible pins in `manifest.json` only after acceptance evidence is complete, and do not publish or deploy. (Released pins MCP `v2.1.0` and Orchestrator `v7.4.2` (security update over the Gateway-capable `v7.4.0`) are recorded and pinned. Integrated live acceptance is blocked in the validation subscription by a management-group Key Vault and Storage network policy and by the pending private endpoint feature. See research.md. Provider defects found during the attempt are fixed in #1099.)
 - [X] T031 Obtain explicit authorization before any live Azure validation; record private ingress as blocked in `specs/009-optional-ai-gateway/quickstart.md` until its authoritative evidence gate is resolved.
 
+## Phase 9: US5 amendment - Allocate private egress on demand (P1)
+
+**Goal**: Provision the required subnet without a manual ID on fresh managed networks.
+
+**Independent Test**: With prior state, exercise off → private `new` → retry → off → re-enable. Expect zero, one, one, one and one managed allocations with the same ID once created. Supplied and legacy resources are unchanged.
+
+- [ ] T036 [P] [US5] Cover managed, disabled, external and retained selection, invalid inputs, legacy collisions and provider-confirmed scope/permission failures for supplied IDs in `tests/test_ai_gateway.py`, `tests/test_deployment_inputs.py` and `tests/test_subnet_provider_preflight.py`.
+- [ ] T037 [P] [US5] Cover allocation, effective first-request ID, distinct PEs, NSG and retention in `infra/tests/contracts/Test-SubnetLayoutContract.ps1`, `infra/tests/contracts/Test-SubnetConditionalReferencesContract.ps1`, `infra/tests/contracts/Test-AiGatewayContract.ps1`, `infra/terraform/tests/networking.tftest.hcl` and `infra/terraform/tests/ai_gateway.tftest.hcl`.
+- [ ] T038 [US5] Resolve `GatewaySelection.backendSubnet` and `GatewaySelection.ownershipMode` per [data-model.md](data-model.md) in `config/deployment/ai_gateway.py` and `config/deployment/composition.py`. Separate external ID, managed intent and retained ownership across retries in `config/deployment/ai_gateway_lifecycle.py` and both `scripts/preProvision.*` and `scripts/postProvision.*` variants.
+- [ ] T039 [P] [US5] Align native delegation, region, provider-supported subscription scope, address, existing VNet and NSG checks in `scripts/Invoke-RegionalPreflight.ps1`, `scripts/infra/Invoke-PreflightChecks.ps1` and `infra/tests/scripts/Invoke-PreflightChecks.Tests.ps1`. Remove APIM-only prerequisites from new installations.
+- [ ] T040 [P] [US5] Gate native subnet and NSG allocation and retention in `infra/bicep/main.bicep`, `infra/bicep/modules/networking/ai-gateway-nsg.bicep` and `infra/bicep/modules/validation/subnet-layout.bicep`; pass verified egress to both stack passes in `config/deployment/ai_gateway_lifecycle.py`. Update affected compiled contract normalizations.
+- [ ] T041 [P] [US5] Keep selection plan-known, retain managed keys and use the real subnet dependency for Gateway creation in `infra/terraform/variables.tf`, `infra/terraform/main.networking.tf` and `infra/terraform/main.ai_gateway.tf`. Preserve provider lock and module pins.
+
+## Phase 10: US6 - Route Hosted inference and drain old callers (P1)
+
+**Goal**: Support single and dual publications without requiring an Orchestrator Container App.
+
+**Independent Test**: Simulate two grants, failed second publication, retry, recreation and read-only administrator access. Verify all-user drain or blocked cleanup and zero direct requests on enabled failures.
+
+- [ ] T042 [P] [US6] Add first-deploy, grant scope, `both`, partial retry, no MCP, mixed callers, paging, visibility and interrupted drain cases to `tests/test_hosted_access.py`, `tests/test_hosted_deploy_hooks.py` and `tests/test_ai_gateway_lifecycle.py`.
+- [ ] T043 [P] [US6] Add Orchestrator regressions only for both hosts, token audience, endpoint, Search rejection and zero direct fallback on authentication or network failure in `Azure/agent-app-orchestrator/tests/test_native_runtime.py`.
+- [ ] T044 [US6] Remove only the host restriction in `Azure/agent-app-orchestrator/src/native/config.py`; retain the Search restriction and existing model-client selection. Implement only after T043 passes in the separate Orchestrator repository change.
+- [ ] T045 [P] [US6] Add offline regressions in `tests/test_deployment_inputs.py` for FR-028 and SC-014: reject Hosted with a new or existing private Gateway, or an existing Gateway with unknown network status, before route mutation; allow public Hosted and private Container Apps.
+- [ ] T046 [US6] Validate Hosted names, prerequisites and effective Search settings in `config/deployment/composition.py` before route changes. Respect [data-model.md](data-model.md) fields `GatewaySelection.aiGatewayEnabled`, `GatewaySelection.runtimeConfigurationMode`, `GatewaySelection.legacyType`, `GatewaySelection.endpoint` and `GatewaySelection.resourceId`. Read `publicNetworkAccess` for existing Gateways and enforce the fail-closed regression from T045.
+- [ ] T047 [US6] Authorize each verified publication or report administrator grants in `config/deployment/hosted_access.py` and `config/deployment/native_deploy.py`. Reconcile existing publications before configuration publication for both providers in `config/deployment/ai_gateway_lifecycle.py`.
+- [ ] T048 [US6] Implement the [data-model.md](data-model.md) route transition and `GatewaySelection.cleanupOwnership` checks in `config/deployment/ai_gateway_lifecycle.py`, `scripts/preProvision.ps1` and `scripts/preProvision.sh`. Resume partial drains before any deletion, verify fresh callers on activation and scope manual confirmation to the current disablement.
+
+## Phase 11: Amendment integration
+
+- [ ] T049 [P] Update `Azure/AI-Landing-Zones/docs/agent-landing-zone/native-ai-gateway.md`, `hosted-agents.md`, `configuration.md` and affected network pages. Use the release gate in [plan.md](plan.md).
+- [ ] T050 [P] [US5] Correct `Azure/AI-Landing-Zones/docs/architecture/media/AI-Landing-Zones-reference-architectures.drawio` and `docs/media/runbooks/native-ai-gateway.svg`; satisfy FR-027 and SC-013 by verifying two distinct private endpoints, Gateway egress through `ai-gateway-subnet`, the Hosted/private reachability blocker, and no APIM reservation on the native path. Do not draw Hosted connected to the private Gateway. Re-export both native diagrams and synchronize site references, `media/AI-Landing-Zone-without-platform.png` and `README.md`; preserve the engineering workflow diagram.
+- [ ] T051 Run the focused matrix in [quickstart.md](quickstart.md), including PowerShell/shell and both providers, Orchestrator, the private Hosted fail-closed regression for SC-014, and the unchanged `Azure/agent-app-mcp/tests/test_models_runtime.py`. Record exact component compatibility and unverified scenarios in `specs/009-optional-ai-gateway/research.md`.
+- [ ] T052 After compatible component publication and verification, align `manifest.json`, `app-definition.json`, `infra/tests/contracts/fixtures/incorporated-foundation-normalization.json` and `CHANGELOG.md` under Unreleased. Do not tag or publish in the implementation change.
+
 ## Dependencies and execution order
 
 - T001-T003 establish current versions, owners, documentation, and capability
@@ -109,11 +145,20 @@ Gateway-specific evidence.
 - US2 creates or validates the Gateway. US3 consumes the shared contract;
   chat and embedding operations are independently gated. Foundry IQ and
   MCP/Toolbox remain regression-tested unchanged flows.
-- US5 does not create or alter subnets. Private ingress is delivered behind
+- Original US5 accepted supplied subnets only. Private ingress is delivered behind
   the documented Azure subscription feature gate. T034 remains open for
   live evidence and does not block the rest of the implementation.
 - T027-T031 depend on the applicable implementation and offline checks.
   Live validation remains a separate authorization gate.
+- After amendment merge, T036 and T037 precede T038, then T039-T041
+  can proceed together. T042 and T043 are independent of network work.
+  T044 follows T043 in the separate Orchestrator repository change. T045
+  requires T038 and T042; T046 follows T045. T047 and T048 follow T040 and
+  T046 in order. T049 and T050 can proceed together against the agreed
+  contract. T051 requires both stories and T052 depends on T051 and the
+  component release.
+  The first increment is managed private activation and retention in both
+  providers. Do not enable Hosted in the umbrella before both stories pass.
 
 ## Parallel examples
 

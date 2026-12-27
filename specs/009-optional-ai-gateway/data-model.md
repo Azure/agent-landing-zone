@@ -12,13 +12,27 @@ coordinated implementation review.
 | `GatewaySelection.ownershipMode` | Enum `new` or `existing` when enabled. Ignored when disabled; prior ownership state determines cleanup. |
 | `GatewaySelection.endpoint` | Required for `existing`; validate correspondence and configured model routes without mutation. |
 | `GatewaySelection.resourceId` | Required for `existing`; validate that it identifies the same native Gateway as `endpoint`. |
-| `GatewaySelection.backendSubnet` | `backend.subnet` is relevant only for private Gateway-to-backend connectivity. If supplied, it must be delegated to `Microsoft.App/environments` and be in the Gateway region. Do not infer a CIDR size. |
-| `GatewaySelection.runtimeConfigurationMode` | `appConfig`, `containerEnv`, or `none` per the existing platform contract. Support only a secure equivalent; fail explicitly if required settings cannot be provided securely. |
+| `GatewaySelection.backendSubnet` | Effective ID for `new` only: validated external reference or foundation allocation. Required for private `new`, independent of the PE subnet. |
+| `GatewaySelection.runtimeConfigurationMode` | Enabled Gateway routing requires `appConfig`. Reject other modes before route changes. |
 | `GatewaySelection.legacyType` (`AI_GATEWAY_TYPE`) | Any supplied value is invalid and fails with an actionable migration message. It is not translated. |
 | `GatewaySelection.cleanupOwnership` | Prior Terraform state or the dedicated Bicep deployment stack proves Gateway ownership. Names or tags alone are insufficient to authorize deletion. Agent LZ creates verified least-privilege caller/backend role assignments on enable and does not explicitly delete them on disable; stale assignments may require operator cleanup. |
 
 Do not add sensitive values to selection or metadata. APIM service is not an
-Agent LZ Gateway type. No subnet is created, redelegated, or altered.
+Agent LZ Gateway type. An existing APIM reservation is never an outbound allocation.
+
+## Durable lifecycle state
+
+| Entity | Identity and transitions |
+|---|---|
+| Outbound allocation | Bind environment, provider, subscription, VNet, subnet name, prefix and NSG. Absent → creation intent → verified managed ID → retained → reused. Record intent before apply and reconcile partial creation against provider ownership on retry. A supplied ID is a read-only reference, not a managed allocation. Never copy a managed ID back into `AI_GATEWAY_BACKEND_SUBNET_ID`. |
+| Hosted publication | Scope by project, publication name, published version and verified runtime principal. `both` has two records. Absence before first deployment is distinct from an inaccessible publication or invalid identity. Reconcile each principal, role and scope independently. |
+| Route transition | Bind a pending drain to the prior Gateway, published caller set and intended route before updating settings. Pending → configuration verified → old compute stopped or explicitly confirmed → cleanup eligible. Resume pending work on retry, even with a false flag. A stale confirmation cannot authorize a different transition. |
+
+Resolve conflicts before mutation. If a previous deployment lacks trustworthy
+ownership evidence, preserve its resources and require explicit recovery.
+Store only non-secret identifiers and progress, never bearer tokens or
+conversation content. Do not use the removal of a Gateway as a signal to
+release the network allocation.
 
 ## Model route
 
@@ -46,12 +60,12 @@ them off.
 
 | Transition | Required result |
 |---|---|
-| disabled to disabled | Preserve direct model behavior. Create no Gateway. If a prior `new` deployment remains in provider ownership state, finish its scoped cleanup idempotently. |
+| disabled to disabled | Preserve direct model behavior. Create no Gateway. Resume any prior drain before finishing scoped cleanup idempotently. |
 | disabled to new | Provision only after prerequisites and ownership are established. |
 | disabled to existing | Verify an administrator-configured Gateway without changing it. |
-| enabled `new` to disabled | Restore direct model routing first, then remove only the Agent LZ-owned Gateway. Do not explicitly delete its role assignments; identify and document any stale assignments for operator cleanup. Preserve all Foundry accounts/deployments, resource groups, networks, subnets, private endpoints, and unrelated role assignments. |
+| enabled `new` to disabled | Restore direct routing and drain old callers before removing the owned Gateway and its resources. Retain the outbound allocation, Foundry, resource groups, unrelated PEs and role assignments. Report stale grants for operator cleanup. |
 | enabled `existing` to disabled | Stop Gateway model calls and preserve the administrator-owned Gateway and its access unchanged. |
-| enabled `new` to `existing` | Remove only the prior Agent LZ-owned Gateway; do not explicitly delete its role assignments. Validate and use the administrator-owned Gateway without mutation. |
+| enabled `new` to `existing` | Validate the destination, confirm old callers have left the previous route, and remove only the prior owned Gateway resources. Retain network and grants. Never use a direct route to mask an enabled failure. |
 | partial cleanup failure | Keep direct routing selected, report the failed owned resource, and allow an idempotent retry. Never broaden cleanup or infer ownership. |
 | existing Gateway route update | Verify administrator-owned routes without changing the Gateway or its network. |
 | retry | Report actual progress and retry safely without adopting or changing an unowned Gateway. |
