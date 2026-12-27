@@ -727,3 +727,54 @@ earlier stack and Terraform harness evidence above remains the live evidence
 for Gateway creation, RBAC, model calls, telemetry and disable ordering. The
 standard release validation keeps the Gateway disabled, so it covers the
 default direct route with both providers.
+
+## Proposed Hosted and network amendment (2026-12-27)
+
+The earlier findings describe the original implementation. The decisions
+below apply to the proposed extension, not a new live acceptance run.
+
+### Publication identity
+
+**Decision:** Use the [Hosted instance identity](https://learn.microsoft.com/azure/foundry/agents/how-to/manage-hosted-agent#retrieve-the-agent-identity-for-role-assignments)
+and the [Gateway caller role and audience](https://azure.github.io/aigateway/labs/11-entra-rbac/).
+Reconcile prior publications at provision and new identities at deployment.
+
+**Rationale:** `native_deploy.deploy_hosted` already discovers each runtime
+principal after publishing. The pinned Orchestrator `v7.4.2` rejects Hosted
+in `src/native/config.py`, but `model_client` already selects by routing
+configuration. MCP `v2.1.0` selects NL2SQL inference independently of host.
+
+**Alternatives:** Granting the project principal authorizes the wrong caller.
+Requiring a Container App or pre-existing identity prevents first deployment.
+
+### Route changes
+
+**Decision:** Use [Hosted session management](https://learn.microsoft.com/azure/foundry/agents/how-to/manage-hosted-sessions)
+to enumerate and stop old compute on disable. Require evidence of
+[cross-user visibility](https://learn.microsoft.com/azure/foundry/agents/how-to/manage-hosted-sessions#view-and-manage-sessions-across-users).
+
+**Rationale:** The Orchestrator treats route settings as structural. The
+current `prepare` returns early on a false flag, so a failed drain needs a
+durable record before the first configuration write.
+
+**Alternatives:** Republishing alone does not attest to old sessions.
+Operator confirmation is a recovery path, not evidence of automatic success.
+
+### Outbound allocation
+
+**Decision:** Separate [private ingress](https://ai.gateway.azure.com/docs/networking/private-endpoints)
+from [dedicated outbound integration](https://ai.gateway.azure.com/docs/networking/vnet).
+Use a managed allocation on first private activation or an explicit compatible ID.
+
+**Rationale:** [Hosted egress](https://learn.microsoft.com/azure/foundry/agents/concepts/agents-networking-deep-dive)
+originates from the agent subnet. It targets the Gateway PE, not the
+outbound integration subnet. The [ARM contract](https://learn.microsoft.com/azure/templates/microsoft.apimanagement/2026-11-01/aigateways)
+requires the outbound subnet in the Gateway region with the
+`Microsoft.App/environments` delegation. It does not specify an APIM CIDR.
+
+**Alternatives:** The existing `Microsoft.Web/serverFarms` reservation
+is incompatible. Creating an empty reservation in every installation wastes
+addresses. Selecting by enablement alone risks subnet deletion on disable.
+The compatibility boundary is the existing allocation, not its default name.
+No live check of the preview registration, Hosted routing or session restart
+was performed for this amendment.

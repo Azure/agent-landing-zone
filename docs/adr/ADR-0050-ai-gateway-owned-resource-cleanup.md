@@ -15,7 +15,7 @@ LZ creates required caller/backend role assignments when enabling `new` mode
 but does not explicitly delete them on disable; stale assignments may require
 manual cleanup.
 Administrator-owned Gateways and their access, Foundry accounts and
-deployments, resource groups, networks, subnets, private endpoints, and
+deployments, resource groups, networks, subnets, unrelated private endpoints, and
 unrelated role assignments must remain unchanged. `existing` mode is
 read-only and never deletes the administrator's Gateway.
 
@@ -42,7 +42,7 @@ Prioritized characteristics and measures:
 | Safe ownership | Delete only the Gateway proven to be Agent LZ-owned; never broaden cleanup to role assignments or unrelated resources |
 | Routing continuity | Apply direct routing before deleting a new-mode Gateway; existing mode never changes the admin Gateway |
 | Provider parity | Bicep stack and Terraform state produce the same owned-resource deletion and preserve all unrelated resources |
-| Network integrity | No subnet, VNet, private endpoint, or resource-group mutation |
+| Network integrity | Disablement preserves subnets, VNets, unrelated private endpoints and resource groups |
 | Recovery | Partial cleanup is surfaced and retryable without broadening the deletion scope |
 
 ## Alternatives considered
@@ -122,7 +122,7 @@ whose managed template contains only that Gateway. Required role assignments
 are managed outside the deletion stack. Its unmanage action deletes the
 Gateway and detaches resource groups. The root deployment must not use ARM
 complete mode, and the stack must not contain Foundry, resource-group,
-networking, subnet, private-endpoint, or role-assignment resources.
+shared networking, subnet, unrelated private-endpoint, or role-assignment resources.
 
 Terraform manages the Gateway and required role assignments as separate
 state-owned resources. Disabling destroys only the Gateway and retains the
@@ -137,6 +137,34 @@ cannot be created at verified least-privilege scopes, a provider cannot retain
 assignment state on disable, the deployment stack is out of sync, or the
 Terraform Gateway ownership record is missing, stop and surface the blocker.
 Do not broaden scope or silently claim disablement completed.
+
+### Proposed amendment 2026-12-27: Hosted drain and network retention
+
+The removal set includes the Gateway-owned endpoint and DNS resources from
+[ADR-0046](ADR-0046-optional-ai-gateway.md), not the Foundry endpoint, hub
+zone, shared VNet, outbound subnet or NSG. This distinction supersedes the
+blanket endpoint exclusion above. The [network foundation](ADR-0027-architecture-subnet-layout.md)
+retains managed allocations even when the Gateway is removed.
+
+Identify callers of the previously published route, not just the target
+host and mode. Record a pending transition before changing configuration.
+On disable, verify the direct settings, refresh Container Apps replicas and
+stop old Hosted compute across **all** publications and users, without
+deleting sessions. Confirm completion within the bounded drain window.
+Stopping compute can interrupt in-flight turns. Do not promise resumption.
+
+Publishing a version or changing configuration alone does not prove old
+compute has stopped. Manual-only confirmation would burden every operator.
+Prefer automatic drain; allow explicit confirmation of independently
+verified direct routing for the current transition only. Never infer
+completion from a user-filtered list, a successful MCP restart or a false
+flag. Incomplete visibility, timeout or partial failure blocks the Bicep
+stack deletion and Terraform apply. Resume pending work on retry. A failed
+enabled route is not a request to disable it.
+
+Test mixed callers, multi-user pagination, interrupted disable after the
+configuration write, retries and unchanged network IDs. Reassess if Hosted
+session visibility, stop semantics or configuration reload behavior changes.
 
 ## Consequences
 
@@ -172,7 +200,7 @@ Do not broaden scope or silently claim disablement completed.
    before cleanup. On failure, leave routing disabled, report the remaining
    owned resource, and support a safe retry.
 4. Keep Foundry accounts/deployments, existing/admin-owned Gateways,
-   resource groups, networks, subnets, private endpoints, and unrelated role
+   resource groups, networks, subnets, unrelated private endpoints and role
    assignments unchanged.
 5. Coordinate the Orchestrator and MCP NL2SQL contract and central
    documentation. Validate the exact pinned component combination before
@@ -191,7 +219,7 @@ Do not broaden scope or silently claim disablement completed.
 - Configuration tests prove direct settings are active before cleanup and
   that failure to prove Gateway ownership is surfaced without a delete.
 - Provider/lifecycle tests prove Foundry accounts/deployments, resource
-  groups, networks, subnets, private endpoints, and unrelated role
+  groups, networks, subnets, unrelated private endpoints and role
   assignments remain unchanged; stale Gateway-related assignments are
   identified for operator cleanup.
 - Authorized live acceptance verifies deletion and partial-failure retry in
