@@ -24,6 +24,30 @@ def test_disabled_gateway_settings_do_not_call_azure():
     }
 
 
+@pytest.mark.parametrize("network_value", ["", "${NETWORK_ISOLATION}"])
+def test_unset_network_isolation_does_not_break_disabled_gateway_inputs(network_value):
+    selection = resolve_inputs(
+        {"networkIsolation": network_value}, {}, bundled=True,
+        validate_deployment_prerequisites=False,
+    )
+    assert selection["aiGatewayEnabled"] is False
+    assert selection["deployAiGatewaySubnet"] is False
+
+
+@pytest.mark.parametrize("environment", [
+    {"NETWORK_ISOLATION": "invalid"},
+    {"AI_GATEWAY_ENABLED": "true"},
+    {"AI_GATEWAY_MANAGED_SUBNET_ID": "/subscriptions/s/resourceGroups/r/providers/Microsoft.Network/virtualNetworks/v/subnets/g"},
+])
+@pytest.mark.parametrize("network_value", ["", "${NETWORK_ISOLATION}"])
+def test_unknown_network_isolation_remains_invalid_when_required(environment, network_value):
+    with pytest.raises(ValueError, match="NETWORK_ISOLATION"):
+        resolve_inputs(
+            {"networkIsolation": network_value}, environment, bundled=True,
+            validate_deployment_prerequisites=False,
+        )
+
+
 def test_existing_gateway_is_read_only_verified():
     environment = {
         "AI_GATEWAY_ENABLED": "true",

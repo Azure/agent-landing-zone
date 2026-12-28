@@ -328,13 +328,22 @@ def resolve_inputs(
             f"{TELEMETRY_SETTING}=true requires AI_GATEWAY_ENABLED=true and AI_GATEWAY_MODE=new; "
             "existing Gateways keep their owner-managed telemetry."
         )
-    network_isolated = _boolean(
-        _configured(
-            source, environment, parameter="networkIsolation",
-            setting="NETWORK_ISOLATION", default=False,
-        ),
-        "NETWORK_ISOLATION",
+    network_unset = (
+        "NETWORK_ISOLATION" not in environment
+        and source.get("networkIsolation") in ("", "${NETWORK_ISOLATION}")
     )
+    if network_unset:
+        if enabled or (environment.get("AI_GATEWAY_MANAGED_SUBNET_ID") or "").strip():
+            raise ValueError("NETWORK_ISOLATION must be true or false when AI Gateway networking is selected.")
+        network_isolated = False
+    else:
+        network_isolated = _boolean(
+            _configured(
+                source, environment, parameter="networkIsolation",
+                setting="NETWORK_ISOLATION", default=False,
+            ),
+            "NETWORK_ISOLATION",
+        )
     backend_subnet, deploy_gateway_subnet = _outbound_subnet_selection(
         source, environment, enabled=enabled, mode=requested_mode,
         network_isolated=network_isolated,
