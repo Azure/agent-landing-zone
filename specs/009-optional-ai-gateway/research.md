@@ -611,7 +611,7 @@ the group was torn down afterwards. No product deployment was performed.
   stack named `agentlz-aigw-<env>`. Its passes are: Gateway, then role
   assignments outside the stack, then models and aliases. It deletes the stack
   only after proving that every managed resource is under one Gateway ID in
-  the application resource group. With no stack, nothing is deleted; names and
+  the Foundry resource group. With no stack, nothing is deleted; names and
   tags never prove ownership.
 - **Terraform ownership:** Terraform owns the Gateway, provider, models and
   aliases through state. Role assignments use PUT-only
@@ -637,6 +637,19 @@ the group was torn down afterwards. No product deployment was performed.
   verifies read-only that it is delegated only to `Microsoft.App/environments`
   and is in `AZURE_LOCATION`. It is never created, redelegated or changed.
 - `AI_GATEWAY_MODE` defaults to `new`.
+
+## Proposed resource-group ownership amendment
+
+New-mode Gateway resources are owned in the Foundry resource group
+(`AZURE_RESOURCE_GROUP`). This includes the Gateway-only Bicep stack, Gateway,
+Gateway-owned private endpoint, Agent LZ-owned private DNS zone and telemetry
+component. Terraform uses the same Foundry resource-group parent for those
+resources. Subnets stay in the network resource group. For Bicep upgrades, the
+lifecycle checks the old application-resource-group stack, validates its
+managed-resource boundary and requires the old route to be disabled before
+removing it and creating the Foundry-scoped stack. Both old and new stacks, or
+unverified ownership, block cleanup. Existing administrator-managed Gateways
+remain read-only in their original resource group.
 
 ## Live Terraform evidence (state-owned Gateway, eastus2)
 
@@ -687,7 +700,7 @@ deferred private endpoint smoke test is separate from the public `new` and
 
 Both releases have the same trees as the tested candidates.
 
-Orchestrator `v7.4.2` (`6a947a1c25ae204be8696641ed0233caf04090ff`) supersedes `v7.4.0` with dependency security updates only. It descends directly from `v7.4.0` (2 commits, no Gateway change) and its `main` CI passed. The umbrella pins `v7.4.2`.
+Orchestrator `v7.4.2` (`6a947a1c25ae204be8696641ed0233caf04090ff`) superseded `v7.4.0` with dependency security updates only. It descended directly from `v7.4.0` (2 commits, no Gateway change), its `main` CI passed, and the original Gateway release pinned it.
 
 ## Integrated live acceptance attempt (T030, 2026-12-24 to 2026-12-25)
 
@@ -754,11 +767,27 @@ to enumerate and stop old compute on disable. Require evidence of
 [cross-user visibility](https://learn.microsoft.com/azure/foundry/agents/how-to/manage-hosted-sessions#view-and-manage-sessions-across-users).
 
 **Rationale:** The Orchestrator treats route settings as structural. The
-current `prepare` returns early on a false flag, so a failed drain needs a
-durable record before the first configuration write.
+shared lifecycle records the prior host and publication names in the
+`AI_GATEWAY_DRAIN_STATE` App Configuration key before publishing direct
+routing. It pages through each Hosted publication's sessions, stops active
+sessions, verifies terminal compute states and rechecks the session list.
+Interrupted drains resume from the durable record, which is cleared only after
+post-provision Gateway reconciliation succeeds. The existing PowerShell and
+shell pre-provision hooks both invoke this shared module, so no hook-specific
+branch is needed.
 
-**Alternatives:** Republishing alone does not attest to old sessions.
-Operator confirmation is a recovery path, not evidence of automatic success.
+**Alternatives:** Republishing or stopping a snapshot of sessions alone does
+not prevent new sessions from starting. Operator confirmation is required on
+a retry of the recorded Hosted transition after independently verifying
+that callers no longer use the previous Gateway.
+
+**Validation boundary:** These are offline tests with a mocked session API.
+Cross-user session visibility, the provisioner identity's `Foundry User`
+permissions, and the observed status after stopping a real session remain
+unverified until a separately authorized minimal live test. A list, stop,
+status, pagination or timeout error blocks Gateway cleanup without independent
+operator confirmation. An unverified App Configuration write blocks cleanup
+even with confirmation.
 
 ### Outbound allocation
 
@@ -778,3 +807,32 @@ addresses. Selecting by enablement alone risks subnet deletion on disable.
 The compatibility boundary is the existing allocation, not its default name.
 No live check of the preview registration, Hosted routing or session restart
 was performed for this amendment.
+
+### Offline implementation evidence
+
+- ALZ: focused Python regressions cover Hosted bootstrap, existing-mode
+  read-only access, first Bicep provision without MCP, route readback,
+  host/mode changes, mixed callers, and partial drain retries. The PowerShell
+  preflight suite, three focused Bicep contracts, scoped graph normalization,
+  and 251 Terraform mock scenarios passed. Neither provider was deployed.
+- Orchestrator: [v7.5.0](https://github.com/Azure/agent-app-orchestrator/releases/tag/v7.5.0)
+  is pinned at `32e9614d5e64d54c996d7ef4f8bac441ba20260f`. Its published
+  configuration removes the Hosted restriction while retaining the Search
+  guard. [The release PR](https://github.com/Azure/agent-app-orchestrator/pull/526)
+  includes Hosted support and records 1,317 component tests and 12 subtests
+  passed, with one optional cross-component UI test skipped. The earlier
+  candidate passed 32 focused Gateway tests and 291 native runtime tests (one
+  skipped), including no-direct-fallback coverage. This is not integrated
+  live Gateway acceptance.
+- MCP: the component and `v2.1.0` pin are unchanged. The published tag was
+  verified against the manifest commit. Its [Gateway PR](https://github.com/Azure/agent-app-mcp/pull/129)
+  passed its Python and quality CI. The local focused test did not start:
+  the local MCP SDK is incompatible, and restoring the published dependency
+  set failed on a TLS handshake to the package host.
+- After the v7.5.0 pin, 372 focused ALZ tests and 136 subtests passed;
+  seven cross-component binding tests were skipped because their real
+  checkouts and dependencies were unavailable. Release and application
+  contracts passed 109 tests and 115 subtests. Terraform passed 251 mock
+  scenarios; scoped Bicep graph normalization rejected 114 graph and 135
+  subnet/Basic/native-delta mutations. These offline checks do not establish
+  deployed provider parity or live inference.

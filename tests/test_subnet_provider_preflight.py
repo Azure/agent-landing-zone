@@ -37,6 +37,7 @@ function Invoke-AzJson {
     param([string[]]$Arguments)
     if (($Arguments[0..1] -join ' ') -ne 'provider show') { throw 'Unexpected Azure operation.' }
     $script:Calls += ($Arguments -join ' ')
+    if ($env:SUBNET_REGISTRATION -eq 'Forbidden') { throw 'The provider registration query was denied.' }
     return @{ registrationState = $env:SUBNET_REGISTRATION }
 }
 $parameters = Get-Content $env:SUBNET_PARAMETERS -Raw | ConvertFrom-Json
@@ -78,7 +79,7 @@ class SubnetProviderPreflightTests(unittest.TestCase):
         result = self.run_check({"networkIsolation": True})
         self.assertEqual(0, result["failures"])
         self.assertEqual(2, len(result["calls"]))
-        for namespace, call in zip(("Microsoft.PowerPlatform", "Microsoft.Web"), result["calls"]):
+        for namespace, call in zip(("Microsoft.PowerPlatform", "Microsoft.App"), result["calls"]):
             self.assertIn(f"--namespace {namespace}", call)
             self.assertIn("--subscription workload-sub", call)
 
@@ -97,7 +98,7 @@ class SubnetProviderPreflightTests(unittest.TestCase):
                 })
                 self.assertEqual(int(power) + int(gateway), len(result["calls"]))
                 self.assertEqual(power, any("Microsoft.PowerPlatform" in c for c in result["calls"]))
-                self.assertEqual(gateway, any("Microsoft.Web" in c for c in result["calls"]))
+                self.assertEqual(gateway, any("Microsoft.App" in c for c in result["calls"]))
 
     def test_byo_uses_network_subscription_and_cache_is_subscription_specific(self) -> None:
         result = self.run_check({
@@ -118,6 +119,12 @@ class SubnetProviderPreflightTests(unittest.TestCase):
         self.assertEqual([], missing["calls"])
         unregistered = self.run_check({"networkIsolation": True}, registration="NotRegistered")
         self.assertEqual(2, unregistered["failures"])
+
+    def test_gateway_delegation_provider_permission_failure_fails_closed(self) -> None:
+        result = self.run_check({"networkIsolation": True}, registration="Forbidden")
+        self.assertEqual(2, result["failures"])
+        self.assertEqual(2, len(result["calls"]))
+        self.assertTrue(any("Microsoft.App" in call for call in result["calls"]))
 
     def test_no_delegation_writes_do_not_require_provider_target(self) -> None:
         result = self.run_check({

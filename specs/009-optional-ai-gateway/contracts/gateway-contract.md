@@ -69,7 +69,7 @@ For each Hosted publication, verify project and version before using
 `instance_identity.principal_id`. In `new` mode the only added role is
 `AI Gateway Models User` (`a6b68e3d-a1f0-4c60-8678-237c050cf4ea`) on
 `<verified-workload-gateway-id>/workspaces/default`. Verify subscription,
-application resource group and Gateway name. Reconcile by principal, role and
+Foundry resource group and Gateway name. Reconcile by principal, role and
 scope; retry transient propagation errors within a bound. Defer only confirmed
 absence before publication. Do not announce partial success in `both`.
 In `existing` mode report IDs, role and scope to the administrator, with no
@@ -80,11 +80,24 @@ grant writes or deploy-time grant requirement. Denied inference fails closed.
 Before disablement, record all prior callers, including a previous host or
 publication mode. Write and read back `AI_GATEWAY_ENABLED=false` and an empty
 `AI_GATEWAY_ENDPOINT` under `agent-lz`. Restart and verify fresh Container
-Apps replicas. With cross-user management access, page through
+Apps replicas. Persist the transition in `AI_GATEWAY_DRAIN_STATE` before
+changing route settings. For each prior Hosted publication, with cross-user
+management access, page through
 `GET /agents/{name}/endpoint/sessions` for each old Hosted publication.
 Stop old compute via `POST /agents/{name}/endpoint/sessions/{id}:stop`
 without deleting sessions and confirm terminal states. Recheck for remaining
-old compute before cleanup. Stop can interrupt active work.
+old compute before cleanup. Keep the drain record until post-provision
+reconciliation succeeds so a failed provision resumes the same transition.
+Stop can interrupt active work. Because stopping a snapshot of sessions does
+not prevent new sessions from starting, Hosted cleanup also requires the
+operator to independently verify that every publication no longer routes to
+the previous Gateway and set `AI_GATEWAY_DIRECT_ROUTE_CONFIRMED=true` for a
+retry of the recorded transition. Confirmation is not accepted on the first
+attempt of a new Hosted transition. Without confirmation, provisioning stops
+before Gateway cleanup. If the confirmation was already `true` when the
+transition began, set it to `false` and retry first; independently verify the
+current transition, then set it to `true` on a subsequent retry. This prevents
+a previous confirmation from authorizing a later transition.
 
 Missing visibility, partial results, errors or timeout must stop cleanup for
 both providers. Retry the recorded transition, not just the published flag.
@@ -152,6 +165,25 @@ A `new` Gateway exports OpenTelemetry metrics, logs and traces to the workload L
 | Exporter | `aigateways/workspaces/default/telemetryExporters/appinsights`, type `OpenTelemetry`, `payloadCapture=false`, managed-identity audience `https://monitor.azure.com`. Created by the shared post-provision lifecycle for both providers, after the component reports its OTLP endpoints (up to 15 minutes; otherwise provisioning fails with a rerun instruction). Removed with the Gateway. |
 | Identity | Gateway system identity gets Monitoring Metrics Publisher on the managed Data Collection Rule through the role assignment API (the rule's deny assignment blocks template deployments). It is removed with the rule. |
 | Attribution | Entra caller claims `tid`, `oid` (logs, traces, metrics), `appid`, `azp` (logs, traces), plus `gen_ai.request.model`, `gen_ai.operation.name`, status and token usage. Records land in `OTelLogs` and `OTelSpans`; prompts and completions are never captured. |
+
+## Resource-group ownership
+
+For `new` mode, the Gateway, Gateway-owned private endpoint, Agent LZ-owned
+private DNS zone and telemetry component are deployed in the Foundry resource
+group (`AZURE_RESOURCE_GROUP`). The Bicep Gateway-only stack is scoped there.
+The outbound and private-endpoint subnets remain in their configured network
+resource groups. The Bicep role-assignment deployment also runs in the Foundry
+resource group so its existing Gateway reference resolves correctly; the
+assignments retain their own target scopes.
+
+On upgrade from a Bicep stack in the application resource group, discover and
+validate that exact legacy stack, verify the published route is disabled (and
+the Hosted drain confirmation is present when applicable), delete that stack,
+then create the Gateway in the Foundry resource group. If both stacks exist
+or ownership cannot be proven, stop without deleting either. Terraform keeps
+state ownership and plans the equivalent resource-parent change. Existing
+administrator-managed Gateways are not moved or constrained to the Foundry
+resource group.
 
 Record call outcome and supported attribution without sensitive content by
 default. Offline contracts prove behavior of the declared shapes and compiled

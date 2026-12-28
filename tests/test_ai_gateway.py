@@ -24,6 +24,30 @@ def test_disabled_gateway_settings_do_not_call_azure():
     }
 
 
+@pytest.mark.parametrize("network_value", ["", "${NETWORK_ISOLATION}"])
+def test_unset_network_isolation_does_not_break_disabled_gateway_inputs(network_value):
+    selection = resolve_inputs(
+        {"networkIsolation": network_value}, {}, bundled=True,
+        validate_deployment_prerequisites=False,
+    )
+    assert selection["aiGatewayEnabled"] is False
+    assert selection["deployAiGatewaySubnet"] is False
+
+
+@pytest.mark.parametrize("environment", [
+    {"NETWORK_ISOLATION": "invalid"},
+    {"AI_GATEWAY_ENABLED": "true"},
+    {"AI_GATEWAY_MANAGED_SUBNET_ID": "/subscriptions/s/resourceGroups/r/providers/Microsoft.Network/virtualNetworks/v/subnets/g"},
+])
+@pytest.mark.parametrize("network_value", ["", "${NETWORK_ISOLATION}"])
+def test_unknown_network_isolation_remains_invalid_when_required(environment, network_value):
+    with pytest.raises(ValueError, match="NETWORK_ISOLATION"):
+        resolve_inputs(
+            {"networkIsolation": network_value}, environment, bundled=True,
+            validate_deployment_prerequisites=False,
+        )
+
+
 def test_existing_gateway_is_read_only_verified():
     environment = {
         "AI_GATEWAY_ENABLED": "true",
@@ -72,20 +96,24 @@ def test_existing_gateway_endpoint_mismatch_fails_without_mutation():
 
 
 def test_new_gateway_resource_and_identity_are_verified():
+    foundry_resource_id = (
+        f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-foundry/"
+        "providers/Microsoft.ApiManagement/aigateways/gateway"
+    )
     environment = {
         "AI_GATEWAY_ENABLED": "true",
         "AI_GATEWAY_MODE": "new",
         "AI_GATEWAY_NAME": "gateway",
         "AZURE_SUBSCRIPTION_ID": SUBSCRIPTION,
-        "AZURE_RESOURCE_GROUP": "rg-root",
-        "AZURE_APP_RESOURCE_GROUP": "rg-gateway",
+        "AZURE_RESOURCE_GROUP": "rg-foundry",
+        "AZURE_APP_RESOURCE_GROUP": "rg-application",
     }
     calls = []
 
     def run_az(arguments, *, required):
         calls.append(arguments)
         return json.dumps({
-            "id": RESOURCE_ID,
+            "id": foundry_resource_id,
             "type": "Microsoft.ApiManagement/aigateways",
             "hostname": ENDPOINT.removeprefix("https://"),
             "principalId": PRINCIPAL,
@@ -95,27 +123,81 @@ def test_new_gateway_resource_and_identity_are_verified():
         "AI_GATEWAY_ENABLED": "true",
         "AI_GATEWAY_ENDPOINT": ENDPOINT,
     }
-    assert calls[0][3] == RESOURCE_ID
+    assert calls[0][3] == foundry_resource_id
 
 
-def test_private_new_gateway_requires_a_backend_subnet_to_reach_private_foundry():
-    source = {
-        "deployAiFoundry": True,
-        "deployModelDeployments": True,
-        "modelDeploymentList": [
-            {"name": "chat", "canonical_name": "CHAT_DEPLOYMENT_NAME"},
-            {"name": "text-embedding", "canonical_name": "EMBEDDING_DEPLOYMENT_NAME"},
-        ],
-    }
-    environment = {
-        "AI_GATEWAY_ENABLED": "true",
-        "AI_GATEWAY_MODE": "new",
-        "AI_GATEWAY_NAME": "gateway",
-        "NETWORK_ISOLATION": "true",
-    }
+def test_private_new_gateway_requests_managed_backend_subnet_on_first_use():
+    selection = _new_selection(NETWORK_ISOLATION="true")
 
-    with pytest.raises(ValueError, match="NETWORK_ISOLATION=true creates a private Gateway.*AI_GATEWAY_BACKEND_SUBNET_ID"):
-        resolve_inputs(source, environment, bundled=True)
+    assert selection["deployAiGatewaySubnet"] is True
+    assert selection["aiGatewayBackendSubnetId"] == ""
+
+
+@pytest.mark.parametrize("control", ["DEPLOY_SUBNETS", "DEPLOY_AI_GATEWAY_SUBNET"])
+def test_private_new_gateway_fails_when_managed_subnet_creation_is_disabled(control):
+    with pytest.raises(ValueError, match="creation controls|AI_GATEWAY_BACKEND_SUBNET_ID"):
+        _new_selection(NETWORK_ISOLATION="true", **{control: "false"})
+
+
+def test_external_backend_subnet_is_read_only_and_suppresses_managed_allocation():
+    selection = _new_selection(
+        NETWORK_ISOLATION="true",
+        AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID,
+        DEPLOY_AI_GATEWAY_SUBNET="false",
+    )
+
+    assert selection["aiGatewayBackendSubnetId"] == SUBNET_ID
+    assert selection["deployAiGatewaySubnet"] is False
+
+
+def test_retained_managed_subnet_is_reused_without_becoming_an_external_input():
+    selection = _new_selection(
+        NETWORK_ISOLATION="true",
+        AI_GATEWAY_MANAGED_SUBNET_ID=SUBNET_ID,
+    )
+
+    assert selection["deployAiGatewaySubnet"] is True
+    assert selection["aiGatewayBackendSubnetId"] == ""
+
+
+def test_disabled_gateway_retains_a_managed_backend_subnet():
+    selection = resolve_inputs(
+        {},
+        {
+            "AI_GATEWAY_ENABLED": "false",
+            "NETWORK_ISOLATION": "true",
+            "AI_GATEWAY_MANAGED_SUBNET_ID": SUBNET_ID,
+        },
+        bundled=True,
+        validate_deployment_prerequisites=False,
+    )
+
+    assert selection["aiGatewayEnabled"] is False
+    assert selection["deployAiGatewaySubnet"] is True
+
+
+def test_retained_managed_subnet_cannot_be_dropped_by_disabling_network_isolation():
+    with pytest.raises(ValueError, match="requires NETWORK_ISOLATION=true"):
+        resolve_inputs(
+            {},
+            {"AI_GATEWAY_ENABLED": "false", "AI_GATEWAY_MANAGED_SUBNET_ID": SUBNET_ID},
+            bundled=True,
+            validate_deployment_prerequisites=False,
+        )
+
+
+def test_managed_and_external_backend_subnet_selections_conflict():
+    with pytest.raises(ValueError, match="cannot be combined|conflict"):
+        _new_selection(
+            NETWORK_ISOLATION="true",
+            AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID,
+            AI_GATEWAY_MANAGED_SUBNET_ID=SUBNET_ID,
+        )
+
+
+def test_managed_backend_subnet_must_be_a_subnet_id():
+    with pytest.raises(ValueError, match="AI_GATEWAY_MANAGED_SUBNET_ID"):
+        _new_selection(AI_GATEWAY_MANAGED_SUBNET_ID=SUBNET_ID.rsplit("/subnets/", 1)[0])
 
 
 @pytest.mark.parametrize(
@@ -186,6 +268,7 @@ def test_existing_gateway_remains_read_only_without_local_model_deployments():
         "aiGatewayMode": "existing",
         "aiGatewayName": "",
         "aiGatewayBackendSubnetId": "",
+        "deployAiGatewaySubnet": False,
         "existingAiGatewayResourceId": RESOURCE_ID,
         "existingAiGatewayEndpoint": ENDPOINT,
         "aiGatewayPolicyLimits": {

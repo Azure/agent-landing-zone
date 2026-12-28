@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Hosted AI Gateway routing.** Enable native AI Gateway model routing for
+  Hosted Agent publications, with per-publication managed-identity access and
+  no direct fallback. Private Gateway access from Hosted remains blocked until
+  its connectivity is verified. Pin Orchestrator v7.5.0.
+
+### Changed
+
+- **Native Gateway ownership and networking.** Place new workload-owned
+  Gateways and their private endpoint, DNS and telemetry in the Foundry
+  resource group. Allocate a dedicated `ai-gateway-subnet` for private
+  backend connectivity when enabled. Preserve external Gateways and existing
+  network resources; draining and route confirmation precede replacement.
+
 ### Fixed
 
 - **Release issue references.** Exclude issues referenced only by spec-only or

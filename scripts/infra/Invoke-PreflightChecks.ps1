@@ -945,7 +945,7 @@ function Get-SubnetSelection {
         @('deployAcaEnvironmentSubnet', 'acaEnvironmentSubnet', 'aca-environment-subnet', '192.168.1.0/24', 'Microsoft.App/environments', 27, ($envEnabled -or $cosmos)),
         @('deployDevopsBuildAgentsSubnet', 'devopsBuildAgentsSubnet', 'devops-build-agents-subnet', '192.168.3.96/27', '', 28, ($registry -and (Resolve-DeployFlag -P $P -Key 'deployAcrTaskAgentPool' -Default $true))),
         @('deployPowerPlatformSubnet', 'powerPlatformSubnet', 'powerplatform-subnet', '192.168.4.0/24', 'Microsoft.PowerPlatform/enterprisePolicies', 29, $false),
-        @('deployAiGatewaySubnet', 'aiGatewaySubnet', 'ai-gateway-subnet', '192.168.5.0/24', 'Microsoft.Web/serverFarms', 27, $false)
+        @('deployAiGatewaySubnet', 'aiGatewaySubnet', 'ai-gateway-subnet', '192.168.5.0/24', 'Microsoft.App/environments', 29, $false)
     )
     foreach ($d in $definitions) {
         $nameKey = "$($d[1])Name"
@@ -976,9 +976,6 @@ function Test-SubnetRange {
     if ($range.Prefix -gt $Subnet.MaxPrefix) {
         $code = if ($Subnet.Flag -eq 'deployAcaEnvironmentSubnet') { 'ACA_SUBNET_TOO_SMALL' } else { 'SUBNET_TOO_SMALL' }
         Add-Finding -Severity FAIL -Code $code -Message "Subnet '$($Subnet.Name)' ($Cidr) must be /$($Subnet.MaxPrefix) or larger."
-    }
-    elseif ($Subnet.Flag -eq 'deployAiGatewaySubnet' -and $range.Prefix -gt 24) {
-        Add-Finding -Severity WARN -Code 'AI_GATEWAY_SUBNET_BELOW_RECOMMENDED' -Message "AI Gateway subnet '$($Subnet.Name)' ($Cidr) meets /27 minimum; /24 is recommended for scaling."
     }
     if ($Subnet.Flag -eq 'deployAcaEnvironmentSubnet' -and $range.Prefix -in 24, 25, 26, 27 -and
         @(Get-ArrayValue $P['workloadProfiles'] | Where-Object { $_.workloadProfileType -and $_.workloadProfileType -ne 'Consumption' }).Count -gt 0) {
@@ -1063,7 +1060,7 @@ function Test-LocalCidrSanity {
     Test-SubnetOverlaps -Subnets @($active | Where-Object Managed)
     if (@($selection | Where-Object { $_.Managed -and $_.Flag -eq 'deployAiGatewaySubnet' }).Count -and
         -not (Resolve-DeployFlag -P $P -Key 'deployNsgs' -Default $true)) {
-        Add-Finding -Severity FAIL -Code 'AI_GATEWAY_NSG_REQUIRED' -Message 'AI Gateway integration requires an associated NSG allowing outbound HTTPS to Azure Key Vault. Enable deployNsgs or reuse an externally managed subnet with verified controls.'
+        Add-Finding -Severity FAIL -Code 'AI_GATEWAY_NSG_REQUIRED' -Message 'AI Gateway integration requires an associated NSG allowing outbound HTTPS to private Foundry endpoints. Enable deployNsgs or reuse an externally managed subnet with verified controls.'
     }
 }
 
@@ -1225,10 +1222,10 @@ function Get-ExistingSubnetPrefixes {
     return @()
 }
 
-function Test-NsgKeyVaultHttps {
-    # Prove a broad outbound TCP/443 NSG path to Azure Key Vault, respecting
-    # priority. A destination-IP/ASG-specific policy cannot be certified from
-    # subnet metadata alone; reject it as unverifiable, never assume an allow.
+function Test-NsgFoundryHttps {
+    # Prove an outbound TCP/443 NSG path to private endpoints in the VNet,
+    # respecting priority. Destination-IP/ASG-specific rules cannot be
+    # certified from subnet metadata alone; never assume an allow.
     param($Nsg, [string[]]$SubnetPrefixes)
     $properties = Get-AzureProperties $Nsg
     $rules = @($properties.securityRules) + @($properties.defaultSecurityRules)
@@ -1241,11 +1238,15 @@ function Test-NsgKeyVaultHttps {
         }).Count -gt 0
         if (-not $https) { continue }
         $destinations = @($r.destinationAddressPrefix) + @($r.destinationAddressPrefixes)
-        $broadDestination = @($destinations | Where-Object { $_ -in '*', 'Internet', 'AzureCloud', 'AzureKeyVault', '0.0.0.0/0' }).Count -gt 0
-        # An earlier deny with a specific destination may block some Key Vault
-        # addresses. Do not claim success based on a later broad allow.
-        if ($r.access -ieq 'Deny') { return $false }
-        if (-not $broadDestination -or $r.access -ine 'Allow') { continue }
+        $vnetDestination = @($destinations | Where-Object { $_ -ieq 'VirtualNetwork' }).Count -gt 0
+        $denyCouldBlockVnet = @($destinations | Where-Object { $_ -in '*', '0.0.0.0/0' } | Select-Object -First 1).Count -gt 0 -or $vnetDestination
+        # Ignore denies that target unrelated egress classes; only a broad
+        # deny or an explicit VNet deny blocks the Foundry path.
+        if ($r.access -ieq 'Deny') {
+            if ($denyCouldBlockVnet) { return $false }
+            continue
+        }
+        if (-not $vnetDestination -or $r.access -ine 'Allow') { continue }
         $sources = @($r.sourceAddressPrefix) + @($r.sourceAddressPrefixes)
         $sourceCovered = @($sources | Where-Object { $_ -in '*', 'VirtualNetwork', '0.0.0.0/0' }).Count -gt 0
         if (-not $sourceCovered) {
@@ -1305,11 +1306,11 @@ function Test-ReusedSubnetProperties {
     if ($aiGateway) {
         $nsgId = Get-StringValue $properties.networkSecurityGroup.id
         if ([string]::IsNullOrWhiteSpace($nsgId)) {
-            Add-Finding -Severity FAIL -Code 'AI_GATEWAY_NSG_REQUIRED' -Message "Reused AI Gateway subnet '$($Definition.Name)' requires an NSG with outbound HTTPS to Azure Key Vault."
+            Add-Finding -Severity FAIL -Code 'AI_GATEWAY_NSG_REQUIRED' -Message "Reused AI Gateway subnet '$($Definition.Name)' requires an NSG with outbound HTTPS to private Foundry endpoints."
         } else {
             $nsg = Invoke-AzCli -Arguments @('network', 'nsg', 'show', '--ids', $nsgId, '-o', 'json')
-            if (-not $nsg -or -not (Test-NsgKeyVaultHttps -Nsg $nsg -SubnetPrefixes @(Get-ExistingSubnetPrefixes $Subnet))) {
-                Add-Finding -Severity FAIL -Code 'AI_GATEWAY_KEYVAULT_HTTPS_NOT_VERIFIED' -Message "Could not verify an allowed outbound TCP/443 NSG path to Azure Key Vault for subnet '$($Definition.Name)'. Review NSG priorities, source coverage, and destination rules."
+            if (-not $nsg -or -not (Test-NsgFoundryHttps -Nsg $nsg -SubnetPrefixes @(Get-ExistingSubnetPrefixes $Subnet))) {
+                Add-Finding -Severity FAIL -Code 'AI_GATEWAY_FOUNDRY_HTTPS_NOT_VERIFIED' -Message "Could not verify an allowed outbound TCP/443 NSG path to private Foundry endpoints for subnet '$($Definition.Name)'. Review NSG priorities, source coverage, and destination rules."
             }
         }
         if (@($properties.privateEndpoints | Where-Object { $null -ne $_ }).Count) {
@@ -1326,7 +1327,7 @@ function Test-ReusedSubnetProperties {
                 Add-Finding -Severity FAIL -Code 'GATEWAY_SUBNET_DEFAULT_ROUTE_FORBIDDEN' -Message 'GatewaySubnet must never have a default-route UDR.'
             }
             if ($aiGateway -and @($defaults | Where-Object { (Get-AzureProperties $_).nextHopType -ine 'Internet' }).Count) {
-                Add-Finding -Severity FAIL -Code 'AI_GATEWAY_KEYVAULT_HTTPS_NOT_VERIFIED' -Message 'AI Gateway default-route UDR redirects or blocks egress; the Key Vault HTTPS path through that next hop cannot be verified by preflight.'
+                Add-Finding -Severity FAIL -Code 'AI_GATEWAY_FOUNDRY_HTTPS_NOT_VERIFIED' -Message 'AI Gateway default-route UDR redirects or blocks egress; preflight cannot verify connectivity to private Foundry endpoints through that next hop.'
             }
         }
     }
@@ -1570,7 +1571,6 @@ function Get-RequiredResourceProviders {
         'Microsoft.DocumentDB'           = 'Cosmos DB workload account + AI Foundry-bundled Cosmos'
         'Microsoft.Bing'                 = 'Bing grounding'
         'Microsoft.PowerPlatform'        = 'Power Platform subnet delegation'
-        'Microsoft.Web'                  = 'AI Gateway outbound integration subnet delegation'
         'Microsoft.DurableTask'          = 'Durable Task Scheduler (container_apps orchestration host)'
     }
 
@@ -1672,7 +1672,7 @@ function Get-RequiredResourceProviders {
         $selected = if ($selectionByNamespace.ContainsKey($ns)) { [bool]$selectionByNamespace[$ns] } else { $false }
         # Delegation-only namespaces must be checked in the VNet subscription,
         # not implicitly in the application's current CLI subscription.
-        if ($ns -in 'Microsoft.PowerPlatform', 'Microsoft.Web') {
+        if ($ns -eq 'Microsoft.PowerPlatform') {
             if ($subnetProviders -contains $ns) {
                 @{ Namespace = $ns; Reason = $reason; Selected = $true; SubscriptionId = $networkSubscription; SubnetPrerequisite = $true }
             }

@@ -278,7 +278,7 @@ param aiGatewaySubnetName string = 'ai-gateway-subnet'
 @description('Power Platform capacity default, configurable for environment demand. Delegation does not associate an environment.')
 param powerPlatformSubnetPrefix string = '192.168.4.0/24'
 
-@description('APIM Standard v2/Premium v2 outbound integration subnet, /27 or larger. Does not deploy APIM or private endpoints.')
+@description('Dedicated outbound integration subnet for a native Azure AI Gateway to reach private Foundry endpoints.')
 param aiGatewaySubnetPrefix string = '192.168.5.0/24'
 
 // Creation ownership only: effective creation also requires networkIsolation and deploySubnets.
@@ -306,8 +306,8 @@ param deployAcaEnvironmentSubnet bool = true
 param deployDevopsBuildAgentsSubnet bool = true
 @description('Create/manage the Power Platform delegated subnet only.')
 param deployPowerPlatformSubnet bool = true
-@description('Create/manage the AI Gateway delegated integration subnet only; requires deployNsgs.')
-param deployAiGatewaySubnet bool = true
+@description('Create/manage the AI Gateway delegated integration subnet only when selected by the native Gateway configuration; requires deployNsgs.')
+param deployAiGatewaySubnet bool = false
 
 @description('Address prefixes for the virtual network.')
 param vnetAddressPrefixes array = [
@@ -1670,7 +1670,7 @@ var subnetDefinitions = [
         required: false
         name: aiGatewaySubnetName
         addressPrefix: aiGatewaySubnetPrefix
-        delegation: 'Microsoft.Web/serverFarms'
+        delegation: 'Microsoft.App/environments'
         serviceEndpoints: []
       }
       {

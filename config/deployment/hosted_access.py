@@ -77,6 +77,7 @@ class Role(str, Enum):
     MODEL = "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd"
     SEARCH = "1407120a-92aa-4202-b7e9-c0e197c71c8f"
     TOOLBOX = "53ca6127-db72-4b80-b1b0-d745d6d5456d"
+    AI_GATEWAY_MODELS_USER = "a6b68e3d-a1f0-4c60-8678-237c050cf4ea"
 
 
 GUID = r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
@@ -88,8 +89,10 @@ RESOURCE_PATHS = {
     Role.SECRET: r"Microsoft\.KeyVault/vaults/[A-Za-z0-9-]+/secrets/[A-Za-z0-9-]{1,127}",
     Role.SEARCH: rf"Microsoft\.Search/searchServices/{NAME}",
     Role.TOOLBOX: rf"Microsoft\.CognitiveServices/accounts/{NAME}/projects/{NAME}",
+    Role.AI_GATEWAY_MODELS_USER: rf"Microsoft\.ApiManagement/aigateways/{NAME}/workspaces/default",
 }
 PROJECT_PATH = rf"Microsoft\.CognitiveServices/accounts/({NAME})/projects/({NAME})"
+GATEWAY_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$")
 KV_REFERENCE = "application/vnd.microsoft.appconfig.keyvaultref+json"
 ARM_ENDPOINT = "https://management.azure.com"
 # Operator-verified raw account API. Avoid the installed CLI's typed Cognitive
@@ -199,6 +202,7 @@ class AccessPlan:
     foundry_resource_group: str = ""
     search_transport: bool = False
     toolbox: bool = False
+    gateway_mode: str = "disabled"
 
     def validate(self) -> None:
         if self.skipped:
@@ -217,6 +221,10 @@ class AccessPlan:
             raise AccessError("Invalid managed Toolbox configuration status.")
         if self.toolbox:
             expected.add(Role.TOOLBOX)
+        if self.gateway_mode not in {"disabled", "new", "existing"}:
+            raise AccessError("Unknown AI Gateway access mode.")
+        if self.gateway_mode in {"new", "existing"}:
+            expected.add(Role.AI_GATEWAY_MODELS_USER)
         if self.audit == "configured":
             expected.add(Role.SECRET)
         elif self.audit != "not-configured":
@@ -224,9 +232,12 @@ class AccessPlan:
         if len(set(roles)) != len(roles) or set(roles) != expected:
             raise AccessError("Incomplete or duplicate runtime role plan.")
         for grant in self.grants:
+            if grant.role is Role.AI_GATEWAY_MODELS_USER and self.gateway_mode == "existing":
+                continue
             group = (
                 self.foundry_resource_group or self.resource_group
-                if grant.role in {Role.MODEL, Role.SEARCH, Role.TOOLBOX} else self.resource_group
+                if grant.role in {Role.MODEL, Role.SEARCH, Role.TOOLBOX, Role.AI_GATEWAY_MODELS_USER}
+                else self.resource_group
             )
             _bound_scope(grant.scope, RESOURCE_PATHS[grant.role], self.subscription, group)
 
@@ -394,7 +405,10 @@ def discover_instance(
     return HostedInstance(sub, group, principal, name, version)
 
 
-def discover(environment: Mapping[str, str], *, run: RunAzure = run_az) -> AccessPlan:
+def discover(
+    environment: Mapping[str, str], *, name: str | None = None,
+    run: RunAzure = run_az,
+) -> AccessPlan:
     """Discover and validate the entire closed plan before any write."""
     if resolve_mode(environment).value != "hosted":
         return AccessPlan(skipped=True)
@@ -402,7 +416,7 @@ def discover(environment: Mapping[str, str], *, run: RunAzure = run_az) -> Acces
         validate_auth_mode(environment)
     except ValueError as error:
         raise AccessError(str(error)) from None
-    instance = discover_instance(environment, run=run)
+    instance = discover_instance(environment, name=name, run=run)
     sub, foundry_group, principal, name, version = (
         instance.subscription, instance.resource_group, instance.principal_id,
         instance.agent_name, instance.agent_version,
@@ -419,6 +433,36 @@ def discover(environment: Mapping[str, str], *, run: RunAzure = run_az) -> Acces
         if not _same(store.get("id"), store_id) or _endpoint(store.get("endpoint"), ".azconfig.io") != config_endpoint:
             raise AccessError("App Configuration endpoint/ARM scope mismatch.")
         grants.append(Grant(Role.CONFIG, store_id))
+    gateway_mode = "disabled"
+    gateway_enabled = environment.get("AI_GATEWAY_ENABLED", "false").strip().lower()
+    if gateway_enabled not in {"true", "false"}:
+        raise AccessError("AI_GATEWAY_ENABLED must be true or false.")
+    if gateway_enabled == "true":
+        gateway_mode = (environment.get("AI_GATEWAY_MODE") or "").strip()
+        if gateway_mode == "new":
+            gateway_name = environment.get("AI_GATEWAY_NAME", "")
+            if not GATEWAY_NAME.fullmatch(gateway_name):
+                raise AccessError("AI_GATEWAY_NAME must identify the deployed native Gateway.")
+            gateway_id = (
+                f"/subscriptions/{sub}/resourceGroups/{foundry_group}/providers/"
+                f"Microsoft.ApiManagement/aigateways/{gateway_name}"
+            )
+            gateway = _object(run(["resource", "show", "--ids", gateway_id]))
+            properties = _object(gateway.get("properties"))
+            frontend = _object(properties.get("frontend"))
+            hostname = _string(frontend.get("defaultHostname"))
+            if (
+                not _same(gateway.get("id"), gateway_id)
+                or not _same(gateway.get("type"), "Microsoft.ApiManagement/aigateways")
+                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.ai\.gateway\.azure\.com", hostname, re.IGNORECASE)
+            ):
+                raise AccessError("Configured native AI Gateway identity/type/endpoint mismatch.")
+        elif gateway_mode == "existing":
+            gateway_id = _string(environment.get("AI_GATEWAY_RESOURCE_ID"))
+            _scope_match(gateway_id, rf"Microsoft\.ApiManagement/aigateways/{NAME}")
+        else:
+            raise AccessError("AI_GATEWAY_MODE must be new or existing when AI_GATEWAY_ENABLED=true.")
+        grants.append(Grant(Role.AI_GATEWAY_MODELS_USER, gateway_id + "/workspaces/default"))
     model_id = _string(environment.get("AI_FOUNDRY_ACCOUNT_RESOURCE_ID"))
     _bound_scope(model_id, RESOURCE_PATHS[Role.MODEL], sub, foundry_group)
     model = _account_metadata(run, model_id, sub, foundry_group)
@@ -458,6 +502,7 @@ def discover(environment: Mapping[str, str], *, run: RunAzure = run_az) -> Acces
         foundry_resource_group=foundry_group,
         search_transport=search is not None and search.role is Role.SEARCH,
         toolbox=search is not None and search.role is Role.TOOLBOX,
+        gateway_mode=gateway_mode,
     )
     plan.validate()
     return plan
@@ -579,7 +624,11 @@ def inspect_assignments(plan: AccessPlan, *, run: RunAzure = run_az) -> tuple[bo
     conflicts fail closed; broad or different assignments are not proof.
     """
     plan.validate()
-    return tuple(_has_exact(run, plan, grant) for grant in plan.grants)
+    return tuple(
+        False if grant.role is Role.AI_GATEWAY_MODELS_USER and plan.gateway_mode == "existing"
+        else _has_exact(run, plan, grant)
+        for grant in plan.grants
+    )
 
 
 def apply(plan: AccessPlan, *, run: RunAzure = run_az, sleep: Callable[[float], None] = time.sleep) -> tuple[str, ...]:
@@ -587,6 +636,14 @@ def apply(plan: AccessPlan, *, run: RunAzure = run_az, sleep: Callable[[float], 
     existing = inspect_assignments(plan, run=run)
     completed: list[str] = []
     for grant, present in zip(plan.grants, existing):
+        if grant.role is Role.AI_GATEWAY_MODELS_USER and plan.gateway_mode == "existing":
+            logging.getLogger(__name__).warning(
+                "AI Gateway is administrator-owned; assign AI Gateway Models User (%s) to "
+                "Hosted publication %s (principal %s) at exact scope %s. "
+                "Agent LZ does not change existing Gateway access.",
+                grant.role.value, plan.agent_name, plan.principal_id, grant.scope,
+            )
+            continue
         try:
             if not present:
                 for attempt in range(3):
@@ -660,7 +717,7 @@ def main(argv: list[str] | None = None, *, environment: Mapping[str, str] | None
         plan = discover(env, run=run)
         if args.apply:
             apply(plan, run=run)
-            verified = tuple(True for _ in plan.grants)
+            verified = inspect_assignments(plan, run=run)
             if not plan.skipped:
                 logging.warning(PROPAGATION)
         else:

@@ -15,7 +15,7 @@
             "after": {
               "type": "string",
               "defaultValue": "192.168.5.0/24",
-              "metadata": { "description": "APIM Standard v2/Premium v2 outbound integration subnet, /27 or larger. Does not deploy APIM or private endpoints." }
+              "metadata": { "description": "Dedicated outbound integration subnet for a native Azure AI Gateway to reach private Foundry endpoints." }
             }
           },
           "applicationPeSubnetName": {
@@ -75,7 +75,7 @@
           },
           "deployAiGatewaySubnet": {
             "kind": "added",
-            "after": { "type": "bool", "defaultValue": true, "metadata": { "description": "Create/manage the AI Gateway delegated integration subnet only; requires deployNsgs." } }
+            "after": { "type": "bool", "defaultValue": false, "metadata": { "description": "Create/manage the AI Gateway delegated integration subnet only when selected by the native Gateway configuration; requires deployNsgs." } }
           },
           "deployAppGatewaySubnet": {
             "kind": "added",
@@ -250,7 +250,7 @@
                 "required": false,
                 "name": "[parameters('aiGatewaySubnetName')]",
                 "addressPrefix": "[parameters('aiGatewaySubnetPrefix')]",
-                "delegation": "Microsoft.Web/serverFarms",
+                "delegation": "Microsoft.App/environments",
                 "serviceEndpoints": []
               }
             ]
@@ -282,7 +282,7 @@
                   "languageVersion": "2.0",
                   "metadata": { "_generator": { "name": "bicep", "version": "0.42.1.51946", "templateHash": "17360097983753207882" } },
                   "parameters": {
-                    "name": { "type": "string", "metadata": { "description": "NSG for APIM Standard v2/Premium v2 outbound VNet integration." } },
+                    "name": { "type": "string", "metadata": { "description": "NSG for native Azure AI Gateway outbound VNet integration." } },
                     "location": { "type": "string" }
                   },
                   "resources": [
@@ -294,17 +294,17 @@
                       "properties": {
                         "securityRules": [
                           {
-                            "name": "AllowKeyVaultOutbound",
+                            "name": "AllowFoundryHttpsOutbound",
                             "properties": {
-                              "description": "APIM outbound HTTPS access to Azure Key Vault.",
+                              "description": "Allow the native AI Gateway to reach private Foundry endpoints over HTTPS.",
                               "priority": 100,
                               "direction": "Outbound",
                               "access": "Allow",
                               "protocol": "Tcp",
                               "sourcePortRange": "*",
                               "destinationPortRange": "443",
-                              "sourceAddressPrefix": "VirtualNetwork",
-                              "destinationAddressPrefix": "AzureKeyVault"
+                              "sourceAddressPrefix": "*",
+                              "destinationAddressPrefix": "VirtualNetwork"
                             }
                           }
                         ]
@@ -389,7 +389,7 @@
                     "rangesValid": "[and(variables('prefixesValid'), variables('vnetPrefixesValid'))]",
                     "overlaps": "[if(variables('rangesValid'), not(empty(filter(variables('selected'), lambda('subnet', not(empty(filter(variables('selected'), lambda('other', and(and(not(equals(lambdaVariables('subnet').name, lambdaVariables('other').name)), lessOrEquals(__bicep.cidrStart(lambdaVariables('subnet').addressPrefix), __bicep.cidrEnd(lambdaVariables('other').addressPrefix))), greaterOrEquals(__bicep.cidrEnd(lambdaVariables('subnet').addressPrefix), __bicep.cidrStart(lambdaVariables('other').addressPrefix))))))))))), false())]",
                     "contained": "[if(and(not(parameters('useExistingVNet')), variables('rangesValid')), empty(filter(variables('selected'), lambda('subnet', empty(filter(parameters('vnetAddressPrefixes'), lambda('prefix', and(greaterOrEquals(__bicep.cidrStart(lambdaVariables('subnet').addressPrefix), __bicep.cidrStart(lambdaVariables('prefix'))), lessOrEquals(__bicep.cidrEnd(lambdaVariables('subnet').addressPrefix), __bicep.cidrEnd(lambdaVariables('prefix')))))))))), true())]",
-                    "aiGatewayValid": "[if(variables('prefixesValid'), empty(filter(variables('selected'), lambda('subnet', and(equals(lambdaVariables('subnet').purpose, 'aiGateway'), or(greater(int(split(lambdaVariables('subnet').addressPrefix, '/')[1]), 27), not(parameters('deployNsgs'))))))), false())]",
+                    "aiGatewayValid": "[if(variables('prefixesValid'), empty(filter(variables('selected'), lambda('subnet', and(equals(lambdaVariables('subnet').purpose, 'aiGateway'), not(parameters('deployNsgs')))))), false())]",
                     "consumersHaveSubnets": "[or(parameters('useExistingVNet'), empty(filter(parameters('subnetDefinitions'), lambda('subnet', and(lambdaVariables('subnet').required, not(lambdaVariables('subnet').create))))))]",
                     "byoNsgsProtected": "[or(or(not(parameters('useExistingVNet')), empty(variables('selected'))), parameters('deployNsgs'))]"
                   },
@@ -397,7 +397,7 @@
                   "outputs": {
                     "validated": {
                       "type": "bool",
-                      "value": "[if(or(or(not(variables('namesValid')), not(variables('namesUnique'))), not(variables('reservedNamesValid'))), fail('Subnet names must be nonempty, unique, valid names and use the exact reserved GatewaySubnet, AzureBastionSubnet and AzureFirewallSubnet names for those purposes.'), if(or(or(not(variables('prefixesPresent')), not(variables('prefixesValid'))), not(variables('vnetPrefixesValid'))), fail('Required subnet prefixes must be nonempty; managed subnet and new VNet prefixes must be aligned IPv4 CIDRs with prefix length 0 through 29.'), if(or(variables('overlaps'), not(variables('contained'))), fail('Managed subnet CIDRs must not overlap and must be contained in the new VNet address space.'), if(not(variables('aiGatewayValid')), fail('Managed AI Gateway integration requires a /27 or larger subnet and deployNsgs=true.'), if(not(variables('consumersHaveSubnets')), fail('An enabled consumer requires a subnet that is not managed in the new VNet. Enable its subnet creation or disable the consumer.'), if(not(variables('byoNsgsProtected')), fail('Managed BYO subnet writes require deployNsgs=true to protect NSG associations.'), true()))))))]"
+                      "value": "[if(or(or(not(variables('namesValid')), not(variables('namesUnique'))), not(variables('reservedNamesValid'))), fail('Subnet names must be nonempty, unique, valid names and use the exact reserved GatewaySubnet, AzureBastionSubnet and AzureFirewallSubnet names for those purposes.'), if(or(or(not(variables('prefixesPresent')), not(variables('prefixesValid'))), not(variables('vnetPrefixesValid'))), fail('Required subnet prefixes must be nonempty; managed subnet and new VNet prefixes must be aligned IPv4 CIDRs with prefix length 0 through 29.'), if(or(variables('overlaps'), not(variables('contained'))), fail('Managed subnet CIDRs must not overlap and must be contained in the new VNet address space.'), if(not(variables('aiGatewayValid')), fail('Managed AI Gateway integration requires deployNsgs=true.'), if(not(variables('consumersHaveSubnets')), fail('An enabled consumer requires a subnet that is not managed in the new VNet. Enable its subnet creation or disable the consumer.'), if(not(variables('byoNsgsProtected')), fail('Managed BYO subnet writes require deployNsgs=true to protect NSG associations.'), true()))))))]"
                     }
                   }
                 }

@@ -30,10 +30,11 @@ Secure, enterprise-ready landing zone for deploying AI agent applications on Mic
 
 Standalone reference architecture for private-network deployments. Resource
 selection and reuse depend on deployment settings. Select the image to open the
-full-resolution PNG. For Platform Hub and AI Gateway combinations, see the
-[reference architectures](https://azure.github.io/AI-Landing-Zones/#reference-architectures).
+full-resolution PNG. See the [native AI Gateway guide](https://azure.github.io/AI-Landing-Zones/agent-landing-zone/native-ai-gateway/)
+for the optional model route, or [reference architectures](https://azure.github.io/AI-Landing-Zones/#reference-architectures)
+for Platform Hub and the separate external Gateway scenario.
 
-[![Standalone Agent Landing Zone architecture](media/AI-Landing-Zone-without-platform.png?v=67f29bca8122)](media/AI-Landing-Zone-without-platform.png?v=67f29bca8122)
+[![Standalone Agent Landing Zone architecture](media/AI-Landing-Zone-without-platform.png?v=8698814edeb5)](media/AI-Landing-Zone-without-platform.png?v=8698814edeb5)
 
 ## Deploy
 

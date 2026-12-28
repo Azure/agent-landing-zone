@@ -148,7 +148,7 @@ function Test-DelegatedSubnetProviders {
     if (-not (Get-DeploymentFlag -Parameters $Parameters -Name 'deploySubnets' -DefaultValue $true)) { return }
     $delegations = @(@(
         @{ Flag = 'deployPowerPlatformSubnet'; Namespace = 'Microsoft.PowerPlatform' }
-        @{ Flag = 'deployAiGatewaySubnet'; Namespace = 'Microsoft.Web' }
+        @{ Flag = 'deployAiGatewaySubnet'; Namespace = 'Microsoft.App' }
     ) | Where-Object { Get-DeploymentFlag -Parameters $Parameters -Name $_.Flag -DefaultValue $true })
     if ($delegations.Count -eq 0) { return }
     $targetSubscription = $SubscriptionId

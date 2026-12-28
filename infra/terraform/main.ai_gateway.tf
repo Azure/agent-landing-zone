@@ -15,10 +15,17 @@ locals {
   ]
   ai_gateway_chat_deployment      = try(one(local.ai_gateway_chat_deployment_candidates), null)
   ai_gateway_embedding_deployment = try(one(local.ai_gateway_embedding_deployment_candidates), null)
+  ai_gateway_backend_subnet_id = var.aiGatewayBackendSubnetId != "" ? var.aiGatewayBackendSubnetId : (
+    var.networkIsolation && var.deploySubnets && var.deployAiGatewaySubnet ? local.subnet_ids.aiGateway : ""
+  )
   ai_gateway_new_ready = (
     var.aiGatewayEnabled &&
     var.aiGatewayMode == "new" &&
-    (!var.networkIsolation || var.aiGatewayBackendSubnetId != "") &&
+    (
+      !var.networkIsolation ||
+      var.aiGatewayBackendSubnetId != "" ||
+      (var.deploySubnets && var.deployAiGatewaySubnet)
+    ) &&
     var.deployAiFoundry &&
     var.deployModelDeployments &&
     local.ai_gateway_chat_deployment != null &&
@@ -71,8 +78,8 @@ resource "terraform_data" "ai_gateway_contract" {
       error_message = "existingPrivateDnsZoneAiGatewayResourceId applies only to a new Gateway with networkIsolation=true and policyManagedPrivateDns=false; existing Gateways keep their owner-managed private access."
     }
     precondition {
-      condition     = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || !var.networkIsolation || var.aiGatewayBackendSubnetId != ""
-      error_message = "New AI Gateway mode with networkIsolation=true creates a private Gateway and requires aiGatewayBackendSubnetId so the Gateway reaches the private Foundry account; no subnet is created or changed."
+      condition     = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || !var.networkIsolation || local.ai_gateway_backend_subnet_id != ""
+      error_message = "A private new AI Gateway requires a validated external backend subnet or the selected managed aiGatewaySubnet."
     }
     precondition {
       condition = !var.aiGatewayEnabled || var.aiGatewayMode != "new" || (
@@ -106,7 +113,7 @@ resource "terraform_data" "ai_gateway_contract" {
 resource "azapi_resource" "ai_gateway" {
   count     = local.ai_gateway_new_ready ? 1 : 0
   type      = "Microsoft.ApiManagement/aigateways@2026-11-01"
-  parent_id = local.services_app_rg_id
+  parent_id = local.services_foundry_rg_id
   name      = var.aiGatewayName
   location  = local.effective_locations.main
   tags      = local.tags
@@ -120,7 +127,7 @@ resource "azapi_resource" "ai_gateway" {
   body = {
     properties = merge(
       { publicNetworkAccess = local.ai_gateway_private ? "Disabled" : "Enabled" },
-      var.aiGatewayBackendSubnetId == "" ? {} : { backend = { subnet = { id = var.aiGatewayBackendSubnetId } } },
+      local.ai_gateway_backend_subnet_id == "" ? {} : { backend = { subnet = { id = local.ai_gateway_backend_subnet_id } } },
     )
   }
   response_export_values = ["properties.frontend.defaultHostname"]
@@ -286,7 +293,7 @@ resource "azapi_resource" "ai_gateway_embedding_alias" {
 }
 
 # Private ingress (networkIsolation=true). These Gateway-owned resources sit
-# beside the Gateway in the application resource group and are destroyed with
+# beside the Gateway in the Foundry resource group and are destroyed with
 # it; the private-endpoint subnet and VNet are referenced, never changed.
 # Gateway private endpoints are a preview gated by an approved subscription
 # feature. Terraform never registers it and never falls back to public access.
@@ -336,7 +343,7 @@ resource "terraform_data" "ai_gateway_private_dns_contract" {
 resource "azapi_resource" "ai_gateway_private_endpoint" {
   count     = local.ai_gateway_private ? 1 : 0
   type      = "Microsoft.Network/privateEndpoints@2024-07-01"
-  parent_id = local.services_app_rg_id
+  parent_id = local.services_foundry_rg_id
   name      = "pe-${var.aiGatewayName}"
   location  = local.effective_locations.main
   tags      = local.tags
@@ -363,7 +370,7 @@ resource "azapi_resource" "ai_gateway_private_endpoint" {
 resource "azapi_resource" "ai_gateway_private_dns_zone" {
   count     = local.ai_gateway_private_dns_zone ? 1 : 0
   type      = "Microsoft.Network/privateDnsZones@2024-06-01"
-  parent_id = local.services_app_rg_id
+  parent_id = local.services_foundry_rg_id
   name      = terraform_data.ai_gateway_private_dns_contract[0].output
   location  = "global"
   tags      = local.tags
@@ -411,7 +418,7 @@ resource "azapi_resource" "ai_gateway_private_dns_group" {
 resource "azapi_resource" "ai_gateway_telemetry" {
   count     = local.ai_gateway_telemetry ? 1 : 0
   type      = "Microsoft.Insights/components@2020-02-02"
-  parent_id = local.services_app_rg_id
+  parent_id = local.services_foundry_rg_id
   name      = "${var.aiGatewayName}-insights"
   location  = local.effective_locations.main
   tags      = local.tags
