@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [v7.7.1] - 2026-12-28
 
 ### Added
 
@@ -23,6 +23,15 @@
   ADR-only pull requests (every file under `specs/` or `docs/adr/`) from
   release preparation and published release notes. Those issues are planned,
   not delivered, by that release.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.1.0 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.5.0 |
+| agent-app-ingestion | v3.1.13 |
 
 ## [v7.7.0] - 2026-12-26
 
