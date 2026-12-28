@@ -157,6 +157,28 @@ exporter, on by default when that workspace exists and turned off with
 post-provision lifecycle assigns Monitoring Metrics Publisher on the managed
 Data Collection Rule and creates the exporter for both providers. Everything is
 removed with the Gateway; `existing` Gateways are not changed.
+
+### Proposed amendment 2026-12-27: Hosted callers and private egress
+
+Use the same model client selection and Gateway audience for Hosted and
+Container Apps. Keeping the host restriction excludes the default host;
+granting the project identity instead would not authorize the runtime caller.
+Authorize the verified instance identity of each publication, not the
+deployer, project or Gateway identity. In `new` mode reconcile exact
+`AI Gateway Models User` grants on `workspaces/default` before advertising
+endpoints, including two independent grants for `both`. Existing publications
+must also regain their grants after Gateway recreation. In `existing` mode
+report the required grants, without mutating or waiting for administrator
+access. Authorization failure must never trigger direct inference.
+
+Supersede the supplied-only backend rule with the
+[ADR-0027 amendment](ADR-0027-architecture-subnet-layout.md). The network
+foundation may create a dedicated outbound subnet, never convert an existing
+APIM reservation. The Gateway references it from creation. Keep the separate
+Gateway and Foundry private endpoints in the PE subnet, not the outbound
+subnet. Retain the private access, preview and DNS gates above. This design
+does not establish deployed Hosted connectivity.
+
 ## Consequences
 
 The default creates no Gateway resource and preserves the existing direct
@@ -171,6 +193,29 @@ The APIM service is not an Agent LZ option. Keeping the separate repository
 boundary avoids duplicate ownership and does not change the existing Agent LZ
 subnet reservation.
 
+### Proposed amendment: Gateway resource-group ownership
+
+The native Gateway and its Gateway-owned resources belong in the Foundry
+resource group (`AZURE_RESOURCE_GROUP`), not the application resource group.
+This includes the Gateway, its private endpoint, Agent LZ-owned private DNS
+zone and telemetry component. The Bicep deployment stack follows the same
+scope. The outbound and private-endpoint subnets remain in their configured
+network resource groups; VNet links remain children of the DNS zone.
+Administrator-managed Gateways remain read-only and may live in another
+resource group. Role assignments retain their current target scopes; the
+Bicep role-assignment deployment also runs in the Foundry resource group to
+resolve its existing Gateway reference.
+
+Keeping the Gateway beside Foundry makes ownership follow its backend and
+prevents application-resource-group placement from suggesting that the
+Gateway is an application runtime. Bicep must validate and remove only a
+legacy Gateway-only stack in the application resource group after direct
+routing and Hosted caller drainage are confirmed, then create the replacement
+in the Foundry resource group. Terraform applies the resource-group change to
+its state-owned resources. If both stacks are found, or any stack manages
+resources outside its expected Gateway boundary, fail closed. Never delete a
+resource group or move the network resources.
+
 ## Adoption and migration
 
 1. Review and merge the specification-only PR before implementation.
@@ -180,9 +225,9 @@ subnet reservation.
    consume the same typed contract. Preserve Foundry IQ and MCP/Toolbox flows.
 4. Validate the exact pinned component combination before updating the
    manifest.
-5. Disable routing to restore direct model calls. Do not delete the Gateway
-   or change its network during rollback. Clean up only through a separate
-   explicit operation.
+5. Follow [ADR-0050](ADR-0050-ai-gateway-owned-resource-cleanup.md) to drain
+   callers before owned-resource cleanup. Retain the network allocation and
+   restore the previous runtime pin only after direct routing is confirmed.
 6. Reject any legacy `AI_GATEWAY_TYPE` value; do not alias or migrate APIM
    configuration into the native Gateway.
 
@@ -201,8 +246,8 @@ deployment, release publication, or production changes.
   are unchanged.
 - Identity tests verify caller token audience, backend identity, credential
   isolation, and least privilege.
-- Network checks verify only documented backend subnet delegation and region
-  requirements without changing any subnet. Private ingress is verified by
+- Network checks verify managed allocation and retention, read-only external
+  references, delegation, subscription and region. Private ingress is verified by
   provider contracts and, once the preview feature is approved, by authorized
   live validation from the VNet.
 - Mocks, compilation, plans, public smoke tests, and a successful deployment

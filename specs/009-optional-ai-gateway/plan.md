@@ -2,6 +2,8 @@
 
 **Branch**: `placerda-native-ai-gateway-scope` | **Date**: 2026-12-18 | **Spec**: [spec.md](spec.md)
 
+**Amendment**: `feature/hosted-native-ai-gateway` | **Target**: Agent LZ `v7.7.1`
+
 **Input**: Azure/agent-landing-zone#1023, [ADR-0046](../../docs/adr/ADR-0046-optional-ai-gateway.md), and proposed [ADR-0050](../../docs/adr/ADR-0050-ai-gateway-owned-resource-cleanup.md)
 
 ## Summary
@@ -14,12 +16,15 @@ routing before removing only the Agent LZ-owned Gateway in `new` mode. Agent
 LZ creates required caller/backend role assignments when enabling the Gateway
 but does not explicitly delete them on disable; stale assignments may require
 operator cleanup. Preserve Foundry accounts and
-deployments, resource groups, networks, subnets, private endpoints, unrelated
-role assignments, and administrator-owned Gateways. APIM remains outside Agent
+deployments, resource groups, networks, subnets, unrelated private endpoints
+and role assignments, and administrator-owned Gateways. APIM remains outside Agent
 LZ and belongs to the separate AI Gateway Landing Zone. Under network
 isolation (2026-12-22 amendment), `new` mode creates a private Gateway with a
 Gateway-owned private endpoint and DNS, gated by the approved
-`Microsoft.Network/AllowPrivateEndpoints` preview feature.
+`Microsoft.Network/AllowPrivateEndpoints` preview feature. Private Hosted
+reachability to that endpoint is unverified and is rejected before route
+publication until authoritative support and minimum authorized evidence exist;
+public Hosted and private Container Apps are unaffected.
 
 This feature is gated on review and merge of its specification-only PR.
 
@@ -62,8 +67,9 @@ failures without silent bypass.
 model routing. Reject supplied `AI_GATEWAY_TYPE`; do not map APIM to the
 native Gateway. Both new and existing Gateway ownership modes remain
 available. No direct fallback for enabled model calls. Foundry IQ
-Search-to-model and MCP/Toolbox tool transport remain unchanged. Do not create,
-redelegate, or alter subnets. Disabling restores direct routing before
+Search-to-model and MCP/Toolbox tool transport remain unchanged. Only the
+foundation may allocate dedicated egress on demand. Never adopt or modify
+external or legacy subnets. Disabling restores direct routing before
 false-triggered cleanup of only the workload-owned Gateway in `new` mode.
 Agent LZ creates verified least-privilege caller/backend role assignments on
 enable but does not explicitly delete them on disable; provider behavior and
@@ -87,7 +93,7 @@ configuration.
 | V. Evidence | Require focused offline, security, lifecycle, ownership-boundary, and exact-component evidence. Live Azure/private validation is separate, explicitly authorized, and cannot be replaced by mocks. |
 | VI. Provider parity | Implement Bicep and Terraform together; compare defaults, resources, identity, network, outputs, App Configuration, and false-triggered cleanup. |
 | Documentation | Update affected central AI Landing Zones pages with shipped behavior; preserve the engineering workflow diagram. |
-| Architecture | ADR-0046 records the native-only boundary and network blocker; proposed ADR-0050 records the owned-resource cleanup lifecycle before implementation. |
+| Architecture | The ADR-0027, ADR-0046 and ADR-0050 amendments cover allocation, Hosted authorization and cleanup. Review and merge before implementation. |
 
 No principle is waived. Native Gateway API/embedding support, caller identity,
 deployed private ingress, and provider-safe owned-resource cleanup remain evidence gates.
@@ -106,6 +112,7 @@ specs/009-optional-ai-gateway/
   quickstart.md
   checklists/requirements.md
   tasks.md
+docs/adr/ADR-0027-architecture-subnet-layout.md
 docs/adr/ADR-0046-optional-ai-gateway.md
 docs/adr/ADR-0050-ai-gateway-owned-resource-cleanup.md
 ```
@@ -139,31 +146,92 @@ This file is a design artifact, not permission to edit implementation paths.
    deployment stack containing only the new Gateway; manage required role
    assignments separately and retain them on disable. Publish direct routing
    first, then delete only the stack/state-owned Gateway. Existing mode remains
-   read-only. Never
-   use ARM complete mode or broad cleanup. Do not provision APIM or alter any
-   subnet. Only accept an already compatible backend subnet when private
-   backend connectivity is required.
+   read-only. Never use ARM complete mode or broad cleanup. Do not provision
+   APIM. Resolve the outbound allocation separately from Gateway ownership.
 4. Coordinate Orchestrator model routing and MCP NL2SQL model inference.
    Preserve Foundry IQ Search-to-model, MCP/Toolbox tool transport, user
    authorization, and no-direct-fallback behavior. Keep any unsupported
-   embedding operation blocked.
+   embedding operation blocked. Split Orchestrator regression tests from its
+   runtime change. Reject private Hosted routing until the network path is
+   verified; this does not block public Hosted or private Container Apps.
 5. Add focused offline provider, configuration, and component regressions.
    Verify controls and telemetry only where the native Gateway documents real
    support. Map acceptance criteria to evidence and explicit blockers.
 6. Update central operator documentation in the same coordinated delivery.
-   Preserve the engineering workflow diagram and update depicted steps only
-   when the supported workflow changes.
+   Correct the reference architecture and Gateway runbook diagrams to show
+   both private endpoints, Gateway egress through `ai-gateway-subnet`, and no
+   APIM reservation on the native path. Preserve the engineering workflow
+   diagram.
 7. Request explicit authorization before live Azure validation. Do not report
    private ingress or deployed parity as validated until authoritative network
    prerequisites and live evidence exist.
+   To lift the Hosted/private blocker, require Microsoft documentation of the
+   supported network path and one explicitly authorized smoke test showing
+   private DNS resolution and successful authenticated inference from a
+   Hosted publication through the private Gateway endpoint. Record sanitized
+   results in `research.md`; this does not require full ALZ provisioning.
+
+### Hosted and private egress amendment
+
+1. Before changing the route, validate the effective inputs for both providers
+   in `_resolve_application_overrides`. Reuse Hosted prerequisites without
+   requiring a future digest or principal. Check distinct publication names,
+   effective `agent-lz` Search settings after merge, aliases, `appConfig`,
+   network association, DNS and the [outbound selection](contracts/gateway-contract.md).
+   Reject Hosted with a private Gateway before route publication until
+   Microsoft documents the supported network path and an explicitly authorized
+   smoke test records private DNS resolution and successful authenticated
+   inference. Do not infer the incompatible Search option from deployed Search
+   resources.
+2. Recover the [network binding](data-model.md) before composition and record
+   allocation intent before applying infrastructure. Reuse the existing subnet
+   controls; do not add a root Bicep parameter beyond the template limit.
+   Preserve retained and legacy allocations independently of route selection.
+   Validate supplied IDs read-only before apply, but do not look up a
+   not-yet-created managed subnet. Align regional and subnet preflight, NSG,
+   address validation, both VNet ownership paths and both hook languages.
+3. Bicep creates the subnet in the foundation. Resolve and verify its ID from
+   the effective VNet output and configured name before passing `backendSubnetId`
+   to both Gateway stack passes. Terraform uses a plan-known selection for
+   resource counts and the network module's real subnet ID for `backend.subnet.id`,
+   not a guessed ID or a dependency from the network back to the Gateway.
+   Keep the allocation in the Bicep VNet collection and Terraform module keys
+   across disable. Preserve the provider lock, pins and backend bindings.
+4. Extend `hosted_access` with the scoped caller role. Reconcile existing
+   publications after Gateway creation, including the Terraform return path,
+   before publishing the route. Allow an empty Container Apps caller list for Hosted.
+   Grant newly discovered identities per publication during `deploy_hosted`.
+   On activation, ensure warm callers reload or fail closed before serving.
+   On disable, resume any [pending drain](data-model.md) before provider cleanup.
+5. In `Azure/agent-app-orchestrator` add runtime regressions, then remove only
+   the host restriction; retain the Search restriction and existing client
+   selection. No MCP code change.
+   Validate the exact compatible Orchestrator release before updating the
+   component pin, application definition and pin fixture together. Stage the
+   changelog under Unreleased. Drain and confirm direct routing before reverting
+   the pin. Do not roll back network templates over allocated subnets.
+6. Coordinate `Azure/AI-Landing-Zones` pages `native-ai-gateway.md`,
+   `hosted-agents.md`, `configuration.md` and affected subnet references.
+   Distinguish external models from native routing. Update Standalone and
+   Platform Hub draw.io pages, PNGs, runbook SVG and README references:
+   Container Apps and optional MCP reach the Gateway PE where configured; do
+   not depict Hosted reaching a private Gateway while that path is blocked.
+   The native Gateway in the Foundry RG reaches the Foundry PE via
+   `ai-gateway-subnet`. Both PEs share `pe-subnet` by default. No APIM icon or
+   reservation on this path. Leave the separate APIM landing zone intact. Use
+   `Release: Azure/agent-landing-zone@v7.7.1` in the documentation PR for the
+   planned release; the Orchestrator version is independent.
+   Correct the reference architecture and `native-ai-gateway.svg`; verify
+   diagram exports match the network contract and mark the Hosted/private
+   reachability blocker.
 
 ## Complexity Tracking
 
 This feature crosses both infrastructure providers and two runtime consumers.
 The complexity is required by the existing repository boundaries; it does not
-justify deferring provider parity or weakening identity requirements. No
-subnet allocation is approved by this plan; private ingress reuses the existing
-private-endpoint subnet and a supplied backend subnet. The
+justify deferring provider parity or weakening identity requirements. Private
+ingress reuses the PE subnet. Outbound capacity remains allocated after
+first use to avoid destructive changes when switching routes. The
 Bicep stack and Terraform state must prove Gateway ownership and limit
 false-triggered deletion to the Gateway. Required role assignments are created
 with least privilege and retained when disabled; verify state handling and

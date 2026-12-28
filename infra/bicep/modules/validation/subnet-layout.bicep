@@ -35,7 +35,7 @@ var contained = !useExistingVNet && rangesValid
   ? empty(filter(selected, subnet => empty(filter(vnetAddressPrefixes, prefix => cidrStart(subnet.addressPrefix) >= cidrStart(prefix) && cidrEnd(subnet.addressPrefix) <= cidrEnd(prefix)))))
   : true
 var aiGatewayValid = prefixesValid
-  ? empty(filter(selected, subnet => subnet.purpose == 'aiGateway' && (int(split(subnet.addressPrefix, '/')[1]) > 27 || !deployNsgs)))
+  ? empty(filter(selected, subnet => subnet.purpose == 'aiGateway' && !deployNsgs))
   : false
 var firewallPrefixesValid = prefixesValid
   ? empty(filter(relevant, subnet => contains(['firewall', 'firewallManagement'], subnet.purpose) && (!alignedIpv4(subnet.addressPrefix) || int(split(subnet.addressPrefix, '/')[1]) > 26)))
@@ -52,7 +52,7 @@ output validated bool = !namesValid || !namesUnique || !reservedNamesValid
       : !firewallPrefixesValid
         ? fail('Firewall data and management subnets require aligned IPv4 CIDRs of /26 or larger.')
         : !aiGatewayValid
-          ? fail('Managed AI Gateway integration requires a /27 or larger subnet and deployNsgs=true.')
+          ? fail('Managed AI Gateway integration requires deployNsgs=true.')
           : !consumersHaveSubnets
             ? fail('An enabled consumer requires a subnet that is not managed in the new VNet. Enable its subnet creation or disable the consumer.')
             : !byoNsgsProtected

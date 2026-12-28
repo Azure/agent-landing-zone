@@ -53,15 +53,27 @@ run "new_gateway_is_workload_owned_and_has_no_subnet" {
   command = plan
 
   variables {
-    aiGatewayEnabled = true
-    aiGatewayMode    = "new"
-    aiGatewayName    = "gateway-contract"
+    aiGatewayEnabled             = true
+    aiGatewayMode                = "new"
+    aiGatewayName                = "gateway-contract"
+    applicationResourceGroupName = "rg-application"
+  }
+
+  override_data {
+    target          = data.azurerm_resource_group.existing["rg-application"]
+    override_during = plan
+    values = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-application"
+      location = "swedencentral"
+    }
   }
 
   assert {
     condition = (
       length(azapi_resource.ai_gateway) == 1 &&
       azapi_resource.ai_gateway[0].type == "Microsoft.ApiManagement/aigateways@2026-11-01" &&
+      azapi_resource.ai_gateway[0].parent_id == local.services_foundry_rg_id &&
+      azapi_resource.ai_gateway[0].parent_id != local.services_app_rg_id &&
       azapi_resource.ai_gateway[0].identity[0].type == "SystemAssigned" &&
 
       azapi_resource.ai_gateway[0].body.properties.publicNetworkAccess == "Enabled" &&
@@ -233,11 +245,21 @@ run "private_new_gateway_owns_its_private_endpoint_and_dns" {
   command = plan
 
   variables {
-    aiGatewayEnabled         = true
-    aiGatewayMode            = "new"
-    aiGatewayName            = "gateway-contract"
-    networkIsolation         = true
-    aiGatewayBackendSubnetId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+    aiGatewayEnabled             = true
+    aiGatewayMode                = "new"
+    aiGatewayName                = "gateway-contract"
+    networkIsolation             = true
+    deployAiGatewaySubnet        = true
+    applicationResourceGroupName = "rg-application"
+  }
+
+  override_data {
+    target          = data.azurerm_resource_group.existing["rg-application"]
+    override_during = plan
+    values = {
+      id       = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-application"
+      location = "swedencentral"
+    }
   }
 
   override_data {
@@ -250,16 +272,19 @@ run "private_new_gateway_owns_its_private_endpoint_and_dns" {
 
   assert {
     condition = (
-      azapi_resource.ai_gateway[0].body.properties.publicNetworkAccess == "Disabled" &&
-      azapi_resource.ai_gateway_private_endpoint[0].parent_id == local.services_app_rg_id &&
+      contains(keys(local.managed_subnets), "aiGateway") &&
+      local.network_subnet_inputs.aiGateway.delegation == "Microsoft.App/environments" &&
+      azapi_resource.ai_gateway_private_endpoint[0].parent_id == local.services_foundry_rg_id &&
+      azapi_resource.ai_gateway_private_dns_zone[0].parent_id == local.services_foundry_rg_id &&
+      azapi_resource.ai_gateway_telemetry[0].parent_id == local.services_foundry_rg_id &&
+      local.network_subnet_inputs.aiGateway.name != local.network_subnet_inputs.pe.name &&
       length(azapi_resource.ai_gateway_private_endpoint) == 1 &&
-      azapi_resource.ai_gateway_private_endpoint[0].body.properties.privateLinkServiceConnections[0].properties.groupIds == ["Gateway"] &&
       length(terraform_data.ai_gateway_private_dns_contract) == 1 &&
       length(azapi_resource.ai_gateway_private_dns_zone) == 1 &&
       length(azapi_resource.ai_gateway_private_dns_link) == 1 &&
       length(azapi_resource.ai_gateway_private_dns_group) == 1
     )
-    error_message = "A private new Gateway must disable public access and own its private endpoint in the existing PE subnet, its cluster DNS zone, VNet link and zone group."
+    error_message = "A private new Gateway must use the dedicated native-delegated egress subnet and keep its Gateway private endpoint in the separate existing PE subnet."
   }
 }
 
@@ -267,12 +292,12 @@ run "policy_managed_dns_gateway_creates_no_zone_or_zone_group" {
   command = plan
 
   variables {
-    aiGatewayEnabled         = true
-    aiGatewayMode            = "new"
-    aiGatewayName            = "gateway-contract"
-    networkIsolation         = true
-    policyManagedPrivateDns  = true
-    aiGatewayBackendSubnetId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+    aiGatewayEnabled        = true
+    aiGatewayMode           = "new"
+    aiGatewayName           = "gateway-contract"
+    networkIsolation        = true
+    policyManagedPrivateDns = true
+    deployAiGatewaySubnet   = true
   }
 
   override_data {
@@ -344,11 +369,11 @@ run "private_gateway_fails_closed_without_the_approved_feature" {
   command = plan
 
   variables {
-    aiGatewayEnabled         = true
-    aiGatewayMode            = "new"
-    aiGatewayName            = "gateway-contract"
-    networkIsolation         = true
-    aiGatewayBackendSubnetId = "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw-backend"
+    aiGatewayEnabled      = true
+    aiGatewayMode         = "new"
+    aiGatewayName         = "gateway-contract"
+    networkIsolation      = true
+    deployAiGatewaySubnet = true
   }
 
   override_data {

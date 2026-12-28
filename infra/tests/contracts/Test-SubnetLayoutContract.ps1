@@ -44,7 +44,7 @@ $layout = @(
     ,@('devopsBuildAgents', 'deployDevopsBuildAgentsSubnet', 'devopsBuildAgentsSubnet', 'devops-build-agents-subnet', '192.168.3.96/27', 'DEVOPS_BUILD_AGENTS', '')
     ,@('applicationPe', 'deployApplicationPeSubnet', 'applicationPeSubnet', 'application-pe-subnet', '192.168.3.128/26', 'APPLICATION_PE', '')
     ,@('powerPlatform', 'deployPowerPlatformSubnet', 'powerPlatformSubnet', 'powerplatform-subnet', '192.168.4.0/24', 'POWER_PLATFORM', 'Microsoft.PowerPlatform/enterprisePolicies')
-    ,@('aiGateway', 'deployAiGatewaySubnet', 'aiGatewaySubnet', 'ai-gateway-subnet', '192.168.5.0/24', 'AI_GATEWAY', 'Microsoft.Web/serverFarms')
+    ,@('aiGateway', 'deployAiGatewaySubnet', 'aiGatewaySubnet', 'ai-gateway-subnet', '192.168.5.0/24', 'AI_GATEWAY', 'Microsoft.App/environments')
     ,@('firewallManagement', 'deployAzureFirewallManagementSubnet', 'azureFirewallManagementSubnet', 'AzureFirewallManagementSubnet', '192.168.3.192/26', 'FIREWALL_MANAGEMENT', '')
 )
 
@@ -63,13 +63,14 @@ function Assert-LayoutShape($Template, $Bindings) {
         Assert-Equal "$role name wiring" $definition.name "[parameters('${stem}Name')]"
         Assert-Equal "$role prefix wiring" $definition.addressPrefix "[parameters('${stem}Prefix')]"
         Assert-Equal "$role delegation" $definition.delegation $delegation
-        $default = if ($role -eq 'gateway') { $false } elseif ($role -in 'firewall', 'firewallManagement') { $null } else { $true }
+        $default = if ($role -in 'gateway', 'aiGateway') { $false } elseif ($role -in 'firewall', 'firewallManagement') { $null } else { $true }
         Assert-Equal "$flag Boolean type/default" @($Template.parameters[$flag].type, $Template.parameters[$flag].defaultValue) @('bool', $default)
         if ($role -in 'firewall', 'firewallManagement') { Assert-Equal "$flag nullable" $Template.parameters[$flag].nullable $true }
         Assert-Equal "$role name default" $Template.parameters["${stem}Name"].defaultValue $name
         Assert-Equal "$role prefix default" $Template.parameters["${stem}Prefix"].defaultValue $cidr
         $flagAlias = ($flag -creplace '([a-z])([A-Z])', '$1_$2').ToUpperInvariant()
         $defaultToken = if ($null -eq $default) { 'null' } else { "$default".ToLowerInvariant() }
+        if ($role -eq 'aiGateway') { $defaultToken = 'true' } # Permission to allocate; composition selects it only for private new mode.
         Assert-Equal "$flag azd binding" $Bindings[$flag].value ('${' + $flagAlias + '=' + $defaultToken + '}')
         Assert-Equal "$role name azd binding" $Bindings["${stem}Name"].value ('${AZURE_' + $alias + '_SUBNET_NAME=' + $name + '}')
         Assert-Equal "$role prefix azd binding" $Bindings["${stem}Prefix"].value ('${AZURE_' + $alias + '_SUBNET_PREFIX=' + $cidr + '}')
@@ -132,7 +133,7 @@ function Assert-ValidSelection($Definitions, [string[]]$Vnet = @('192.168.0.0/21
     for ($i = 0; $i -lt $selected.Count; $i++) {
         $range = Get-Range $selected[$i].addressPrefix
         if (-not $Byo -and @($vnetRanges | Where-Object { $range.Start -ge $_.Start -and $range.End -le $_.End }).Count -eq 0) { throw 'Outside VNet' }
-        if ($selected[$i].purpose -eq 'aiGateway' -and ($range.Bits -gt 27 -or -not $Nsgs)) { throw 'AI Gateway requires NSG and /27 or larger' }
+        if ($selected[$i].purpose -eq 'aiGateway' -and -not $Nsgs) { throw 'AI Gateway requires NSG' }
         if ($selected[$i].purpose -in 'firewall', 'firewallManagement' -and $range.Bits -gt 26) { throw 'Firewall subnets require /26 or larger' }
         for ($j = 0; $j -lt $i; $j++) {
             $other = Get-Range $selected[$j].addressPrefix
@@ -194,7 +195,7 @@ try {
     Assert-Equal 'AI Gateway NSG creation gate' $aiNsg.condition "[and(and(and(variables('_networkIsolation'), parameters('deploySubnets')), parameters('deployAiGatewaySubnet')), parameters('deployNsgs'))]"
     $aiNsgResource = @(Get-ScopedResourceValues $aiNsg.properties.template.resources)[0]
     $rule = $aiNsgResource.properties.securityRules[0]
-    Assert-Equal 'APIM Key Vault HTTPS outbound path' @($rule.name, $rule.properties.direction, $rule.properties.access, $rule.properties.protocol, $rule.properties.destinationPortRange, $rule.properties.destinationAddressPrefix) @('AllowKeyVaultOutbound', 'Outbound', 'Allow', 'Tcp', '443', 'AzureKeyVault')
+    Assert-Equal 'Native Gateway Foundry HTTPS outbound path' @($rule.name, $rule.properties.direction, $rule.properties.access, $rule.properties.protocol, $rule.properties.destinationPortRange, $rule.properties.destinationAddressPrefix) @('AllowFoundryHttpsOutbound', 'Outbound', 'Allow', 'Tcp', '443', 'VirtualNetwork')
     $appSubnet = "[if(variables('_networkIsolation'), format('{0}/subnets/{1}', if(variables('_networkIsolation'), if(parameters('useExistingVNet'), parameters('existingVnetResourceId'), reference('virtualNetwork').outputs.resourceId.value), ''), parameters('applicationPeSubnetName')), '')]"
     Assert-Equal 'AMPLS dedicated application subnet with no fallback' $t.resources.privateEndpointPrivateLinkScope.properties.parameters.subnetResourceId "[if(variables('_networkIsolation'), createObject('value', format('{0}/subnets/{1}', if(variables('_networkIsolation'), if(parameters('useExistingVNet'), parameters('existingVnetResourceId'), reference('virtualNetwork').outputs.resourceId.value), ''), parameters('applicationPeSubnetName'))), createObject('value', ''))]"
     Assert-Equal 'Six application PE aggregator overrides including DTS remain dedicated' ([regex]::Matches($t.resources.privateEndpoints.properties.parameters.endpoints.value, [regex]::Escape($appSubnet.Trim('[', ']'))).Count) 6
@@ -215,7 +216,7 @@ try {
         rangesValid = "[and(variables('prefixesValid'), variables('vnetPrefixesValid'))]"
         overlaps = "[if(variables('rangesValid'), not(empty(filter(variables('selected'), lambda('subnet', not(empty(filter(variables('selected'), lambda('other', and(and(not(equals(lambdaVariables('subnet').name, lambdaVariables('other').name)), lessOrEquals(__bicep.cidrStart(lambdaVariables('subnet').addressPrefix), __bicep.cidrEnd(lambdaVariables('other').addressPrefix))), greaterOrEquals(__bicep.cidrEnd(lambdaVariables('subnet').addressPrefix), __bicep.cidrStart(lambdaVariables('other').addressPrefix))))))))))), false())]"
         contained = "[if(and(not(parameters('useExistingVNet')), variables('rangesValid')), empty(filter(variables('selected'), lambda('subnet', empty(filter(parameters('vnetAddressPrefixes'), lambda('prefix', and(greaterOrEquals(__bicep.cidrStart(lambdaVariables('subnet').addressPrefix), __bicep.cidrStart(lambdaVariables('prefix'))), lessOrEquals(__bicep.cidrEnd(lambdaVariables('subnet').addressPrefix), __bicep.cidrEnd(lambdaVariables('prefix')))))))))), true())]"
-        aiGatewayValid = "[if(variables('prefixesValid'), empty(filter(variables('selected'), lambda('subnet', and(equals(lambdaVariables('subnet').purpose, 'aiGateway'), or(greater(int(split(lambdaVariables('subnet').addressPrefix, '/')[1]), 27), not(parameters('deployNsgs'))))))), false())]"
+        aiGatewayValid = "[if(variables('prefixesValid'), empty(filter(variables('selected'), lambda('subnet', and(equals(lambdaVariables('subnet').purpose, 'aiGateway'), not(parameters('deployNsgs')))))), false())]"
         firewallPrefixesValid = "[if(variables('prefixesValid'), empty(filter(variables('relevant'), lambda('subnet', and(contains(createArray('firewall', 'firewallManagement'), lambdaVariables('subnet').purpose), or(not(__bicep.alignedIpv4(lambdaVariables('subnet').addressPrefix)), greater(int(split(lambdaVariables('subnet').addressPrefix, '/')[1]), 26)))))), false())]"
         consumersHaveSubnets = "[or(parameters('useExistingVNet'), empty(filter(parameters('subnetDefinitions'), lambda('subnet', and(lambdaVariables('subnet').required, not(lambdaVariables('subnet').create))))))]"
         byoNsgsProtected = "[or(or(not(parameters('useExistingVNet')), empty(variables('selected'))), parameters('deployNsgs'))]"
@@ -224,7 +225,7 @@ try {
     Assert-Equal 'Exact reserved purpose/name pairs' @($v.variables.reservedNames.gateway, $v.variables.reservedNames.bastion, $v.variables.reservedNames.firewall) @('GatewaySubnet', 'AzureBastionSubnet', 'AzureFirewallSubnet')
     Assert-Equal 'New VNet writes wait for fatal layout validation' ($new.dependsOn -contains 'networkLayoutValidation') $true
     Assert-Equal 'BYO writes wait for fatal layout validation' ($byo.dependsOn -contains 'networkLayoutValidation') $true
-    Assert-Equal 'All predicates are fatal invariants' $v.outputs.validated.value "[if(or(or(not(variables('namesValid')), not(variables('namesUnique'))), not(variables('reservedNamesValid'))), fail('Subnet names must be nonempty, unique, valid names and use the exact reserved GatewaySubnet, AzureBastionSubnet, AzureFirewallSubnet and AzureFirewallManagementSubnet names for those purposes.'), if(or(or(not(variables('prefixesPresent')), not(variables('prefixesValid'))), not(variables('vnetPrefixesValid'))), fail('Required subnet prefixes must be nonempty; managed subnet and new VNet prefixes must be aligned IPv4 CIDRs with prefix length 0 through 29.'), if(or(variables('overlaps'), not(variables('contained'))), fail('Managed subnet CIDRs must not overlap and must be contained in the new VNet address space.'), if(not(variables('firewallPrefixesValid')), fail('Firewall data and management subnets require aligned IPv4 CIDRs of /26 or larger.'), if(not(variables('aiGatewayValid')), fail('Managed AI Gateway integration requires a /27 or larger subnet and deployNsgs=true.'), if(not(variables('consumersHaveSubnets')), fail('An enabled consumer requires a subnet that is not managed in the new VNet. Enable its subnet creation or disable the consumer.'), if(not(variables('byoNsgsProtected')), fail('Managed BYO subnet writes require deployNsgs=true to protect NSG associations.'), true())))))))]"
+    Assert-Equal 'All predicates are fatal invariants' $v.outputs.validated.value "[if(or(or(not(variables('namesValid')), not(variables('namesUnique'))), not(variables('reservedNamesValid'))), fail('Subnet names must be nonempty, unique, valid names and use the exact reserved GatewaySubnet, AzureBastionSubnet, AzureFirewallSubnet and AzureFirewallManagementSubnet names for those purposes.'), if(or(or(not(variables('prefixesPresent')), not(variables('prefixesValid'))), not(variables('vnetPrefixesValid'))), fail('Required subnet prefixes must be nonempty; managed subnet and new VNet prefixes must be aligned IPv4 CIDRs with prefix length 0 through 29.'), if(or(variables('overlaps'), not(variables('contained'))), fail('Managed subnet CIDRs must not overlap and must be contained in the new VNet address space.'), if(not(variables('firewallPrefixesValid')), fail('Firewall data and management subnets require aligned IPv4 CIDRs of /26 or larger.'), if(not(variables('aiGatewayValid')), fail('Managed AI Gateway integration requires deployNsgs=true.'), if(not(variables('consumersHaveSubnets')), fail('An enabled consumer requires a subnet that is not managed in the new VNet. Enable its subnet creation or disable the consumer.'), if(not(variables('byoNsgsProtected')), fail('Managed BYO subnet writes require deployNsgs=true to protect NSG associations.'), true())))))))]"
     $functions = $v.functions[0].members
     Assert-Equal 'Aligned IPv4 CIDR function' $functions.alignedIpv4.output.value "[if(equals(length(split(parameters('prefix'), '/')), 2), and(and(and(equals(length(split(split(parameters('prefix'), '/')[0], '.')), 4), equals(split(parameters('prefix'), '/')[0], parseCidr(parameters('prefix')).network)), greaterOrEquals(int(split(parameters('prefix'), '/')[1]), 0)), lessOrEquals(int(split(parameters('prefix'), '/')[1]), 29)), false())]"
     Assert-Equal 'CIDR start arithmetic' $functions.cidrStart.output.value "[reduce(split(parseCidr(parameters('prefix')).network, '.'), 0, lambda('value', 'octet', add(mul(lambdaVariables('value'), 256), int(lambdaVariables('octet')))))]"
@@ -234,7 +235,7 @@ try {
     # containing address space in preflight, never against new-VNet defaults.
     foreach ($isByo in @($false, $true)) {
         $defaults = @(Get-Selection $t @{})
-        Assert-Equal "Twelve defaults; BYO=$isByo" $defaults.Count 12
+        Assert-Equal "Eleven defaults; BYO=$isByo" $defaults.Count 11
         Assert-ValidSelection $defaults -Byo $isByo
         foreach ($row in $layout) {
             $selection = @(Get-Selection $t @{ $row[1] = $false })
@@ -245,7 +246,7 @@ try {
         $overrides = @{}
         foreach ($row in $layout) { $overrides["$($row[2])Prefix"] = $row[4].Replace('192.168.', '10.20.') }
         $custom = @(Get-Selection $t $overrides)
-        Assert-Equal "Custom prefix propagation; BYO=$isByo" @($custom.addressPrefix) @($layout | Where-Object { $_[0] -ne 'gateway' } | ForEach-Object { $_[4].Replace('192.168.', '10.20.') })
+        Assert-Equal "Custom prefix propagation; BYO=$isByo" @($custom.addressPrefix) @($layout | Where-Object { $_[0] -notin 'gateway', 'aiGateway' } | ForEach-Object { $_[4].Replace('192.168.', '10.20.') })
         Assert-ValidSelection $custom -Vnet @('10.20.0.0/21') -Byo $isByo
     }
     foreach ($mutation in @(
@@ -258,7 +259,6 @@ try {
         @{ azureFirewallManagementSubnetPrefix = '192.168.3.193/26' }
         @{ azureFirewallManagementSubnetPrefix = '192.168.2.0/26' }
         @{ powerPlatformSubnetName = 'GatewaySubnet' }
-        @{ aiGatewaySubnetPrefix = '192.168.5.0/28' }
         @{ powerPlatformSubnetPrefix = '192.168.4.1/24' }
         @{ powerPlatformSubnetPrefix = 'garbage' }
         @{ powerPlatformSubnetPrefix = '192.168.300.0/24' }
@@ -269,7 +269,7 @@ try {
         Assert-Rejected "Invalid layout $($mutation | ConvertTo-Json -Compress)" { Assert-ValidSelection @(Get-Selection $t $mutation) }
     }
     Assert-Rejected 'String Boolean is not accepted' { Get-Selection $t @{ deployPowerPlatformSubnet = 'false' } }
-    Assert-Rejected 'AI Gateway cannot be managed without an NSG' { Assert-ValidSelection @(Get-Selection $t @{}) -Nsgs $false }
+    Assert-Rejected 'AI Gateway cannot be managed without an NSG' { Assert-ValidSelection @(Get-Selection $t @{ deployAiGatewaySubnet = $true }) -Nsgs $false }
     $withoutAi = @(Get-Selection $t @{ deployAiGatewaySubnet = $false })
     Assert-Rejected 'BYO actual writes still require NSG safety' { Assert-ValidSelection $withoutAi -Byo $true -Nsgs $false }
     Assert-ValidSelection @() -Byo $true -Nsgs $false
@@ -277,7 +277,8 @@ try {
     Assert-ValidSelection @($reused) -Byo $true -Nsgs $false
     Assert-Rejected 'Enabled consumer cannot reuse a missing subnet in a new VNet' { Assert-ValidSelection @($reused) }
     Assert-ValidSelection @(Get-Selection $t @{ powerPlatformSubnetPrefix = '192.168.4.0/28' })
-    Assert-ValidSelection @(Get-Selection $t @{ aiGatewaySubnetPrefix = '192.168.5.0/27' })
+    Assert-ValidSelection @(Get-Selection $t @{ deployAiGatewaySubnet = $true; aiGatewaySubnetPrefix = '192.168.5.0/28' })
+    Assert-ValidSelection @(Get-Selection $t @{ deployAiGatewaySubnet = $true; aiGatewaySubnetPrefix = '192.168.5.0/29' })
     $customName = @(Get-Selection $t @{ applicationPeSubnetName = 'my-application-pe'; powerPlatformSubnetName = 'my-powerplatform' })
     Assert-Equal 'Configured ordinary names propagate unchanged' @(@($customName | Where-Object purpose -eq applicationPe)[0].name, @($customName | Where-Object purpose -eq powerPlatform)[0].name) @('my-application-pe', 'my-powerplatform')
 
@@ -305,9 +306,9 @@ try {
     # Demonstrate the contract rejecting changed compiled definitions/gates,
     # not merely reporting happy-path source tokens.
     $bad = $t | ConvertTo-Json -Depth 100 | ConvertFrom-Json -AsHashtable -Depth 100
-    $bad.variables.subnetDefinitions[11].delegation = 'Microsoft.App/environments'
-    Assert-Rejected 'Reject delegation mutation' { Assert-LayoutShape $bad $bindings }
     $bad.variables.subnetDefinitions[11].delegation = 'Microsoft.Web/serverFarms'
+    Assert-Rejected 'Reject delegation mutation' { Assert-LayoutShape $bad $bindings }
+    $bad.variables.subnetDefinitions[11].delegation = 'Microsoft.App/environments'
     $bad.variables.selectedSubnetDefinitions = "[variables('subnetDefinitions')]"
     Assert-Rejected 'Reject global/isolation bypass mutation' { Assert-LayoutShape $bad $bindings }
     Write-Host "Subnet layout contract passed: $script:checks assertions; Bicep $($t.metadata._generator.version)." -ForegroundColor Green

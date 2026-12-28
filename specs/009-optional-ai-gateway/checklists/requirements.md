@@ -25,6 +25,10 @@
 - [x] Functional requirements map to acceptance scenarios or measurable outcomes
 - [x] User scenarios cover default, new and existing gateways, security, governance and networking
 - [x] Unsupported capabilities cannot silently bypass the selected gateway
+- [x] US5 and SC-010 distinguish first allocation, external references, retention and legacy protection.
+- [x] US6 and SC-011/012 cover both Hosted identities, partial failure, administrator-owned access and all-user session drain.
+- [x] FR-028 and SC-014 block unverified Hosted-to-private-Gateway routing and define the evidence required to lift the blocker.
+- [x] FR-027 and SC-013 make the private endpoints, native egress subnet and Hosted/private blocker verifiable in diagrams.
 
 ## Notes
 

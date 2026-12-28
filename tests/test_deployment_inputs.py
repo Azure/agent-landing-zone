@@ -215,6 +215,88 @@ def test_trace_evaluation_rbac_flags_reject_non_boolean_values(param_name, env_n
         compose_inputs(values(), {**ENVIRONMENT, env_name: invalid})
 
 
+@pytest.mark.parametrize(
+    "selection,expected_allocation,expected_backend",
+    [
+        ("disabled", False, ""),
+        ("public-new", False, ""),
+        ("existing", False, ""),
+        ("private-managed", True, ""),
+        ("private-external", False, "/subscriptions/00000000-0000-0000-0000-000000000001/"
+         "resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw"),
+        ("private-retained", True, ""),
+    ],
+)
+def test_ai_gateway_outbound_selection_matches_bicep_and_terraform(
+    selection, expected_allocation, expected_backend,
+):
+    subnet_id = (
+        "/subscriptions/00000000-0000-0000-0000-000000000001/"
+        "resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet/subnets/aigw"
+    )
+    environment = {
+        **ENVIRONMENT,
+        "NETWORK_ISOLATION": "false",
+        "AI_GATEWAY_ENABLED": "false",
+    }
+    if selection in {"public-new", "private-managed", "private-external", "private-retained"}:
+        environment.update(AI_GATEWAY_ENABLED="true", AI_GATEWAY_MODE="new", AI_GATEWAY_NAME="gateway")
+    if selection in {"private-managed", "private-external", "private-retained", "disabled"}:
+        environment["NETWORK_ISOLATION"] = "true"
+    if selection == "existing":
+        environment.update(
+            AI_GATEWAY_ENABLED="true",
+            AI_GATEWAY_MODE="existing",
+            AI_GATEWAY_RESOURCE_ID=(
+                "/subscriptions/11111111-1111-1111-1111-111111111111/"
+                "resourceGroups/rg-gateway/providers/Microsoft.ApiManagement/aigateways/gateway"
+            ),
+            AI_GATEWAY_ENDPOINT="https://gateway.eastus2-01.ai.gateway.azure.com",
+        )
+    if selection == "private-external":
+        environment["AI_GATEWAY_BACKEND_SUBNET_ID"] = subnet_id
+    if selection == "private-retained":
+        environment["AI_GATEWAY_MANAGED_SUBNET_ID"] = subnet_id
+
+    terraform = compose_inputs(values(), environment)
+    bicep = substitute_values(compose_parameters(source(), environment), environment)["parameters"]
+
+    assert terraform["deployAiGatewaySubnet"] is expected_allocation
+    assert bicep["deployAiGatewaySubnet"]["value"] is expected_allocation
+    assert terraform["aiGatewayBackendSubnetId"] == expected_backend
+    assert bicep["aiGatewayBackendSubnetId"]["value"] == expected_backend
+
+
+def test_private_new_gateway_rejects_hosted_before_provisioning():
+    environment = {
+        **ENVIRONMENT,
+        "ORCHESTRATION_HOST": "hosted",
+        "NETWORK_ISOLATION": "true",
+        "AI_GATEWAY_ENABLED": "true",
+        "AI_GATEWAY_MODE": "new",
+        "AI_GATEWAY_NAME": "gateway",
+    }
+
+    with pytest.raises(DeploymentTopologyError, match="Hosted.*private AI Gateway"):
+        compose_parameters(source(), environment)
+
+
+def test_private_new_gateway_remains_supported_for_container_apps():
+    environment = {
+        **ENVIRONMENT,
+        "ORCHESTRATION_HOST": "container_apps",
+        "NETWORK_ISOLATION": "true",
+        "AI_GATEWAY_ENABLED": "true",
+        "AI_GATEWAY_MODE": "new",
+        "AI_GATEWAY_NAME": "gateway",
+    }
+
+    result = compose_parameters(source(), environment)
+
+    assert result["parameters"]["aiGatewayEnabled"]["value"] is True
+    assert result["parameters"]["deployAiGatewaySubnet"]["value"] is True
+
+
 def test_empty_terraform_outputs_persisted_by_azd_do_not_override_defaulted_inputs():
     # azd persists Terraform outputs into the environment; disabled features
     # emit "" for keys that are also defaulted input placeholders.

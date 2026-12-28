@@ -582,7 +582,7 @@ variable "deployPowerPlatformSubnet" {
 }
 variable "deployAiGatewaySubnet" {
   type     = bool
-  default  = true
+  default  = false
   nullable = false
 }
 variable "vnetAddressPrefixes" {

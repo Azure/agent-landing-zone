@@ -113,3 +113,33 @@ behavior directly without release-comparison blocks or new service procedures.
 Reassess when APIM integration mode changes, Power Platform sizing/delegation
 requirements change, or a request requires arbitrary subnet roles or automated
 network migration.
+
+## Proposed amendment 2026-12-27: allocate the native Gateway subnet on demand
+
+For new installations, keep the configurable `ai-gateway-subnet` name and
+`192.168.5.0/24` allocation, not the APIM reservation. The preceding fixed
+subnet count, APIM delegation and `/27` rule do not apply to this layout.
+Creating the reservation eagerly consumes address space even with routing off;
+requiring an external subnet instead makes a fresh private installation a
+manual, two-owner operation. Converting an existing reservation risks outages.
+
+Use the [native Gateway contract](../../specs/009-optional-ai-gateway/contracts/gateway-contract.md)
+to select a dedicated `Microsoft.App/environments` subnet and NSG at first
+private `new` activation. Keep both in the network foundation across disable,
+mode changes and re-enable. This consumes address space after first use but
+avoids destructive collection or state changes. A supplied backend ID selects
+read-only integration, not a second allocation. Do not create a reservation
+for APIM. Retain global and per-subnet creation controls, custom addressing,
+NSG safeguards and serialized writes to supplied VNets.
+
+Protect existing deployments, including those that inherited the old defaults:
+preserve the original subnet, delegation and NSG, even when the reservation
+appears empty. Never adopt a subnet based on its name. If ownership or the
+available address range is ambiguous, stop before applying changes and request
+an explicit compatible backend ID or separate migration review. Never roll
+back by applying the APIM layout over a native allocation.
+
+Verify zero initial allocations, one first allocation and unchanged resource
+IDs on retry, disable and re-enable in both providers. Update the central
+subnet reference and diagrams. Revisit if the native service changes its
+delegation, sizing, route requirements or mutability.

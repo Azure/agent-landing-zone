@@ -217,21 +217,50 @@ class PublicationTests(unittest.TestCase):
 
     def test_issue_references_are_verified_as_issues(self):
         prs = {1: {"body": "Refs #969. Implements the specification.\n"}}
-        with patch.object(publish, "api", return_value={"number": 969}):
+        with patch.object(publish, "planning_only", return_value=False), \
+             patch.object(publish, "api", return_value={"number": 969}):
             self.assertEqual({(REPO, 969)}, publish.issue_references(REPO, prs))
-        with patch.object(publish, "api", return_value={"number": 969, "pull_request": {}}):
+        with patch.object(publish, "planning_only", return_value=False), \
+             patch.object(publish, "api", return_value={"number": 969, "pull_request": {}}):
             with self.assertRaises(ValueError):
                 publish.issue_references(REPO, prs)
-        with self.assertRaises(ValueError):
+        with patch.object(publish, "planning_only", return_value=False), \
+             self.assertRaises(ValueError):
             publish.issue_references(REPO, {1: {"body": "Refs Azure/..#1"}})
 
     def test_multiple_issue_references_on_one_line(self):
         prs = {1: {"body": "Refs: #969, #970, and Azure/agent-app-ui#5.\n"}}
-        with patch.object(publish, "api", return_value={"number": 969}):
+        with patch.object(publish, "planning_only", return_value=False), \
+             patch.object(publish, "api", return_value={"number": 969}):
             self.assertEqual(
                 {(REPO, 969), (REPO, 970), ("Azure/agent-app-ui", 5)},
                 publish.issue_references(REPO, prs),
             )
+
+    def test_spec_and_adr_only_prs_do_not_deliver_their_issues(self):
+        files = {
+            1: [{"filename": "specs/009-gateway/spec.md"},
+                {"filename": "docs/adr/0050-gateway.md"}],
+            2: [{"filename": "specs/009-gateway/tasks.md"},
+                {"filename": "infra/bicep/main.bicep"}],
+            3: [{"filename": "specs/009-gateway/plan.md",
+                 "previous_filename": "config/gateway.py"}],
+        }
+
+        def fake_api(path, **kwargs):
+            if "/files?" in path:
+                return [files[int(path.split("/pulls/")[1].split("/")[0])]]
+            return {"number": int(path.rsplit("/", 1)[1])}
+
+        prs = {
+            1: {"body": "Refs #1023\n"},
+            2: {"body": "Refs #1076\n"},
+            3: {"body": "Refs #1075\n"},
+            4: {"body": "No issue.\n"},
+        }
+        with patch.object(publish, "api", side_effect=fake_api) as api:
+            self.assertEqual({(REPO, 1076), (REPO, 1075)}, publish.issue_references(REPO, prs))
+        self.assertFalse(any("/pulls/4/" in call.args[0] for call in api.call_args_list))
 
     def test_component_source_prs_require_same_release_head_and_merge_tree(self):
         pr = release_pr()

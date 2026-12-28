@@ -1,4 +1,4 @@
-@description('NSG for APIM Standard v2/Premium v2 outbound VNet integration.')
+@description('NSG for native Azure AI Gateway outbound VNet integration.')
 param name string
 param location string
 
@@ -8,17 +8,17 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-07-01' = {
   properties: {
     securityRules: [
       {
-        name: 'AllowKeyVaultOutbound'
+        name: 'AllowFoundryHttpsOutbound'
         properties: {
-          description: 'APIM outbound HTTPS access to Azure Key Vault.'
+          description: 'Allow the native AI Gateway to reach private Foundry endpoints over HTTPS.'
           priority: 100
           direction: 'Outbound'
           access: 'Allow'
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '443'
-          sourceAddressPrefix: 'VirtualNetwork'
-          destinationAddressPrefix: 'AzureKeyVault'
+          sourceAddressPrefix: '*'
+          destinationAddressPrefix: 'VirtualNetwork'
         }
       }
     ]

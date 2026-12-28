@@ -101,7 +101,7 @@ run "isolated_basic_has_required_subnets_and_dedicated_application_pe" {
   }
   assert {
     condition = (
-      alltrue([for purpose in ["agent", "pe", "bastion", "appGateway", "jumpbox", "acaEnvironment", "devopsBuildAgents", "applicationPe", "powerPlatform", "aiGateway"] : contains(keys(local.managed_subnets), purpose)]) &&
+      alltrue([for purpose in ["agent", "pe", "bastion", "appGateway", "jumpbox", "acaEnvironment", "devopsBuildAgents", "applicationPe", "powerPlatform"] : contains(keys(local.managed_subnets), purpose)]) &&
       contains(keys(local.managed_subnets), "firewall") && contains(keys(local.managed_subnets), "firewallManagement") &&
       !contains(keys(local.managed_subnets), "gateway")
     )
@@ -632,6 +632,7 @@ run "reject_subnet_outside_new_vnet" {
   command = plan
   variables {
     networkIsolation      = true
+    deployAiGatewaySubnet = true
     aiGatewaySubnetPrefix = "10.0.0.0/24"
   }
   plan_options {
@@ -643,13 +644,48 @@ run "reject_subnet_outside_new_vnet" {
 run "reject_ai_gateway_without_nsg" {
   command = plan
   variables {
-    networkIsolation = true
-    deployNsgs       = false
+    networkIsolation      = true
+    deployAiGatewaySubnet = true
+    deployNsgs            = false
   }
   plan_options {
     target = [terraform_data.network_contract]
   }
   expect_failures = [terraform_data.network_contract]
+}
+
+run "gateway_subnet_is_not_allocated_without_selection" {
+  command = plan
+
+  variables {
+    networkIsolation = true
+  }
+
+  assert {
+    condition     = !contains(keys(local.managed_subnets), "aiGateway")
+    error_message = "The native Gateway egress subnet must not be allocated before its private new-mode selection."
+  }
+}
+
+run "gateway_subnet_uses_native_delegation_and_accepts_small_prefixes" {
+  command = plan
+
+  variables {
+    networkIsolation      = true
+    deployAiGatewaySubnet = true
+    aiGatewaySubnetPrefix = "192.168.5.0/29"
+  }
+
+  assert {
+    condition = (
+      contains(keys(local.managed_subnets), "aiGateway") &&
+      local.network_subnet_inputs.aiGateway.delegation == "Microsoft.App/environments" &&
+      local.network_cidr_ranges.aiGateway.prefix == 29 &&
+      local.network_nsg_rules.aiGateway[0].name == "AllowFoundryHttpsOutbound" &&
+      local.network_nsg_rules.aiGateway[0].properties.destinationAddressPrefix == "VirtualNetwork"
+    )
+    error_message = "The dedicated Gateway subnet must use the native App delegation, no APIM-derived prefix minimum, and an HTTPS path to private Foundry."
+  }
 }
 
 run "reject_isolation_without_egress" {

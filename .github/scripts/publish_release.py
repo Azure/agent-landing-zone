@@ -32,6 +32,9 @@ ISSUE_REPOSITORIES = {
     REPOSITORY.lower(), "azure/ai-landing-zones",
     *(f"azure/{name}" for name in COMPONENTS),
 }
+PLANNING_PATHS = ("specs/", "docs/adr/")
+# GitHub lists at most 3000 files for a pull request.
+PR_FILE_LIMIT = 3000
 
 
 def version(tag: str) -> tuple[int, int, int]:
@@ -229,10 +232,30 @@ def verified_prs(repo: str, commits: list[tuple[str, str]], merged_at: str,
     return found
 
 
+def planning_only(repo: str, number: int) -> bool:
+    """Spec-only and ADR-only PRs plan an issue but do not deliver it."""
+    pages = api(f"repos/{repo}/pulls/{number}/files?per_page=100", paginate=True)
+    files = [item for page in pages for item in page]
+    if not files or len(files) >= PR_FILE_LIMIT:
+        return False
+    paths = [
+        path for item in files
+        for path in (item["filename"], item.get("previous_filename"))
+        if path
+    ]
+    return all(path.startswith(PLANNING_PATHS) for path in paths)
+
+
 def issue_references(repo: str, prs: dict[int, dict]) -> set[tuple[str, int]]:
     refs: set[tuple[str, int]] = set()
-    for pr in prs.values():
-        for line in (pr.get("body") or "").splitlines():
+    for number, pr in prs.items():
+        lines = (pr.get("body") or "").splitlines()
+        if not any(ISSUE_REF.match(line) for line in lines):
+            continue
+        if planning_only(repo, number):
+            logging.info("Skipping issue references of planning-only PR %s#%s", repo, number)
+            continue
+        for line in lines:
             match = ISSUE_REF.match(line)
             if not match:
                 continue
