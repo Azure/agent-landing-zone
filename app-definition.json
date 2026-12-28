@@ -33,7 +33,7 @@
       "name": "orchestrator",
       "kind": "containerapp",
       "path": "orchestrator",
-      "source": { "commit": "6a947a1c25ae204be8696641ed0233caf04090ff" },
+      "source": { "commit": "32e9614d5e64d54c996d7ef4f8bac441ba20260f" },
       "profiles": ["model-user", "retrieval-reader"],
       "egress": [
         {

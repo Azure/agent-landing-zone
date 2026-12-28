@@ -94,7 +94,7 @@ locals {
     }
     aiGateway = {
       name     = var.aiGatewaySubnetName, address_prefix = var.aiGatewaySubnetPrefix, create = var.deployAiGatewaySubnet
-      required = false, delegation = "Microsoft.Web/serverFarms", service_endpoints = []
+      required = false, delegation = "Microsoft.App/environments", service_endpoints = []
     }
   }
   subnet_definitions = {
@@ -253,8 +253,8 @@ resource "terraform_data" "network_contract" {
       error_message = "Managed management-subnet creation must not remove existing shared associations; disable creation and validate BYO reuse instead."
     }
     precondition {
-      condition     = !var.networkIsolation || !var.deploySubnets || !var.deployAiGatewaySubnet || (var.deployNsgs && try(local.network_cidr_ranges.aiGateway.prefix <= 27, false))
-      error_message = "The managed AI Gateway subnet requires deployNsgs and a /27 or larger prefix."
+      condition     = !var.networkIsolation || !var.deploySubnets || !var.deployAiGatewaySubnet || var.deployNsgs
+      error_message = "The managed AI Gateway subnet requires deployNsgs=true."
     }
     precondition {
       condition     = !var.networkIsolation || var.deployAzureFirewall || local.network_customer_managed_routing || trimspace(coalesce(var.hubIntegrationEgressNextHopIp, " ")) != "" || trimspace(coalesce(var.hubIntegrationExistingRouteTableResourceId, " ")) != ""
@@ -623,10 +623,10 @@ locals {
       { name = "AllowHttpsFromAllowedSources", properties = merge(local.network_nsg_rule_base, { protocol = "Tcp", destinationPortRange = "443", sourceAddressPrefixes = var.publicIngress.allowedSourceAddressPrefixes, priority = 200 }) }
     ])
     aiGateway = [{
-      name = "AllowKeyVaultOutbound"
+      name = "AllowFoundryHttpsOutbound"
       properties = merge(local.network_nsg_rule_base, {
-        description = "APIM outbound HTTPS access to Azure Key Vault."
-        protocol    = "Tcp", destinationPortRange = "443", sourceAddressPrefix = "VirtualNetwork", destinationAddressPrefix = "AzureKeyVault", priority = 100, direction = "Outbound"
+        description = "Allow the native AI Gateway to reach private Foundry endpoints over HTTPS."
+        protocol    = "Tcp", destinationPortRange = "443", sourceAddressPrefix = "*", destinationAddressPrefix = "VirtualNetwork", priority = 100, direction = "Outbound"
       })
     }]
   }

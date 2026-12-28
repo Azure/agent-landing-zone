@@ -216,7 +216,7 @@ This file is a design artifact, not permission to edit implementation paths.
    Platform Hub draw.io pages, PNGs, runbook SVG and README references:
    Container Apps and optional MCP reach the Gateway PE where configured; do
    not depict Hosted reaching a private Gateway while that path is blocked.
-   The native Gateway in the application RG reaches the Foundry PE via
+   The native Gateway in the Foundry RG reaches the Foundry PE via
    `ai-gateway-subnet`. Both PEs share `pe-subnet` by default. No APIM icon or
    reservation on this path. Leave the separate APIM landing zone intact. Use
    `Release: Azure/agent-landing-zone@v7.7.1` in the documentation PR for the

@@ -22,6 +22,8 @@ ENDPOINT = "https://test-foundry.services.ai.azure.com/api/projects/test-project
 STORE = PREFIX + "Microsoft.AppConfiguration/configurationStores/test-store"
 VAULT = PREFIX + "Microsoft.KeyVault/vaults/test-vault"
 SECRET = VAULT + "/secrets/AUDIT-HMAC-KEY"
+GATEWAY = PREFIX + "Microsoft.ApiManagement/aigateways/test-gateway"
+GATEWAY_SCOPE = GATEWAY + "/workspaces/default"
 ENV = {
     "ORCHESTRATION_HOST": "hosted",
     "AZURE_SUBSCRIPTION_ID": SUB, "AZURE_RESOURCE_GROUP": "test-group",
@@ -76,6 +78,10 @@ class AzureFixture:
             },
             STORE: {"id": STORE, "endpoint": ENV["APP_CONFIG_ENDPOINT"]},
             VAULT: {"id": VAULT, "properties": {"vaultUri": "https://test-vault.vault.azure.net/", "enableRbacAuthorization": True}},
+            GATEWAY: {
+                "id": GATEWAY, "type": "Microsoft.ApiManagement/aigateways",
+                "properties": {"frontend": {"defaultHostname": "test-gateway.eastus2-01.ai.gateway.azure.com"}},
+            },
         }
         self.fail_role = None
         self.create_errors = []
@@ -171,6 +177,113 @@ class HostedAccessTests(unittest.TestCase):
             (access.Role.MODEL, PREFIX + "Microsoft.CognitiveServices/accounts/test-model"),
             (access.Role.SECRET, SECRET),
         ], [(grant.role, grant.scope) for grant in plan.grants])
+
+    def test_new_gateway_grants_only_its_default_workspace_to_the_publication(self):
+        environment = {
+            **ENV, "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_MODE": "new",
+            "AI_GATEWAY_NAME": "test-gateway",
+        }
+
+        plan = self.discover(environment)
+
+        gateway_grant = next(grant for grant in plan.grants if grant.role.name == "AI_GATEWAY_MODELS_USER")
+        self.assertEqual(GATEWAY_SCOPE, gateway_grant.scope)
+        self.assertEqual("new", plan.gateway_mode)
+        self.apply(plan)
+        gateway_writes = [
+            call for call in self.azure.writes
+            if call[call.index("--scope") + 1] == GATEWAY_SCOPE
+        ]
+        self.assertEqual(1, len(gateway_writes))
+        self.assertEqual(
+            access.Role.AI_GATEWAY_MODELS_USER.value,
+            gateway_writes[0][gateway_writes[0].index("--role") + 1],
+        )
+
+    def test_gateway_grant_failure_is_partial_and_idempotent_on_retry(self):
+        environment = {
+            **ENV, "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_MODE": "new",
+            "AI_GATEWAY_NAME": "test-gateway",
+        }
+        self.azure.fail_role = access.Role.AI_GATEWAY_MODELS_USER
+        plan = self.discover(environment)
+
+        with self.assertRaisesRegex(access.AccessError, "No cutover is authorized"):
+            access.apply(plan, run=self.azure, sleep=self.sleep)
+
+        self.assertTrue(any(
+            assignment["roleDefinitionId"].endswith(access.Role.CONFIG.value)
+            for assignment in self.azure.assignments
+        ))
+        self.assertFalse(any(
+            assignment["roleDefinitionId"].endswith(access.Role.AI_GATEWAY_MODELS_USER.value)
+            for assignment in self.azure.assignments
+        ))
+
+        self.azure.fail_role = None
+        retry = self.discover(environment)
+        access.apply(retry, run=self.azure, sleep=self.sleep)
+        access.apply(retry, run=self.azure, sleep=self.sleep)
+        gateway_assignments = [
+            assignment for assignment in self.azure.assignments
+            if assignment["roleDefinitionId"].endswith(access.Role.AI_GATEWAY_MODELS_USER.value)
+        ]
+        self.assertEqual(1, len(gateway_assignments))
+
+    def test_new_gateway_is_found_in_foundry_group_when_application_group_differs(self):
+        group = "foundry-group"
+        environment = {
+            **ENV, "AZURE_RESOURCE_GROUP": group, "AZURE_APP_RESOURCE_GROUP": "test-group",
+            "AZURE_AI_PROJECT_RESOURCE_ID": PROJECT.replace("test-group", group),
+            "AI_FOUNDRY_ACCOUNT_RESOURCE_ID": MODEL.replace("test-group", group),
+            "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_MODE": "new", "AI_GATEWAY_NAME": "test-gateway",
+        }
+        for old_id in (PROJECT, ACCOUNT, MODEL, GATEWAY):
+            new_id = old_id.replace("test-group", group)
+            self.azure.resources[new_id] = {**self.azure.resources.pop(old_id), "id": new_id}
+        self.azure.settings["AZURE_RESOURCE_GROUP"]["value"] = group
+        self.azure.settings["AZURE_APP_RESOURCE_GROUP"] = {
+            "key": "AZURE_APP_RESOURCE_GROUP", "label": "agent-lz", "value": "test-group",
+        }
+
+        plan = self.discover(environment)
+        gateway_scope = GATEWAY_SCOPE.replace("test-group", group)
+        self.assertIn(access.Grant(access.Role.AI_GATEWAY_MODELS_USER, gateway_scope), plan.grants)
+        self.apply(plan)
+        self.assertTrue(any(gateway_scope in call for call in self.azure.writes))
+        with self.assertRaises(access.AccessError):
+            replace(plan, grants=tuple(
+                access.Grant(grant.role, GATEWAY_SCOPE) if grant.role is access.Role.AI_GATEWAY_MODELS_USER else grant
+                for grant in plan.grants
+            )).validate()
+
+    def test_existing_gateway_reports_admin_grant_without_reading_or_writing_it(self):
+        existing_gateway = (
+            "/subscriptions/99999999-9999-4999-8999-999999999999/resourceGroups/shared/providers/"
+            "Microsoft.ApiManagement/aigateways/shared-gateway"
+        )
+        environment = {
+            **ENV, "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_MODE": "existing",
+            "AI_GATEWAY_RESOURCE_ID": existing_gateway,
+        }
+
+        plan = self.discover(environment)
+        self.assertEqual("existing", plan.gateway_mode)
+        gateway_grant = next(grant for grant in plan.grants if grant.role.name == "AI_GATEWAY_MODELS_USER")
+        self.assertEqual(existing_gateway + "/workspaces/default", gateway_grant.scope)
+        with self.assertLogs("config.deployment.hosted_access", level="WARNING") as logs:
+            self.apply(plan)
+        self.assertIn(gateway_grant.role.value, logs.output[0])
+        self.assertIn(plan.principal_id, logs.output[0])
+        self.assertIn(gateway_grant.scope, logs.output[0])
+        self.assertFalse(any(
+            call[call.index("--scope") + 1] == gateway_grant.scope
+            for call in self.azure.writes
+        ))
+        self.assertFalse(any(
+            call[:3] == ["role", "assignment", "list"] and gateway_grant.scope in call
+            for call in self.azure.calls
+        ))
 
     def test_split_foundry_preserves_exact_model_appconfig_and_audit_ownership(self):
         for group in ("foundry-group", "rg-ai(team)", "rg-équipe"):

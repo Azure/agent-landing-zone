@@ -5,8 +5,11 @@ import pytest
 
 from config import find_repo_root
 from config.deployment import ai_gateway_lifecycle as lifecycle
-from config.deployment.ai_gateway_lifecycle import GatewayLifecycleError, prepare, reconcile
-
+from config.deployment.ai_gateway_lifecycle import (
+    GatewayLifecycleError,
+    prepare,
+    reconcile,
+)
 
 SUBSCRIPTION = "11111111-1111-1111-1111-111111111111"
 GATEWAY_PRINCIPAL = "22222222-2222-2222-2222-222222222222"
@@ -14,8 +17,13 @@ ORCHESTRATOR_PRINCIPAL = "33333333-3333-3333-3333-333333333333"
 MCP_PRINCIPAL = "44444444-4444-4444-4444-444444444444"
 ENVIRONMENT = "agentlz-test"
 APPLICATION_GROUP = "rg-application"
+FOUNDRY_GROUP = "rg-foundry"
 STACK = f"agentlz-aigw-{ENVIRONMENT}"
 GATEWAY_ID = (
+    f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{FOUNDRY_GROUP}/providers/"
+    "Microsoft.ApiManagement/aigateways/gateway"
+)
+LEGACY_GATEWAY_ID = (
     f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{APPLICATION_GROUP}/providers/"
     "Microsoft.ApiManagement/aigateways/gateway"
 )
@@ -24,13 +32,14 @@ FOUNDRY_ID = (
     "Microsoft.CognitiveServices/accounts/foundry"
 )
 APP_CONFIG = "https://appcs-test.azconfig.io"
+PROJECT_ENDPOINT = "https://foundry-test.services.ai.azure.com/api/projects/project"
 SUBNET_ID = (
     f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-net/providers/"
     "Microsoft.Network/virtualNetworks/vnet/subnets/aigw"
 )
 VNET_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-net/providers/Microsoft.Network/virtualNetworks/vnet"
 PE_SUBNET_ID = f"{VNET_ID}/subnets/pe-subnet"
-ZONE_GROUP = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{APPLICATION_GROUP}"
+ZONE_GROUP = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/{FOUNDRY_GROUP}"
 PE_ID = f"{ZONE_GROUP}/providers/Microsoft.Network/privateEndpoints/pe-gateway"
 PRIVATE_ZONE = "privatelink.eastus2-01.ai.gateway.azure.com"
 LAW_ID = f"/subscriptions/{SUBSCRIPTION}/resourceGroups/rg-mon/providers/Microsoft.OperationalInsights/workspaces/law"
@@ -64,6 +73,7 @@ def _environment(**overrides):
         "AZURE_LOCATION": "eastus2",
         "AI_FOUNDRY_ACCOUNT_RESOURCE_ID": FOUNDRY_ID,
         "APP_CONFIG_ENDPOINT": APP_CONFIG,
+        "ORCHESTRATION_HOST": "container_apps",
         "CONTAINER_APPS": json.dumps([
             {"service_name": "orchestrator", "name": "ca-orchestrator",
              "identity": {"principalId": ORCHESTRATOR_PRINCIPAL}},
@@ -86,6 +96,7 @@ class FakeAz:
     def __init__(self, *, stack_resources=None, gateway=False, published=None, hostname="gw.ai.gateway.azure.com"):
         self.calls: list[list[str]] = []
         self.stack_resources = stack_resources
+        self.stack_group = self._resource_group(stack_resources[0]) if stack_resources else None
         self.gateway = gateway
         self.published = dict(published or {})
         self.hostname = hostname
@@ -100,17 +111,24 @@ class FakeAz:
         self.exporters: list[dict] = []
         self.exporter_failures = 0
 
+    @staticmethod
+    def _resource_group(resource_id):
+        parts = resource_id.split("/resourceGroups/", 1)
+        return parts[1].split("/", 1)[0].casefold() if len(parts) == 2 else ""
+
     def __call__(self, arguments, *, required=True, allow_failure=False, timeout=120):
         self.calls.append(list(arguments))
         head = arguments[:3]
+        group = arguments[arguments.index("--resource-group") + 1] if "--resource-group" in arguments else ""
         if head == ["stack", "group", "list"]:
-            return json.dumps([{"name": STACK}] if self.stack_resources is not None else [])
+            return json.dumps([{"name": STACK}] if self.stack_group == group.casefold() else [])
         if head == ["stack", "group", "show"]:
             return json.dumps({"name": STACK, "resources": [{"id": rid} for rid in self.stack_resources]})
         if head == ["stack", "group", "create"]:
             parameters = self._parameters(arguments)
             self.stack_parameters.append(parameters)
             self.gateway = True
+            self.stack_group = group.casefold()
             resources = [GATEWAY_ID]
             if parameters.get("privateEndpointSubnetId"):
                 resources.append(PE_ID)
@@ -121,8 +139,13 @@ class FakeAz:
             self.stack_resources = resources
             return ""
         if head == ["stack", "group", "delete"]:
-            self.stack_resources = None
-            self.gateway = False
+            self.stack_resources = [
+                resource_id for resource_id in (self.stack_resources or [])
+                if self._resource_group(resource_id) != group.casefold()
+            ] or None
+            self.gateway = bool(self.stack_resources)
+            if self.stack_group == group.casefold():
+                self.stack_group = None
             return ""
         if head == ["deployment", "group", "create"]:
             self.role_parameters.append(self._parameters(arguments))
@@ -161,9 +184,12 @@ class FakeAz:
             return json.dumps(self.hostname)
         if head == ["cognitiveservices", "account", "show"]:
             return json.dumps("https://foundry.cognitiveservices.azure.com/")
-        if head == ["appconfig", "kv", "show"]:
+        if head == ["appconfig", "kv", "list"]:
             key = arguments[arguments.index("--key") + 1]
-            return json.dumps({"value": self.published[key]}) if key in self.published else ""
+            return json.dumps(
+                [{"key": key, "label": "agent-lz", "value": self.published[key]}]
+                if key in self.published else []
+            )
         if head == ["appconfig", "kv", "set"]:
             key = arguments[arguments.index("--key") + 1]
             self.published[key] = arguments[arguments.index("--value") + 1]
@@ -185,7 +211,11 @@ class FakeAz:
             subnet = arguments[arguments.index("--ids") + 1]
             return json.dumps(subnet) if subnet in self.subnets else ""
         if head == ["network", "vnet", "subnet"]:
-            return json.dumps({"id": SUBNET_ID, "delegations": [{"serviceName": "Microsoft.App/environments"}]})
+            subnet_id = arguments[arguments.index("--ids") + 1]
+            return json.dumps({
+                "id": subnet_id,
+                "delegations": [{"serviceName": "Microsoft.App/environments"}],
+            })
         if head == ["network", "vnet", "show"]:
             return json.dumps({"location": "eastus2"})
         raise AssertionError(f"Unexpected Azure CLI call: {arguments}")
@@ -223,6 +253,12 @@ def test_new_mode_creates_gateway_then_roles_then_models():
     assert order == [["stack", "group", "create"], ["deployment", "group", "create"], ["stack", "group", "create"]]
     assert [parameters["publishModels"] for parameters in az.stack_parameters] == [False, True]
     create = az.commands("stack", "group", "create")[0]
+    assert create[create.index("--resource-group") + 1] == FOUNDRY_GROUP
+    stack_lists = az.commands("stack", "group", "list")
+    assert stack_lists[0][stack_lists[0].index("--resource-group") + 1] == FOUNDRY_GROUP
+    assert stack_lists[1][stack_lists[1].index("--resource-group") + 1] == APPLICATION_GROUP
+    role_deployment = az.commands("deployment", "group", "create")[0]
+    assert role_deployment[role_deployment.index("--resource-group") + 1] == FOUNDRY_GROUP
     assert create[create.index("--action-on-unmanage") + 1] == "deleteResources"
     assert create[create.index("--deny-settings-mode") + 1] == "none"
     roles = az.role_parameters[0]
@@ -233,6 +269,100 @@ def test_new_mode_creates_gateway_then_roles_then_models():
         "name": "chat", "modelName": "gpt-5-nano", "modelVersion": "2025-08-07",
     }
     _forbid_role_and_resource_deletion(az)
+
+
+def test_new_mode_migrates_legacy_stack_after_direct_route_is_verified():
+    az = FakeAz(
+        stack_resources=[LEGACY_GATEWAY_ID],
+        gateway=True,
+        published={"AI_GATEWAY_ENABLED": "false", "AI_GATEWAY_ENDPOINT": ""},
+    )
+
+    assert _reconcile(_new_mode(), az) == "applied"
+
+    deleted = az.commands("stack", "group", "delete")
+    created = az.commands("stack", "group", "create")
+    assert len(deleted) == 1 and deleted[0][deleted[0].index("--resource-group") + 1] == APPLICATION_GROUP
+    assert created and created[0][created[0].index("--resource-group") + 1] == FOUNDRY_GROUP
+    assert az.calls.index(deleted[0]) < az.calls.index(created[0])
+
+
+def test_legacy_stack_migration_refuses_a_published_gateway_route():
+    az = FakeAz(
+        stack_resources=[LEGACY_GATEWAY_ID],
+        gateway=True,
+        published={"AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_ENDPOINT": "https://old.ai.gateway.azure.com"},
+    )
+
+    with pytest.raises(GatewayLifecycleError, match="legacy AI Gateway route is still published"):
+        _reconcile(_new_mode(), az)
+
+    assert not az.commands("stack", "group", "delete")
+    assert not az.commands("stack", "group", "create")
+
+
+def test_legacy_stack_migration_validates_new_configuration_before_deletion():
+    az = FakeAz(
+        stack_resources=[LEGACY_GATEWAY_ID], gateway=True,
+        published={"AI_GATEWAY_ENABLED": "false", "AI_GATEWAY_ENDPOINT": ""},
+    )
+    with pytest.raises(GatewayLifecycleError, match="CONTAINER_APPS"):
+        _reconcile(_new_mode(CONTAINER_APPS="invalid"), az)
+
+    assert not az.commands("stack", "group", "delete")
+
+
+@pytest.mark.parametrize("published", [
+    {},
+    {"AI_GATEWAY_ENABLED": "false"},
+    {"AI_GATEWAY_ENABLED": "invalid", "AI_GATEWAY_ENDPOINT": ""},
+])
+def test_legacy_stack_migration_refuses_an_unverifiable_direct_route(published):
+    az = FakeAz(stack_resources=[LEGACY_GATEWAY_ID], gateway=True, published=published)
+
+    with pytest.raises(GatewayLifecycleError, match="cannot be verified"):
+        _reconcile(_new_mode(), az)
+
+    assert not az.commands("stack", "group", "delete")
+
+
+def test_stack_discovery_rejects_empty_response():
+    def run_az(*args, **kwargs):
+        return ""
+
+    with pytest.raises(GatewayLifecycleError, match="invalid JSON"):
+        lifecycle._stack(_environment(), run_az)
+
+
+def test_legacy_hosted_stack_migration_requires_drain_confirmation():
+    az = FakeAz(
+        stack_resources=[LEGACY_GATEWAY_ID],
+        gateway=True,
+        published={
+            "AI_GATEWAY_ENABLED": "false",
+            "AI_GATEWAY_ENDPOINT": "",
+            "AI_GATEWAY_DRAIN_STATE": json.dumps({
+                "version": 1,
+                "host": "hosted",
+                "publications": ["agent"],
+                "gatewayEndpoint": "https://old.ai.gateway.azure.com",
+                "confirmationResetRequired": False,
+            }),
+        },
+    )
+
+    with pytest.raises(GatewayLifecycleError, match="AI_GATEWAY_DIRECT_ROUTE_CONFIRMED=true"):
+        _reconcile(_new_mode(ORCHESTRATION_HOST="hosted", CONTAINER_APPS="[]"), az)
+
+    assert not az.commands("stack", "group", "delete")
+    assert not az.commands("stack", "group", "create")
+
+
+def test_new_bicep_gateway_can_precede_first_hosted_publication_without_mcp():
+    az = FakeAz()
+
+    assert _reconcile(_new_mode(ORCHESTRATION_HOST="hosted", CONTAINER_APPS="[]"), az) == "applied"
+    assert az.role_parameters[0]["callerPrincipalIds"] == []
 
 
 def test_existing_stack_skips_gateway_only_pass():
@@ -252,6 +382,15 @@ def test_disable_deletes_only_a_gateway_only_stack_and_keeps_role_assignments():
     delete = az.commands("stack", "group", "delete")
     assert len(delete) == 1 and delete[0][delete[0].index("--action-on-unmanage") + 1] == "deleteResources"
     _forbid_role_and_resource_deletion(az)
+
+
+def test_disable_deletes_legacy_stack_from_its_application_resource_group():
+    az = FakeAz(stack_resources=[LEGACY_GATEWAY_ID], gateway=True)
+
+    assert _reconcile(_environment(), az) == "deleted"
+
+    delete = az.commands("stack", "group", "delete")
+    assert len(delete) == 1 and delete[0][delete[0].index("--resource-group") + 1] == APPLICATION_GROUP
 
 
 def test_switching_to_existing_mode_deletes_the_owned_stack():
@@ -288,7 +427,8 @@ def test_terraform_reconcile_is_a_noop():
     az = FakeAz()
 
     assert _reconcile(_new_mode(), az, provider="terraform") == "unchanged"
-    assert az.calls == []
+    assert az.commands("appconfig", "kv", "list")
+    assert not az.commands("stack", "group", "create")
 
 
 def _prepare(environment, az):
@@ -302,7 +442,9 @@ def test_prepare_restores_direct_route_and_restarts_callers_before_disable():
 
     assert _prepare(_environment(), az) is True
 
-    assert az.published == {"AI_GATEWAY_ENABLED": "false", "AI_GATEWAY_ENDPOINT": ""}
+    assert az.published["AI_GATEWAY_ENABLED"] == "false"
+    assert az.published["AI_GATEWAY_ENDPOINT"] == ""
+    assert json.loads(az.published["AI_GATEWAY_DRAIN_STATE"])["host"] == "container_apps"
     restarted = {call[call.index("--name") + 1] for call in az.commands("containerapp", "revision", "restart")}
     assert restarted == {"ca-orchestrator", "ca-mcp"}
     assert not az.commands("stack", "group", "delete")
@@ -321,6 +463,7 @@ def test_prepare_drains_when_new_mode_switches_to_another_gateway():
     az = FakeAz(published={"AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_ENDPOINT": "https://gw.ai.gateway.azure.com"},
                 gateway=True)
     environment = _environment(
+        ORCHESTRATION_HOST="container_apps",
         AI_GATEWAY_ENABLED="true", AI_GATEWAY_MODE="existing",
         AI_GATEWAY_RESOURCE_ID=GATEWAY_ID.replace("/gateway", "/shared"),
         AI_GATEWAY_ENDPOINT="https://shared.ai.gateway.azure.com",
@@ -334,6 +477,41 @@ def test_prepare_is_a_noop_when_no_route_is_published():
 
     assert _prepare(_environment(), az) is False
     assert not az.commands("containerapp")
+
+
+def test_prepare_distinguishes_unreadable_route_from_missing_route():
+    class UnreadableConfigAz(FakeAz):
+        def __call__(self, arguments, **kwargs):
+            if arguments[:3] == ["appconfig", "kv", "list"]:
+                if kwargs.get("allow_failure"):
+                    return ""
+                raise GatewayLifecycleError("App Configuration unavailable")
+            return super().__call__(arguments, **kwargs)
+
+    az = UnreadableConfigAz()
+    with pytest.raises(GatewayLifecycleError, match="App Configuration unavailable"):
+        _prepare(_environment(), az)
+
+    assert not az.commands("appconfig", "kv", "set")
+    assert not az.commands("containerapp")
+
+
+def test_prepare_blocks_cleanup_if_direct_route_write_is_not_visible():
+    class StaleRouteAz(FakeAz):
+        def __call__(self, arguments, **kwargs):
+            if arguments[:3] == ["appconfig", "kv", "set"] and "AI_GATEWAY_ENDPOINT" in arguments:
+                return ""
+            return super().__call__(arguments, **kwargs)
+
+    az = StaleRouteAz(published={
+        "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_ENDPOINT": "https://gw.ai.gateway.azure.com",
+    })
+
+    with pytest.raises(GatewayLifecycleError, match="Could not verify the published direct route"):
+        _prepare(_environment(), az)
+
+    assert not az.commands("containerapp")
+    assert az.published["AI_GATEWAY_DRAIN_STATE"]
 
 
 def test_prepare_fails_closed_when_fresh_replicas_are_not_confirmed():
@@ -375,10 +553,312 @@ def test_prepare_rejects_backend_subnet_without_container_apps_delegation():
     assert not [call for call in az.calls if call[:2] == ["network", "vnet"] and "update" in call]
 
 
+def test_validate_backend_subnet_accepts_provider_verified_cross_subscription_id():
+    network_subscription = "99999999-9999-9999-9999-999999999999"
+    subnet_id = SUBNET_ID.replace(SUBSCRIPTION, network_subscription)
+    vnet_id = VNET_ID.replace(SUBSCRIPTION, network_subscription)
+    calls = []
+
+    def run_az(arguments, **kwargs):
+        calls.append(arguments)
+        if arguments[:3] == ["network", "vnet", "subnet"]:
+            return json.dumps({
+                "id": subnet_id,
+                "delegations": [{"serviceName": "Microsoft.App/environments"}],
+            })
+        if arguments[:3] == ["network", "vnet", "show"]:
+            return json.dumps({"location": "eastus2"})
+        raise AssertionError(f"Unexpected Azure CLI call: {arguments}")
+
+    lifecycle.validate_backend_subnet(_environment(), subnet_id, run_az)
+
+    assert calls == [
+        ["network", "vnet", "subnet", "show", "--ids", subnet_id, "--output", "json"],
+        ["network", "vnet", "show", "--ids", vnet_id, "--output", "json"],
+    ]
+
+
+def test_validate_backend_subnet_fails_closed_when_provider_denies_access():
+    calls = []
+
+    def denied(arguments, **kwargs):
+        calls.append(arguments)
+        raise GatewayLifecycleError("Azure CLI denied access to the supplied subnet.")
+
+    with pytest.raises(GatewayLifecycleError, match="denied access"):
+        lifecycle.validate_backend_subnet(_environment(), SUBNET_ID, denied)
+
+    assert calls == [
+        ["network", "vnet", "subnet", "show", "--ids", SUBNET_ID, "--output", "json"],
+    ]
+
+
 def _private_mode(**overrides):
-    return _new_mode(
-        NETWORK_ISOLATION="true", AI_GATEWAY_BACKEND_SUBNET_ID=SUBNET_ID, VNET_RESOURCE_ID=VNET_ID, **overrides,
+    return _new_mode(**{
+        "NETWORK_ISOLATION": "true",
+        "AI_GATEWAY_BACKEND_SUBNET_ID": SUBNET_ID,
+        "VNET_RESOURCE_ID": VNET_ID,
+        **overrides,
+    })
+
+
+def test_managed_private_gateway_uses_and_persists_the_verified_foundation_subnet(monkeypatch):
+    persisted = []
+    monkeypatch.setattr(lifecycle, "_persist_managed_backend_subnet", persisted.append)
+    subnet_id = f"{VNET_ID}/subnets/ai-gateway-subnet"
+    az = FakeAz()
+
+    assert reconcile(
+        _private_mode(AI_GATEWAY_BACKEND_SUBNET_ID=""), SOURCE,
+        provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+    ) == "applied"
+
+    assert persisted == [subnet_id]
+    assert all(parameters["backendSubnetId"] == subnet_id for parameters in az.stack_parameters)
+    assert az.commands("network", "vnet", "subnet")[0][4:] == ["--ids", subnet_id, "--output", "json"]
+
+
+def test_terraform_reconcile_persists_a_verified_managed_subnet(monkeypatch):
+    persisted = []
+    monkeypatch.setattr(lifecycle, "_persist_managed_backend_subnet", persisted.append)
+    subnet_id = f"{VNET_ID}/subnets/ai-gateway-subnet"
+    az = FakeAz()
+
+    assert _reconcile(
+        _private_mode(AI_GATEWAY_BACKEND_SUBNET_ID=""), az, provider="terraform",
+    ) == "unchanged"
+
+    assert persisted == [subnet_id]
+    assert az.commands("network", "vnet", "subnet")
+
+
+def test_retained_managed_subnet_must_match_current_foundation_vnet():
+    az = FakeAz()
+    environment = _private_mode(
+        AI_GATEWAY_BACKEND_SUBNET_ID="",
+        AI_GATEWAY_MANAGED_SUBNET_ID=f"{VNET_ID}/subnets/other-subnet",
     )
+
+    with pytest.raises(GatewayLifecycleError, match="does not match the current VNet"):
+        _reconcile(environment, az)
+
+    assert not az.commands("stack", "group", "create")
+
+
+def test_prepare_blocks_hosted_with_private_new_gateway_before_route_changes():
+    az = FakeAz(published={
+        "AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_ENDPOINT": "https://gw.ai.gateway.azure.com",
+    })
+
+    with pytest.raises(GatewayLifecycleError, match="Hosted.*private AI Gateway"):
+        _prepare(_private_mode(
+            ORCHESTRATION_HOST="hosted",
+            AI_GATEWAY_BACKEND_SUBNET_ID="",
+        ), az)
+
+    assert not az.commands("appconfig", "kv", "set")
+    assert not az.commands("stack", "group", "delete")
+
+
+def test_prepare_drains_hosted_sessions_across_pages_and_records_resume_state():
+    class HostedSessionsAz(FakeAz):
+        def __init__(self):
+            super().__init__(published={
+                "AI_GATEWAY_ENABLED": "true",
+                "AI_GATEWAY_ENDPOINT": "https://gw.ai.gateway.azure.com",
+                "ORCHESTRATION_HOST": "hosted",
+                "APPLICATION_MODE": "both",
+            })
+            self.sessions = {
+                "session-1": "active",
+                "session-2": "creating",
+            }
+            self.list_pages = []
+
+        def __call__(self, arguments, **kwargs):
+            if arguments[:2] == ["rest", "--method"]:
+                url = arguments[arguments.index("--url") + 1]
+                if "/endpoint/sessions" in url:
+                    self.calls.append(list(arguments))
+                    if arguments[2] == "get" and "after=" not in url and url.endswith("limit=100"):
+                        self.list_pages.append(url)
+                        return json.dumps({
+                            "data": [{"id": "session-1", "status": self.sessions["session-1"]}],
+                            "has_more": True, "last_id": "session-1",
+                        })
+                    if arguments[2] == "get" and "after=session-1" in url:
+                        self.list_pages.append(url)
+                        return json.dumps({
+                            "data": [{"id": "session-2", "status": self.sessions["session-2"]}],
+                            "has_more": False, "last_id": "session-2",
+                        })
+                    if arguments[2] == "post":
+                        session_id = "session-1" if "session-1:stop" in url else "session-2"
+                        self.sessions[session_id] = "idle"
+                        return ""
+                    if arguments[2] == "get":
+                        session_id = "session-1" if "/session-1?" in url else "session-2"
+                        return json.dumps({"id": session_id, "status": self.sessions[session_id]})
+            return super().__call__(arguments, **kwargs)
+
+    az = HostedSessionsAz()
+    environment = _environment(
+        ORCHESTRATION_HOST="container_apps", APPLICATION_MODE="conversational",
+        AZURE_AI_PROJECT_ENDPOINT=PROJECT_ENDPOINT,
+        HOSTED_AGENT_BASE_URL="https://agent.test",
+        HOSTED_WORKFLOW_BASE_URL="https://workflow.test",
+    )
+
+    with pytest.raises(GatewayLifecycleError, match="Independently verify every publication"):
+        _prepare({**environment, "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED": "true"}, az)
+
+    state = json.loads(az.published["AI_GATEWAY_DRAIN_STATE"])
+    assert state["publications"] == ["agent-app-orchestrator", "agent-app-orchestrator-workflow"]
+    assert az.sessions == {"session-1": "idle", "session-2": "idle"}
+    assert any("after=session-1" in url for url in az.list_pages)
+    assert az.published["AI_GATEWAY_ENABLED"] == "false"
+    assert any("ca-mcp" in call for call in az.commands("containerapp", "revision", "restart"))
+    with pytest.raises(GatewayLifecycleError, match="previous AI_GATEWAY_DIRECT_ROUTE_CONFIRMED"):
+        _prepare({**environment, "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED": "true"}, az)
+    with pytest.raises(GatewayLifecycleError, match="Independently verify every publication"):
+        _prepare({**environment, "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED": "false"}, az)
+    assert _prepare({**environment, "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED": "true"}, az) is True
+
+
+def test_prepare_resumes_hosted_drain_after_partial_failure():
+    class HostedSessionsAz(FakeAz):
+        def __init__(self):
+            super().__init__(published={
+                "AI_GATEWAY_ENABLED": "false",
+                "AI_GATEWAY_ENDPOINT": "",
+                "AI_GATEWAY_DRAIN_STATE": json.dumps({
+                    "version": 1, "host": "hosted",
+                    "publications": ["agent-app-orchestrator"],
+                    "gatewayEndpoint": "https://gw.ai.gateway.azure.com",
+                }),
+            })
+            self.status = "active"
+
+        def __call__(self, arguments, **kwargs):
+            if arguments[:2] == ["rest", "--method"]:
+                url = arguments[arguments.index("--url") + 1]
+                if "/endpoint/sessions" in url:
+                    self.calls.append(list(arguments))
+                    if arguments[2] == "get" and url.endswith("limit=100"):
+                        return json.dumps({
+                            "data": [{"id": "session-1", "status": self.status}],
+                            "has_more": False, "last_id": "session-1",
+                        })
+                    if arguments[2] == "post":
+                        return ""
+                    if arguments[2] == "get":
+                        return json.dumps({"id": "session-1", "status": self.status})
+            return super().__call__(arguments, **kwargs)
+
+    az = HostedSessionsAz()
+    environment = _environment(ORCHESTRATION_HOST="hosted", AZURE_AI_PROJECT_ENDPOINT=PROJECT_ENDPOINT)
+    with pytest.raises(GatewayLifecycleError, match="Could not verify stopped Hosted session"):
+        _prepare(environment, az)
+
+    assert az.published["AI_GATEWAY_DRAIN_STATE"]
+    az.status = "idle"
+    with pytest.raises(GatewayLifecycleError, match="Independently verify every publication"):
+        _prepare(environment, az)
+    assert _prepare({**environment, "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED": "true"}, az) is True
+    assert az.published["AI_GATEWAY_DRAIN_STATE"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "published", "expected"),
+    [
+        ("conversational", {"HOSTED_AGENT_BASE_URL": "https://agent.test"}, ["agent-app-orchestrator"]),
+        ("both", {
+            "HOSTED_AGENT_BASE_URL": "https://agent.test",
+            "HOSTED_WORKFLOW_BASE_URL": "https://workflow.test",
+        }, ["agent-app-orchestrator", "agent-app-orchestrator-workflow"]),
+        ("both", {"HOSTED_AGENT_BASE_URL": "https://agent.test"}, ["agent-app-orchestrator"]),
+        ("workflow", {}, []),
+    ],
+)
+def test_reconcile_grants_each_published_hosted_identity_before_route_publication(
+    monkeypatch, mode, published, expected,
+):
+    discovered = []
+    applied = []
+
+    class Plan:
+        gateway_mode = "new"
+
+    monkeypatch.setattr(
+        lifecycle.hosted_access, "discover",
+        lambda environment, *, name, run: discovered.append(name) or Plan(),
+    )
+    monkeypatch.setattr(lifecycle.hosted_access, "apply", lambda plan, *, run: applied.append(plan))
+    environment = {
+        **_environment(
+            ORCHESTRATION_HOST="hosted", APPLICATION_MODE=mode,
+            AI_GATEWAY_ENABLED="true", AI_GATEWAY_MODE="new",
+            AI_GATEWAY_NAME="gateway",
+        ),
+        **published,
+    }
+
+    assert _reconcile(environment, FakeAz(), provider="terraform") == "unchanged"
+
+    assert discovered == expected
+    assert len(applied) == len(expected)
+
+
+def test_hosted_reconcile_uses_access_cli_for_typed_rbac_errors(monkeypatch):
+    def access_cli(arguments):
+        raise lifecycle.hosted_access.AzureCommandError("PrincipalNotFound")
+
+    def discover(environment, *, name, run):
+        with pytest.raises(lifecycle.hosted_access.AzureCommandError) as error:
+            run(["role", "assignment", "create"])
+        assert error.value.code == "PrincipalNotFound"
+        return object()
+
+    monkeypatch.setattr(lifecycle.hosted_access, "run_az", access_cli)
+    monkeypatch.setattr(lifecycle.hosted_access, "discover", discover)
+    monkeypatch.setattr(lifecycle.hosted_access, "apply", lambda plan, *, run: ())
+    environment = _new_mode(
+        ORCHESTRATION_HOST="hosted", HOSTED_AGENT_BASE_URL="https://agent.test",
+    )
+
+    lifecycle._reconcile_published_hosted_access(
+        environment, {"aiGatewayEnabled": True}, lifecycle._run_az,
+    )
+
+
+@pytest.mark.parametrize("public_access", ["Disabled", None])
+def test_prepare_blocks_hosted_with_private_or_unknown_existing_gateway(public_access):
+    shared_gateway_id = GATEWAY_ID.replace("/gateway", "/shared")
+
+    class GatewayStatusAz(FakeAz):
+        def __call__(self, arguments, **kwargs):
+            if arguments[:2] == ["resource", "show"] and "--query" in arguments:
+                self.calls.append(list(arguments))
+                return json.dumps({
+                    "id": shared_gateway_id,
+                    "type": "Microsoft.ApiManagement/aigateways",
+                    "publicNetworkAccess": public_access,
+                })
+            return super().__call__(arguments, **kwargs)
+
+    environment = _environment(
+        ORCHESTRATION_HOST="hosted",
+        AI_GATEWAY_ENABLED="true",
+        AI_GATEWAY_MODE="existing",
+        AI_GATEWAY_RESOURCE_ID=shared_gateway_id,
+        AI_GATEWAY_ENDPOINT="https://shared.ai.gateway.azure.com",
+    )
+    az = GatewayStatusAz()
+
+    with pytest.raises(GatewayLifecycleError, match="Hosted.*public AI Gateway"):
+        _prepare(environment, az)
+
+    assert not az.commands("appconfig", "kv", "set")
 
 
 def test_private_new_mode_creates_endpoint_first_then_the_cluster_dns_zone():

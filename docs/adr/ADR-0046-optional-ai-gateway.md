@@ -193,6 +193,29 @@ The APIM service is not an Agent LZ option. Keeping the separate repository
 boundary avoids duplicate ownership and does not change the existing Agent LZ
 subnet reservation.
 
+### Proposed amendment: Gateway resource-group ownership
+
+The native Gateway and its Gateway-owned resources belong in the Foundry
+resource group (`AZURE_RESOURCE_GROUP`), not the application resource group.
+This includes the Gateway, its private endpoint, Agent LZ-owned private DNS
+zone and telemetry component. The Bicep deployment stack follows the same
+scope. The outbound and private-endpoint subnets remain in their configured
+network resource groups; VNet links remain children of the DNS zone.
+Administrator-managed Gateways remain read-only and may live in another
+resource group. Role assignments retain their current target scopes; the
+Bicep role-assignment deployment also runs in the Foundry resource group to
+resolve its existing Gateway reference.
+
+Keeping the Gateway beside Foundry makes ownership follow its backend and
+prevents application-resource-group placement from suggesting that the
+Gateway is an application runtime. Bicep must validate and remove only a
+legacy Gateway-only stack in the application resource group after direct
+routing and Hosted caller drainage are confirmed, then create the replacement
+in the Foundry resource group. Terraform applies the resource-group change to
+its state-owned resources. If both stacks are found, or any stack manages
+resources outside its expected Gateway boundary, fail closed. Never delete a
+resource group or move the network resources.
+
 ## Adoption and migration
 
 1. Review and merge the specification-only PR before implementation.

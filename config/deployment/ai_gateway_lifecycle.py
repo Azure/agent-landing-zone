@@ -21,20 +21,33 @@ import json
 import logging
 import os
 import re
-from pathlib import Path
 import subprocess
 import tempfile
 import time
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 from config import find_repo_root
 from config.appdefinition.roles import load_role_guids
+from config.deployment import hosted_access
 from config.deployment.ai_gateway import (
-    _boolean, _configured, existing_private_dns_zone, gateway_models, gateway_telemetry, resolve_inputs,
+    _boolean,
+    _configured,
+    existing_private_dns_zone,
+    gateway_models,
+    gateway_telemetry,
+    resolve_inputs,
 )
-from config.deployment.composition import is_bundled_application
+from config.deployment.composition import (
+    HOSTED_AGENT_NAME_DEFAULT,
+    is_bundled_application,
+    resolve_mode,
+)
 from config.deployment.context import bound_resource_id, parse_resource_id
+from config.deployment.native import OrchestrationHost, resolve_application
 from config.deployment.provider import resolve_provider
 from config.deployment.resource_groups import resource_group_for
 from util.azure_cli import resolve_az_command
@@ -44,13 +57,17 @@ LOGGER = logging.getLogger(__name__)
 RunAz = Callable[..., str]
 
 APP_CONFIG_LABEL = "agent-lz"
+MANAGED_BACKEND_SUBNET_SETTING = "AI_GATEWAY_MANAGED_SUBNET_ID"
 GATEWAY_TYPE = "microsoft.apimanagement/aigateways"
 _PRIVATE_ENDPOINT_TYPE = "microsoft.network/privateendpoints"
 _PRIVATE_DNS_ZONE_TYPE = "microsoft.network/privatednszones"
 _GATEWAY_PRIVATE_DNS_ZONE = re.compile(r"^privatelink\.[a-z0-9-]+\.ai\.gateway\.azure\.com$")
 _GATEWAY_API_VERSION = "2026-11-01"
 DIRECT_ROUTE_CONFIRMED = "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED"
+HOSTED_DRAIN_STATE = "AI_GATEWAY_DRAIN_STATE"
 _CALLER_SERVICES = ("orchestrator", "mcp")
+_HOSTED_SESSION_STATUSES = {"creating", "active", "idle", "updating", "failed", "deleting", "deleted", "expired"}
+_HOSTED_STOPPED_STATUSES = {"idle", "failed", "deleted", "expired"}
 _TEMPLATE_DIR = Path("infra") / "bicep" / "modules" / "ai-gateway"
 
 
@@ -125,7 +142,7 @@ def _selection(environment: Mapping[str, str]) -> dict[str, object]:
 def _gateway_id(environment: Mapping[str, str], name: str) -> str:
     return (
         f"/subscriptions/{_subscription(environment)}/resourceGroups/"
-        f"{resource_group_for(environment, 'application')}/providers/"
+        f"{resource_group_for(environment, 'foundry')}/providers/"
         f"Microsoft.ApiManagement/aigateways/{name}"
     )
 
@@ -178,8 +195,10 @@ def require_private_endpoint_feature(environment: Mapping[str, str], run_az: Run
     state = _json(
         run_az([
             "rest", "--method", "get", "--url",
-            f"/subscriptions/{_subscription(environment)}/providers/Microsoft.Features/featureProviders/"
-            "Microsoft.Network/subscriptionFeatureRegistrations/AllowPrivateEndpoints?api-version=2021-07-01",
+            (
+                f"/subscriptions/{_subscription(environment)}/providers/Microsoft.Features/featureProviders/"
+                "Microsoft.Network/subscriptionFeatureRegistrations/AllowPrivateEndpoints?api-version=2021-07-01"
+            ),
             "--query", "properties.state", "--output", "json",
         ], required=False, allow_failure=True) or "null",
         "AllowPrivateEndpoints feature state",
@@ -254,6 +273,65 @@ def validate_backend_subnet(environment: Mapping[str, str], subnet_id: str, run_
         )
 
 
+def _persist_managed_backend_subnet(subnet_id: str) -> None:
+    """Persist only a verified foundation-owned subnet ID in the selected azd environment."""
+    try:
+        completed = subprocess.run(
+            ["azd", "env", "set", MANAGED_BACKEND_SUBNET_SETTING, subnet_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise GatewayLifecycleError(
+            f"Could not persist {MANAGED_BACKEND_SUBNET_SETTING} in the selected azd environment."
+        ) from None
+    if completed.returncode != 0:
+        raise GatewayLifecycleError(
+            f"Could not persist {MANAGED_BACKEND_SUBNET_SETTING} in the selected azd environment."
+        )
+
+
+def _managed_backend_subnet_id(
+    environment: Mapping[str, str],
+    source: Mapping[str, object],
+    selection: Mapping[str, object],
+    run_az: RunAz,
+) -> str:
+    """Resolve and retain the actual subnet allocated by the foundation."""
+    if not selection["deployAiGatewaySubnet"]:
+        return ""
+    vnet_id = (environment.get("VNET_RESOURCE_ID") or "").strip()
+    if not vnet_id:
+        raise GatewayLifecycleError(
+            "A managed AI Gateway subnet requires VNET_RESOURCE_ID from the foundation outputs."
+        )
+    subnet_name = _configured(
+        source, environment, parameter="aiGatewaySubnetName",
+        setting="AZURE_AI_GATEWAY_SUBNET_NAME", default="ai-gateway-subnet",
+    )
+    if not isinstance(subnet_name, str) or not subnet_name or "/" in subnet_name:
+        raise GatewayLifecycleError("aiGatewaySubnetName must name the managed outbound subnet.")
+    subnet_id = f"{vnet_id}/subnets/{subnet_name}"
+    if not re.fullmatch(
+        r"(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/"
+        r"Microsoft\.Network/virtualNetworks/[^/]+/subnets/[^/]+$",
+        subnet_id,
+    ):
+        raise GatewayLifecycleError("VNET_RESOURCE_ID is not a valid virtual network resource ID.")
+    retained_id = (environment.get(MANAGED_BACKEND_SUBNET_SETTING) or "").strip()
+    if retained_id and retained_id.casefold() != subnet_id.casefold():
+        raise GatewayLifecycleError(
+            f"{MANAGED_BACKEND_SUBNET_SETTING} does not match the current VNet and subnet name; "
+            "preserve the existing allocation and resolve the network change explicitly."
+        )
+    validate_backend_subnet(environment, subnet_id, run_az)
+    if not retained_id:
+        _persist_managed_backend_subnet(subnet_id)
+    return subnet_id
+
+
 # --------------------------------------------------------------------------
 # prepare: restore direct routing before a Gateway can be removed
 # --------------------------------------------------------------------------
@@ -261,15 +339,60 @@ def validate_backend_subnet(environment: Mapping[str, str], subnet_id: str, run_
 def _published(run_az: RunAz, endpoint: str, key: str) -> str | None:
     output = run_az(
         [
-            "appconfig", "kv", "show", "--endpoint", endpoint, "--key", key,
+            "appconfig", "kv", "list", "--endpoint", endpoint, "--key", key,
             "--label", APP_CONFIG_LABEL, "--auth-mode", "login", "--output", "json",
         ],
-        required=False, allow_failure=True,
     )
-    if not output:
+    values = _json(output, "App Configuration setting")
+    if values == []:
         return None
-    value = _json(output, "App Configuration setting")
-    return str(value.get("value", "")) if isinstance(value, dict) else None
+    if (
+        not isinstance(values, list) or len(values) != 1
+        or not isinstance(values[0], dict) or values[0].get("key") != key
+        or values[0].get("label") != APP_CONFIG_LABEL
+        or not isinstance(values[0].get("value"), str)
+    ):
+        raise GatewayLifecycleError(f"Could not verify the App Configuration setting {key}.")
+    return values[0]["value"]
+
+
+def _validate_hosted_gateway_network(
+    environment: Mapping[str, str],
+    selection: Mapping[str, object],
+    run_az: RunAz,
+) -> None:
+    """Keep Hosted callers off private or unverified Gateway frontends."""
+    if resolve_mode(environment).value != "hosted" or not selection["aiGatewayEnabled"]:
+        return
+    if selection["aiGatewayMode"] == "new":
+        isolated = _boolean(
+            _configured({}, environment, parameter="networkIsolation",
+                        setting="NETWORK_ISOLATION", default=False),
+            "NETWORK_ISOLATION",
+        )
+        if isolated:
+            raise GatewayLifecycleError(
+                "Hosted private AI Gateway access requires a verified public frontend; Hosted-to-Gateway "
+                "reachability is blocked until Microsoft documents the path and an authorized inference smoke test succeeds."
+            )
+        return
+    gateway_id = str(selection["existingAiGatewayResourceId"])
+    output = run_az([
+        "resource", "show", "--ids", gateway_id,
+        "--query", "{id:id,type:type,publicNetworkAccess:properties.publicNetworkAccess}",
+        "--output", "json",
+    ], required=False, allow_failure=True)
+    gateway = _json(output, "existing AI Gateway network status") if output else None
+    if (
+        not isinstance(gateway, dict)
+        or str(gateway.get("id", "")).casefold() != gateway_id.casefold()
+        or str(gateway.get("type", "")).casefold() != GATEWAY_TYPE
+        or gateway.get("publicNetworkAccess") != "Enabled"
+    ):
+        raise GatewayLifecycleError(
+            "Hosted orchestration requires a verified public AI Gateway; private or unknown "
+            "publicNetworkAccess is blocked before route changes."
+        )
 
 
 def _route_survives(
@@ -308,6 +431,49 @@ def _caller_apps(environment: Mapping[str, str]) -> list[str]:
     return names
 
 
+def _reconcile_published_hosted_access(
+    environment: Mapping[str, str],
+    selection: Mapping[str, object],
+    run_az: RunAz,
+) -> None:
+    """Reconcile existing Hosted publication grants before exposing a route."""
+    if not selection["aiGatewayEnabled"]:
+        return
+    try:
+        application = resolve_application(environment)
+    except ValueError as error:
+        raise GatewayLifecycleError(str(error)) from error
+    if application.host is not OrchestrationHost.HOSTED:
+        return
+
+    base_name = (environment.get("HOSTED_AGENT_NAME") or HOSTED_AGENT_NAME_DEFAULT).strip()
+    publications = []
+    for mode in application.publications:
+        if mode == "conversational":
+            endpoint_key = "HOSTED_AGENT_BASE_URL"
+            name = base_name
+        else:
+            endpoint_key = "HOSTED_WORKFLOW_BASE_URL"
+            name = (environment.get("HOSTED_WORKFLOW_NAME") or f"{base_name}-workflow").strip()
+        if (environment.get(endpoint_key) or "").strip():
+            publications.append(name)
+
+    def run(arguments: list[str]) -> object:
+        if run_az is _run_az:
+            return hosted_access.run_az(arguments)
+        output = run_az(arguments)
+        return _json(output, "Hosted publication access metadata") if isinstance(output, str) else output
+
+    for name in publications:
+        try:
+            plan = hosted_access.discover(environment, name=name, run=run)
+            hosted_access.apply(plan, run=run)
+        except hosted_access.AccessError as error:
+            raise GatewayLifecycleError(
+                f"Hosted publication {name} access reconciliation failed: {error}"
+            ) from error
+
+
 def _restart_and_wait(
     environment: Mapping[str, str],
     app: str,
@@ -338,8 +504,7 @@ def _restart_and_wait(
             replicas = _json(
                 run_az(
                     ["containerapp", "replica", "list", *scope, "--revision", revision, "--output", "json"],
-                    required=False,
-                ) or "[]",
+                ),
                 "Container App replicas",
             )
             if not isinstance(replicas, list):
@@ -372,6 +537,154 @@ def _replica_is_fresh(replica: object, started: float) -> bool:
     return created_at >= started and str(properties.get("runningState", "")).casefold() == "running"
 
 
+def _hosted_publication_names(environment: Mapping[str, str]) -> list[str]:
+    application = resolve_application(environment)
+    base_name = (environment.get("HOSTED_AGENT_NAME") or HOSTED_AGENT_NAME_DEFAULT).strip()
+    names = []
+    for mode in application.publications:
+        if mode == "conversational":
+            names.append(base_name)
+        else:
+            names.append((environment.get("HOSTED_WORKFLOW_NAME") or f"{base_name}-workflow").strip())
+    return names
+
+
+def _hosted_project_endpoint(environment: Mapping[str, str]) -> str:
+    for key in ("AZURE_AI_PROJECT_ENDPOINT", "FOUNDRY_PROJECT_ENDPOINT", "AI_FOUNDRY_PROJECT_ENDPOINT"):
+        value = (environment.get(key) or "").strip().rstrip("/")
+        if value:
+            return value
+    raise GatewayLifecycleError("Hosted session drain requires the configured Foundry project endpoint.")
+
+
+def _hosted_sessions(
+    environment: Mapping[str, str],
+    agent_name: str,
+    run_az: RunAz,
+) -> list[dict[str, object]]:
+    base = (
+        f"{_hosted_project_endpoint(environment)}/agents/{quote(agent_name, safe='')}"
+        "/endpoint/sessions"
+    )
+    sessions: list[dict[str, object]] = []
+    cursor = ""
+    seen_cursors: set[str] = set()
+    while True:
+        query = "api-version=v1&limit=100"
+        if cursor:
+            query += "&after=" + quote(cursor, safe="")
+        output = run_az([
+            "rest", "--method", "get", "--url", f"{base}?{query}",
+            "--resource", hosted_access.FOUNDRY_TOKEN_AUDIENCE,
+        ], required=False, allow_failure=True)
+        payload = _json(output, f"Hosted sessions for {agent_name}") if output else None
+        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list) or type(payload.get("has_more")) is not bool:
+            raise GatewayLifecycleError(f"Hosted session listing for {agent_name} is incomplete; Gateway cleanup is blocked.")
+        for item in payload["data"]:
+            if not isinstance(item, dict):
+                raise GatewayLifecycleError(f"Hosted session listing for {agent_name} contains an invalid item.")
+            session_id = item.get("id") or item.get("agent_session_id")
+            status = str(item.get("status") or "").casefold()
+            if not isinstance(session_id, str) or not session_id or status not in _HOSTED_SESSION_STATUSES:
+                raise GatewayLifecycleError(f"Hosted session metadata for {agent_name} is incomplete; Gateway cleanup is blocked.")
+            sessions.append({"id": session_id, "status": status})
+        if not payload["has_more"]:
+            return sessions
+        next_cursor = payload.get("last_id")
+        if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
+            raise GatewayLifecycleError(f"Hosted session pagination for {agent_name} is incomplete; Gateway cleanup is blocked.")
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+
+
+def _drain_hosted_publications(
+    environment: Mapping[str, str],
+    agent_names: list[str],
+    run_az: RunAz,
+    *,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+    timeout_seconds: float,
+) -> None:
+    """Stop and verify all visible sessions before owned Gateway cleanup."""
+    endpoint = _hosted_project_endpoint(environment)
+    deadline = clock() + timeout_seconds
+    for agent_name in agent_names:
+        base = f"{endpoint}/agents/{quote(agent_name, safe='')}/endpoint/sessions"
+        for _ in range(3):
+            sessions = _hosted_sessions(environment, agent_name, run_az)
+            active = [item for item in sessions if item["status"] not in _HOSTED_STOPPED_STATUSES]
+            for item in active:
+                session_id = str(item["id"])
+                session_path = f"{base}/{quote(session_id, safe='')}"
+                run_az([
+                    "rest", "--method", "post", "--url", f"{session_path}:stop?api-version=v1",
+                    "--resource", hosted_access.FOUNDRY_TOKEN_AUDIENCE,
+                ], required=False, allow_failure=True)
+                while True:
+                    output = run_az([
+                        "rest", "--method", "get", "--url", f"{session_path}?api-version=v1",
+                        "--resource", hosted_access.FOUNDRY_TOKEN_AUDIENCE,
+                    ], required=False, allow_failure=True)
+                    session = _json(output, f"Hosted session {agent_name}") if output else None
+                    status = str(session.get("status") or "").casefold() if isinstance(session, dict) else ""
+                    if status in _HOSTED_STOPPED_STATUSES:
+                        break
+                    if status not in _HOSTED_SESSION_STATUSES or clock() >= deadline:
+                        raise GatewayLifecycleError(
+                            f"Could not verify stopped Hosted session for {agent_name}; Gateway cleanup is blocked."
+                        )
+                    sleep(5)
+            remaining = _hosted_sessions(environment, agent_name, run_az)
+            if all(item["status"] in _HOSTED_STOPPED_STATUSES for item in remaining):
+                break
+            if clock() >= deadline:
+                raise GatewayLifecycleError(
+                    f"Hosted sessions remain visible for {agent_name}; Gateway cleanup is blocked."
+                )
+        else:
+            raise GatewayLifecycleError(
+                f"Hosted sessions kept appearing for {agent_name}; Gateway cleanup is blocked."
+            )
+
+
+def _read_drain_state(run_az: RunAz, endpoint: str) -> dict[str, object] | None:
+    value = _published(run_az, endpoint, HOSTED_DRAIN_STATE)
+    if value is None:
+        return None
+    try:
+        state = json.loads(value)
+    except ValueError:
+        raise GatewayLifecycleError("AI Gateway drain state is invalid; cleanup is blocked.") from None
+    if (
+        not isinstance(state, dict)
+        or state.get("version") != 1
+        or state.get("host") not in {"hosted", "container_apps"}
+        or not isinstance(state.get("publications"), list)
+        or any(not isinstance(name, str) or not name for name in state["publications"])
+        or ("confirmationResetRequired" in state and type(state["confirmationResetRequired"]) is not bool)
+    ):
+        raise GatewayLifecycleError("AI Gateway drain state is incomplete; cleanup is blocked.")
+    return state
+
+
+def _write_drain_state(run_az: RunAz, endpoint: str, state: Mapping[str, object]) -> None:
+    run_az([
+        "appconfig", "kv", "set", "--endpoint", endpoint, "--key", HOSTED_DRAIN_STATE,
+        "--value", json.dumps(state, separators=(",", ":")), "--label", APP_CONFIG_LABEL,
+        "--content-type", "application/json", "--auth-mode", "login", "--yes", "--output", "none",
+    ], required=False)
+
+
+def _clear_drain_state(run_az: RunAz, endpoint: str) -> None:
+    if _published(run_az, endpoint, HOSTED_DRAIN_STATE) is None:
+        return
+    run_az([
+        "appconfig", "kv", "delete", "--endpoint", endpoint, "--key", HOSTED_DRAIN_STATE,
+        "--label", APP_CONFIG_LABEL, "--auth-mode", "login", "--yes", "--output", "none",
+    ], required=False)
+
+
 def prepare(
     environment: Mapping[str, str],
     run_az: RunAz,
@@ -382,6 +695,10 @@ def prepare(
 ) -> bool:
     """Restore direct routing when the published Gateway may be removed; return True when drained."""
     selection = _selection(environment)
+    _validate_hosted_gateway_network(environment, selection, run_az)
+    retained_subnet = (environment.get(MANAGED_BACKEND_SUBNET_SETTING) or "").strip()
+    if retained_subnet:
+        validate_backend_subnet(environment, retained_subnet, run_az)
     if selection["aiGatewayEnabled"] and selection["aiGatewayBackendSubnetId"]:
         validate_backend_subnet(environment, str(selection["aiGatewayBackendSubnetId"]), run_az)
 
@@ -389,24 +706,97 @@ def prepare(
     if not endpoint:
         LOGGER.info("No App Configuration store is provisioned yet; no Gateway route is published.")
         return False
-    if (_published(run_az, endpoint, "AI_GATEWAY_ENABLED") or "").strip().lower() != "true":
+    pending_drain = _read_drain_state(run_az, endpoint)
+    resuming_drain = pending_drain is not None
+    published_enabled = (_published(run_az, endpoint, "AI_GATEWAY_ENABLED") or "").strip().lower()
+    if published_enabled != "true" and pending_drain is None:
         return False
-    published_endpoint = _published(run_az, endpoint, "AI_GATEWAY_ENDPOINT") or ""
-    if _route_survives(environment, selection, published_endpoint, run_az):
+    published_endpoint = _published(run_az, endpoint, "AI_GATEWAY_ENDPOINT")
+    if pending_drain is None and _route_survives(environment, selection, published_endpoint or "", run_az):
         LOGGER.info("The published AI Gateway route is retained by this provision.")
         return False
 
-    LOGGER.info("Restoring direct model routing before the published AI Gateway can be removed.")
-    for key in ("AI_GATEWAY_ENABLED", "AI_GATEWAY_ENDPOINT"):
-        run_az(
-            [
-                "appconfig", "kv", "set", "--endpoint", endpoint, "--key", key,
-                "--value", "false" if key == "AI_GATEWAY_ENABLED" else "",
-                "--label", APP_CONFIG_LABEL, "--content-type", "text/plain",
-                "--auth-mode", "login", "--yes", "--output", "none",
-            ],
-            required=False,
+    if pending_drain is None:
+        try:
+            previous = dict(environment)
+            for key in ("ORCHESTRATION_HOST", "APPLICATION_MODE"):
+                value = _published(run_az, endpoint, key)
+                if value:
+                    previous[key] = value
+            host = resolve_application(previous).host.value
+            publications = _hosted_publication_names(previous) if host == "hosted" else []
+        except ValueError as error:
+            raise GatewayLifecycleError(str(error)) from error
+        pending_drain = {
+            "version": 1, "host": host, "publications": publications,
+            "gatewayEndpoint": published_endpoint,
+            "confirmationResetRequired": (
+                (environment.get(DIRECT_ROUTE_CONFIRMED) or "").strip().lower() == "true"
+            ),
+        }
+        _write_drain_state(run_az, endpoint, pending_drain)
+        if _read_drain_state(run_az, endpoint) != pending_drain:
+            raise GatewayLifecycleError("Could not verify the saved AI Gateway drain state; cleanup is blocked.")
+        LOGGER.info("Restoring direct model routing before the published AI Gateway can be removed.")
+    if published_enabled != "false" or published_endpoint != "":
+        for key in ("AI_GATEWAY_ENABLED", "AI_GATEWAY_ENDPOINT"):
+            run_az(
+                [
+                    "appconfig", "kv", "set", "--endpoint", endpoint, "--key", key,
+                    "--value", "false" if key == "AI_GATEWAY_ENABLED" else "",
+                    "--label", APP_CONFIG_LABEL, "--content-type", "text/plain",
+                    "--auth-mode", "login", "--yes", "--output", "none",
+                ],
+                required=False,
+            )
+        if (
+            _published(run_az, endpoint, "AI_GATEWAY_ENABLED") != "false"
+            or _published(run_az, endpoint, "AI_GATEWAY_ENDPOINT") != ""
+        ):
+            raise GatewayLifecycleError("Could not verify the published direct route; Gateway cleanup is blocked.")
+    if pending_drain["host"] == "hosted":
+        if not pending_drain["publications"]:
+            raise GatewayLifecycleError(
+                "No Hosted publication was recorded for the Gateway drain; cleanup is blocked."
+            )
+        if resuming_drain and pending_drain.get("confirmationResetRequired", True):
+            if (environment.get(DIRECT_ROUTE_CONFIRMED) or "").strip().lower() == "true":
+                raise GatewayLifecycleError(
+                    f"A previous {DIRECT_ROUTE_CONFIRMED}=true cannot authorize this transition. "
+                    f"Set {DIRECT_ROUTE_CONFIRMED}=false and retry before confirming again."
+                )
+            pending_drain["confirmationResetRequired"] = False
+            _write_drain_state(run_az, endpoint, pending_drain)
+            if _read_drain_state(run_az, endpoint) != pending_drain:
+                raise GatewayLifecycleError("Could not verify the saved AI Gateway drain state; cleanup is blocked.")
+        confirmed = resuming_drain and (environment.get(DIRECT_ROUTE_CONFIRMED) or "").strip().lower() == "true"
+        for app in _caller_apps(environment):
+            _restart_and_wait(environment, app, run_az, sleep=sleep, clock=clock, timeout_seconds=timeout_seconds)
+        try:
+            _drain_hosted_publications(
+                environment, list(pending_drain["publications"]), run_az,
+                sleep=sleep, clock=clock, timeout_seconds=timeout_seconds,
+            )
+        except GatewayLifecycleError:
+            if not confirmed:
+                raise
+            LOGGER.warning(
+                "%s=true: operator confirmed Hosted publications no longer use the previous Gateway route.",
+                DIRECT_ROUTE_CONFIRMED,
+            )
+            return True
+        if not confirmed:
+            raise GatewayLifecycleError(
+                "Hosted sessions were stopped, but new sessions can start before Gateway cleanup. "
+                f"Independently verify every publication no longer routes to the Gateway, set "
+                f"{DIRECT_ROUTE_CONFIRMED}=true, and retry."
+            )
+        LOGGER.warning(
+            "%s=true: operator confirmed Hosted publications no longer use the previous Gateway route.",
+            DIRECT_ROUTE_CONFIRMED,
         )
+        return True
+
     apps = _caller_apps(environment)
     if not apps:
         if (environment.get(DIRECT_ROUTE_CONFIRMED) or "").strip().lower() == "true":
@@ -425,15 +815,16 @@ def prepare(
 # reconcile (Bicep): Gateway-only deployment stack
 # --------------------------------------------------------------------------
 
-def _stack(environment: Mapping[str, str], run_az: RunAz) -> dict | None:
+def _stack_in_group(
+    environment: Mapping[str, str], run_az: RunAz, group: str,
+) -> dict | None:
     stacks = _json(
         run_az(
             [
-                "stack", "group", "list", "--resource-group", resource_group_for(environment, "application"),
+                "stack", "group", "list", "--resource-group", group,
                 "--subscription", _subscription(environment), "--output", "json",
             ],
-            required=False,
-        ) or "[]",
+        ),
         "deployment stacks",
     )
     if not isinstance(stacks, list):
@@ -445,7 +836,7 @@ def _stack(environment: Mapping[str, str], run_az: RunAz) -> dict | None:
         run_az(
             [
                 "stack", "group", "show", "--name", stack_name(environment),
-                "--resource-group", resource_group_for(environment, "application"),
+                "--resource-group", group,
                 "--subscription", _subscription(environment), "--output", "json",
             ],
         ),
@@ -454,6 +845,27 @@ def _stack(environment: Mapping[str, str], run_az: RunAz) -> dict | None:
     if not isinstance(stack, dict):
         raise GatewayLifecycleError("Deployment stack metadata must be an object.")
     return stack
+
+
+def _stack(environment: Mapping[str, str], run_az: RunAz) -> tuple[dict, str] | None:
+    """Find the current stack, or its pre-7.7.1 application-RG location."""
+    foundry_group = resource_group_for(environment, "foundry")
+    application_group = resource_group_for(environment, "application")
+    current = _stack_in_group(environment, run_az, foundry_group)
+    legacy = (
+        _stack_in_group(environment, run_az, application_group)
+        if application_group.casefold() != foundry_group.casefold() else None
+    )
+    if current is not None and legacy is not None:
+        raise GatewayLifecycleError(
+            "AI Gateway deployment stacks exist in both the Foundry and application resource groups; "
+            "refusing ambiguous ownership."
+        )
+    if current is not None:
+        return current, foundry_group
+    if legacy is not None:
+        return legacy, application_group
+    return None
 
 
 _TELEMETRY_COMPONENT_TYPE = "microsoft.insights/components"
@@ -499,7 +911,7 @@ def connect_telemetry(
     """Connect the Gateway OpenTelemetry exporter to its own OTLP-enabled component."""
     sleep = sleep or time.sleep
     subscription = _subscription(environment)
-    group = resource_group_for(environment, "application")
+    group = resource_group_for(environment, "foundry")
     component = (
         f"/subscriptions/{subscription}/resourceGroups/{group}/providers/"
         f"Microsoft.Insights/components/{telemetry_component_name(name)}"
@@ -587,9 +999,11 @@ def _gateway_principal(environment: Mapping[str, str], name: str, run_az: RunAz)
         return None
 
 
-def verify_stack_scope(environment: Mapping[str, str], stack: Mapping[str, object]) -> str | None:
+def verify_stack_scope(
+    environment: Mapping[str, str], stack: Mapping[str, object], *, resource_group: str | None = None,
+) -> str | None:
     """Return the single Gateway managed by the stack; refuse any other managed resource."""
-    group = resource_group_for(environment, "application")
+    group = resource_group or resource_group_for(environment, "foundry")
     subscription = _subscription(environment)
     gateways: set[str] = set()
     endpoints: set[str] = set()
@@ -650,7 +1064,7 @@ def _deploy_stack(
         run_az(
             [
                 "stack", "group", "create", "--name", stack_name(environment),
-                "--resource-group", resource_group_for(environment, "application"),
+                "--resource-group", resource_group_for(environment, "foundry"),
                 "--subscription", _subscription(environment),
                 "--template-file", str(template), "--parameters", f"@{parameter_file}",
                 "--action-on-unmanage", "deleteResources", "--deny-settings-mode", "none",
@@ -673,7 +1087,7 @@ def _deploy_roles(
         run_az(
             [
                 "deployment", "group", "create", "--name", f"{stack_name(environment)}-roles"[:64],
-                "--resource-group", resource_group_for(environment, "application"),
+                "--resource-group", resource_group_for(environment, "foundry"),
                 "--subscription", _subscription(environment),
                 "--template-file", str(template), "--parameters", f"@{parameter_file}",
                 "--output", "none",
@@ -703,20 +1117,58 @@ def _foundry_account(environment: Mapping[str, str], run_az: RunAz) -> tuple[str
     return account_id, endpoint
 
 
+def _delete_stack(environment: Mapping[str, str], group: str, run_az: RunAz) -> None:
+    run_az(
+        [
+            "stack", "group", "delete", "--name", stack_name(environment),
+            "--resource-group", group,
+            "--subscription", _subscription(environment),
+            "--action-on-unmanage", "deleteResources", "--yes",
+        ],
+        required=False, timeout=1800,
+    )
+
+
+def _require_direct_route(environment: Mapping[str, str], run_az: RunAz) -> None:
+    endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
+    if not endpoint:
+        raise GatewayLifecycleError("Cannot verify the direct route without APP_CONFIG_ENDPOINT; migration is blocked.")
+    enabled = _published(run_az, endpoint, "AI_GATEWAY_ENABLED")
+    gateway_endpoint = _published(run_az, endpoint, "AI_GATEWAY_ENDPOINT")
+    if enabled != "false" or gateway_endpoint != "":
+        raise GatewayLifecycleError(
+            "The legacy AI Gateway route is still published or cannot be verified; "
+            "restore and verify direct routing before migration."
+        )
+    drain = _read_drain_state(run_az, endpoint)
+    if (
+        drain is not None and drain.get("host") == "hosted"
+        and (
+            drain.get("confirmationResetRequired", True)
+            or (environment.get(DIRECT_ROUTE_CONFIRMED) or "").strip().lower() != "true"
+        )
+    ):
+        raise GatewayLifecycleError(
+            f"Hosted Gateway migration requires {DIRECT_ROUTE_CONFIRMED}=true after the route transition."
+        )
+
+
 def _caller_principals(environment: Mapping[str, str]) -> list[str]:
     try:
         rows = json.loads(environment.get("CONTAINER_APPS") or "[]")
     except ValueError:
         raise GatewayLifecycleError("CONTAINER_APPS must be a JSON array.") from None
     principals: list[str] = []
-    for row in rows if isinstance(rows, list) else []:
+    if not isinstance(rows, list):
+        raise GatewayLifecycleError("CONTAINER_APPS must be a JSON array.")
+    for row in rows:
         if isinstance(row, dict) and row.get("service_name") in _CALLER_SERVICES:
             principal = str((row.get("identity") or {}).get("principalId") or "")
             try:
                 principals.append(str(UUID(principal)))
             except ValueError:
                 raise GatewayLifecycleError("CONTAINER_APPS has a Gateway caller without a valid identity.") from None
-    if not principals:
+    if not principals and resolve_application(environment).host is not OrchestrationHost.HOSTED:
         raise GatewayLifecycleError("A new AI Gateway requires the Orchestrator or MCP caller identity.")
     return sorted(set(principals))
 
@@ -731,35 +1183,56 @@ def reconcile(
     repo_root: Path,
 ) -> str:
     """Converge the Bicep Gateway-only stack; return applied, deleted or unchanged."""
+    try:
+        selection = resolve_inputs(
+            source, environment, bundled=is_bundled_application(environment),
+            validate_deployment_prerequisites=False,
+        )
+    except ValueError as error:
+        raise GatewayLifecycleError(str(error)) from error
+    managed_subnet_id = _managed_backend_subnet_id(environment, source, selection, run_az)
+    if managed_subnet_id:
+        selection["aiGatewayBackendSubnetId"] = managed_subnet_id
+
     if provider != "bicep":
         LOGGER.info("Terraform owns the AI Gateway through state; no stack reconciliation is needed.")
-        selection = _selection(environment)
         if selection["aiGatewayEnabled"] and selection["aiGatewayMode"] == "new" and telemetry_workspace(environment):
             name = str(selection["aiGatewayName"])
             principal = _gateway_principal(environment, name, run_az)
             if principal is None:
                 raise GatewayLifecycleError("The Terraform-managed AI Gateway has no system-assigned identity.")
             connect_telemetry(environment, name, principal, run_az)
+        _reconcile_published_hosted_access(environment, selection, run_az)
+        endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
+        if endpoint:
+            _clear_drain_state(run_az, endpoint)
         return "unchanged"
-    selection = _selection(environment)
-    existing = _stack(environment, run_az)
-    if existing is not None:
-        verify_stack_scope(environment, existing)
+    foundry_group = resource_group_for(environment, "foundry")
+    discovered = _stack(environment, run_az)
+    existing: dict | None = None
+    existing_group = foundry_group
+    if discovered is not None:
+        existing, existing_group = discovered
+        verify_stack_scope(environment, existing, resource_group=existing_group)
 
+    migrating_legacy_stack = (
+        existing is not None and existing_group.casefold() != foundry_group.casefold()
+        and selection["aiGatewayEnabled"] and selection["aiGatewayMode"] == "new"
+    )
     if not (selection["aiGatewayEnabled"] and selection["aiGatewayMode"] == "new"):
         if existing is None:
             LOGGER.info("No Agent LZ Gateway stack exists; nothing is removed.")
+            _reconcile_published_hosted_access(environment, selection, run_az)
+            endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
+            if endpoint:
+                _clear_drain_state(run_az, endpoint)
             return "unchanged"
-        run_az(
-            [
-                "stack", "group", "delete", "--name", stack_name(environment),
-                "--resource-group", resource_group_for(environment, "application"),
-                "--subscription", _subscription(environment),
-                "--action-on-unmanage", "deleteResources", "--yes",
-            ],
-            required=False, timeout=1800,
-        )
+        _delete_stack(environment, existing_group, run_az)
         LOGGER.info("Deleted the Gateway-only stack. Gateway role assignments were not deleted.")
+        _reconcile_published_hosted_access(environment, selection, run_az)
+        endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
+        if endpoint:
+            _clear_drain_state(run_az, endpoint)
         return "deleted"
 
     try:
@@ -767,6 +1240,8 @@ def reconcile(
         models = gateway_models(source)
     except ValueError as error:
         raise GatewayLifecycleError(str(error)) from error
+    if managed_subnet_id:
+        selection["aiGatewayBackendSubnetId"] = managed_subnet_id
     foundry_id, foundry_endpoint = _foundry_account(environment, run_az)
     templates = repo_root / _TEMPLATE_DIR
     name = str(selection["aiGatewayName"])
@@ -792,6 +1267,13 @@ def reconcile(
             "privateEndpointName": private_endpoint_name(name),
             "existingPrivateDnsZoneResourceId": existing_private_dns_zone(environment),
         })
+    caller_principals = _caller_principals(environment)
+    foundry_role = role_guids["AzureAIUser"]
+    models_role = role_guids["AiGatewayModelsUser"]
+    if migrating_legacy_stack:
+        _require_direct_route(environment, run_az)
+        _delete_stack(environment, existing_group, run_az)
+        existing = None
     principal = _gateway_principal(environment, name, run_az) if existing is not None else None
     if principal is None:
         # The first pass creates only the Gateway so its backend role exists
@@ -814,9 +1296,9 @@ def reconcile(
             "gatewayName": name,
             "gatewayPrincipalId": principal,
             "foundryAccountId": foundry_id,
-            "callerPrincipalIds": _caller_principals(environment),
-            "foundryUserRoleGuid": role_guids["AzureAIUser"],
-            "modelsUserRoleGuid": role_guids["AiGatewayModelsUser"],
+            "callerPrincipalIds": caller_principals,
+            "foundryUserRoleGuid": foundry_role,
+            "modelsUserRoleGuid": models_role,
         },
         templates / "role-assignments.bicep",
         run_az,
@@ -832,12 +1314,21 @@ def reconcile(
                 f"EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID must be the {zone} zone required by the Gateway."
             )
     _deploy_stack(environment, {**stack_parameters, "publishModels": True}, templates / "gateway.bicep", run_az)
-    applied = _stack(environment, run_az)
-    if applied is None or verify_stack_scope(environment, applied) != _gateway_id(environment, name).casefold():
+    _reconcile_published_hosted_access(environment, selection, run_az)
+    discovered = _stack(environment, run_az)
+    applied, applied_group = discovered if discovered is not None else (None, foundry_group)
+    if (
+        applied is None
+        or verify_stack_scope(environment, applied, resource_group=applied_group)
+        != _gateway_id(environment, name).casefold()
+    ):
         raise GatewayLifecycleError("The Gateway-only stack does not manage exactly the selected Gateway.")
     if stack_parameters["telemetryWorkspaceId"]:
         connect_telemetry(environment, name, principal, run_az)
     LOGGER.info("Applied the Gateway-only stack %s.", stack_name(environment))
+    endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
+    if endpoint:
+        _clear_drain_state(run_az, endpoint)
     return "applied"
 
 

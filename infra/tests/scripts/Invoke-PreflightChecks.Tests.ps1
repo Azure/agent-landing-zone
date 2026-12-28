@@ -631,7 +631,7 @@ $expectedSubnets = @{
     deployAcaEnvironmentSubnet = @('aca-environment-subnet', '192.168.1.0/24', 'Microsoft.App/environments')
     deployDevopsBuildAgentsSubnet = @('devops-build-agents-subnet', '192.168.3.96/27', '')
     deployPowerPlatformSubnet = @('powerplatform-subnet', '192.168.4.0/24', 'Microsoft.PowerPlatform/enterprisePolicies')
-    deployAiGatewaySubnet = @('ai-gateway-subnet', '192.168.5.0/24', 'Microsoft.Web/serverFarms')
+    deployAiGatewaySubnet = @('ai-gateway-subnet', '192.168.5.0/24', 'Microsoft.App/environments')
 }
 foreach ($s in $defaultSubnets) {
     $expected = $expectedSubnets[$s.Flag]
@@ -732,11 +732,14 @@ foreach ($s in $defaultSubnets | Where-Object Flag -in 'deployApplicationPeSubne
 }
 Reset-Findings
 Test-LocalCidrSanity -P @{ networkIsolation = $true; aiGatewaySubnetPrefix = '192.168.5.0/28' }
-Assert-True 'APIM integration smaller than /27 fails' (Test-FindingPresent 'SUBNET_TOO_SMALL')
+Assert-True 'Native AI Gateway /28 is valid without APIM minimums' (Test-FindingAbsent 'SUBNET_TOO_SMALL')
 Reset-Findings
-Test-LocalCidrSanity -P @{ networkIsolation = $true; aiGatewaySubnetPrefix = '192.168.5.0/27'; powerPlatformSubnetPrefix = '192.168.4.0/28' }
-Assert-True 'APIM /27 passes hard minimum; recommends /24' ((Test-FindingAbsent 'SUBNET_TOO_SMALL') -and (Test-FindingPresent 'AI_GATEWAY_SUBNET_BELOW_RECOMMENDED'))
+Test-LocalCidrSanity -P @{ networkIsolation = $true; aiGatewaySubnetPrefix = '192.168.5.0/29'; powerPlatformSubnetPrefix = '192.168.4.0/28' }
+Assert-True 'Native AI Gateway /29 is accepted without capacity warnings' ((Test-FindingAbsent 'SUBNET_TOO_SMALL') -and (Test-FindingAbsent 'AI_GATEWAY_SUBNET_BELOW_RECOMMENDED'))
 Assert-True 'Power Platform /24 is not a fabricated platform minimum' (@($script:Findings | Where-Object Severity -eq FAIL).Count -eq 0)
+Reset-Findings
+Test-LocalCidrSanity -P @{ networkIsolation = $true; aiGatewaySubnetPrefix = '192.168.5.0/30' }
+Assert-True 'Native AI Gateway subnet smaller than Azure /29 ceiling is rejected' (Test-FindingPresent 'SUBNET_TOO_SMALL')
 Reset-Findings
 Test-LocalCidrSanity -P @{ networkIsolation = $true; deployNsgs = $false }
 Assert-True 'Managed AI Gateway requires an NSG in either VNet path' (Test-FindingPresent 'AI_GATEWAY_NSG_REQUIRED')
@@ -872,6 +875,7 @@ function Set-TestVnet {
     $script:AzCalls = [System.Collections.Generic.List[object]]::new()
     $script:MockRoutes = [pscustomobject]@{ routes = @() }
     $script:MockNsg = [pscustomobject]@{ securityRules = @(); defaultSecurityRules = @(
+        [pscustomobject]@{ priority = 65000; direction = 'Outbound'; access = 'Allow'; protocol = '*'; sourceAddressPrefix = '*'; destinationAddressPrefix = 'VirtualNetwork'; sourcePortRange = '*'; destinationPortRange = '*' }
         [pscustomobject]@{ priority = 65001; direction = 'Outbound'; access = 'Allow'; protocol = '*'; sourceAddressPrefix = '*'; destinationAddressPrefix = 'Internet'; sourcePortRange = '*'; destinationPortRange = '*' }
         [pscustomobject]@{ priority = 65500; direction = 'Outbound'; access = 'Deny'; protocol = '*'; sourceAddressPrefix = '*'; destinationAddressPrefix = '*'; sourcePortRange = '*'; destinationPortRange = '*' }
     ) }
@@ -1120,33 +1124,41 @@ try {
             $subnet.addressPrefix = '192.168.5.0/28'
             Reset-Findings
             Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
-            Assert-True 'Reused APIM actual subnet size must satisfy /27 minimum' (Test-FindingPresent 'SUBNET_TOO_SMALL')
+            Assert-True 'Reused native AI Gateway /28 is accepted' (Test-FindingAbsent 'SUBNET_TOO_SMALL')
+            $subnet.addressPrefix = '192.168.5.0/30'
+            Reset-Findings
+            Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
+            Assert-True 'Reused native AI Gateway smaller than /29 ceiling is rejected' (Test-FindingPresent 'SUBNET_TOO_SMALL')
             $subnet.addressPrefix = '192.168.5.0/24'
             $subnet.routeTable = @{ id = '/synthetic/routes' }
             $script:MockRoutes = @{ routes = @(@{ addressPrefix = '0.0.0.0/0'; nextHopType = 'None' }) }
             Reset-Findings
             Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
-            Assert-True 'Blocked/unverifiable reused APIM default-route HTTPS path fails' (Test-FindingPresent 'AI_GATEWAY_KEYVAULT_HTTPS_NOT_VERIFIED')
+            Assert-True 'Blocked/unverifiable reused private Foundry route fails closed' (Test-FindingPresent 'AI_GATEWAY_FOUNDRY_HTTPS_NOT_VERIFIED')
             $subnet.routeTable = $null
             $subnet.networkSecurityGroup = $null
             Reset-Findings
             Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
-            Assert-True 'Reused APIM integration requires an attached NSG' (Test-FindingPresent 'AI_GATEWAY_NSG_REQUIRED')
+            Assert-True 'Reused native Gateway integration requires an attached NSG' (Test-FindingPresent 'AI_GATEWAY_NSG_REQUIRED')
             $subnet.networkSecurityGroup = @{ id = '/synthetic/nsg' }
-            $script:MockNsg.securityRules = @(@{ priority = 100; direction = 'Outbound'; access = 'Deny'; protocol = 'Tcp'; sourceAddressPrefix = '*'; destinationAddressPrefix = 'AzureKeyVault'; sourcePortRange = '*'; destinationPortRange = '443' })
+            $script:MockNsg.securityRules = @(@{ priority = 50; direction = 'Outbound'; access = 'Deny'; protocol = 'Tcp'; sourceAddressPrefix = '*'; destinationAddressPrefix = 'Internet'; sourcePortRange = '*'; destinationPortRange = '443' })
             Reset-Findings
             Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
-            Assert-True 'Earlier outbound Key Vault HTTPS deny overrides a later allow' (Test-FindingPresent 'AI_GATEWAY_KEYVAULT_HTTPS_NOT_VERIFIED')
+            Assert-True 'Internet-only deny does not block private Foundry connectivity' (Test-FindingAbsent 'AI_GATEWAY_FOUNDRY_HTTPS_NOT_VERIFIED')
+            $script:MockNsg.securityRules = @(@{ priority = 100; direction = 'Outbound'; access = 'Deny'; protocol = 'Tcp'; sourceAddressPrefix = '*'; destinationAddressPrefix = 'VirtualNetwork'; sourcePortRange = '*'; destinationPortRange = '443' })
+            Reset-Findings
+            Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
+            Assert-True 'Earlier outbound private-endpoint deny overrides the default allow' (Test-FindingPresent 'AI_GATEWAY_FOUNDRY_HTTPS_NOT_VERIFIED')
             $script:MockNsg = $null
             Reset-Findings
             Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
-            Assert-True 'Unreadable reused APIM NSG cannot silently pass' (Test-FindingPresent 'AI_GATEWAY_KEYVAULT_HTTPS_NOT_VERIFIED')
+            Assert-True 'Unreadable reused AI Gateway NSG cannot silently pass' (Test-FindingPresent 'AI_GATEWAY_FOUNDRY_HTTPS_NOT_VERIFIED')
             $subnet.delegations = @(@{ serviceName = 'Microsoft.ApiManagement/service' })
             $subnet.privateEndpoints = @(@{ id = '/synthetic/private-endpoint' })
             Reset-Findings
             Test-ReservationPropertyValidator -Definition $definition -Subnet $subnet
-            Assert-True 'APIM v2 outbound integration uses Microsoft.Web/serverFarms only' (Test-FindingPresent 'BYO_SUBNET_DELEGATION_INVALID')
-            Assert-True 'APIM delegated integration subnet cannot hold private endpoints' (Test-FindingPresent 'AI_GATEWAY_PRIVATE_ENDPOINT_FORBIDDEN')
+            Assert-True 'Native AI Gateway subnet requires Microsoft.App/environments delegation' (Test-FindingPresent 'BYO_SUBNET_DELEGATION_INVALID')
+            Assert-True 'Delegated Gateway integration subnet cannot hold private endpoints' (Test-FindingPresent 'AI_GATEWAY_PRIVATE_ENDPOINT_FORBIDDEN')
         }
     }
     Write-Host 'Delegation provider prerequisites are selected and subscription-scoped' -ForegroundColor Cyan
@@ -1154,12 +1166,15 @@ try {
     Set-TestVnet
     Reset-Findings
     Test-ResourceProviders -P $p
-    foreach ($ns in 'Microsoft.PowerPlatform', 'Microsoft.Web', 'Microsoft.App') {
+    foreach ($ns in 'Microsoft.PowerPlatform', 'Microsoft.App') {
         Assert-True "$ns is queried in actual BYO network subscription" (
             @($script:AzCalls | Where-Object { ($_ -join ' ') -eq "provider show --namespace $ns -o json --subscription network-sub" }).Count -eq 1
         )
     }
-    foreach ($ns in 'Microsoft.PowerPlatform', 'Microsoft.Web') {
+    Assert-True 'APIM provider is not required for native AI Gateway subnet delegation' (
+        @($script:AzCalls | Where-Object { ($_ -join ' ') -eq 'provider show --namespace Microsoft.Web -o json --subscription network-sub' }).Count -eq 0
+    )
+    foreach ($ns in 'Microsoft.PowerPlatform', 'Microsoft.App') {
         $script:MissingProvider = $ns
         Reset-Findings
         Test-ResourceProviders -P $p

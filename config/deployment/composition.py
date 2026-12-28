@@ -16,7 +16,9 @@ from config.deployment.app_settings import merge_app_configuration_settings, sub
 from config.deployment.existing_images import apply_existing_images, discover_existing_images
 from config.deployment.resource_groups import resource_group_for
 from config.deployment import mcp_config
-from config.deployment.ai_gateway import resolve_inputs as resolve_ai_gateway_inputs
+from config.deployment.ai_gateway import (
+    _boolean, _configured, resolve_inputs as resolve_ai_gateway_inputs,
+)
 from config.deployment.firewall import resolve_firewall_inputs
 from config.deployment.postgresql import resolve_inputs as resolve_postgresql_inputs
 from config.deployment.capability_hosts import resolve_inputs as resolve_capability_host_inputs
@@ -443,6 +445,18 @@ def _resolve_application_overrides(
     bundled = is_bundled_application(environment)
     deploy_mcp = mcp_config.selected(environment)
     gateway_inputs = resolve_ai_gateway_inputs(source, environment, bundled=bundled)
+    network_isolated = _boolean(
+        _configured(
+            source, environment, parameter="networkIsolation",
+            setting="NETWORK_ISOLATION", default=False,
+        ),
+        "NETWORK_ISOLATION",
+    )
+    if hosted and gateway_inputs["aiGatewayEnabled"] and network_isolated and gateway_inputs["aiGatewayMode"] == "new":
+        raise DeploymentTopologyError(
+            "Hosted orchestration cannot use a private AI Gateway until Microsoft documents a supported "
+            "network path and an authorized end-to-end private inference smoke test succeeds."
+        )
     if deploy_mcp and not bundled:
         raise DeploymentTopologyError(
             "DEPLOY_AGENT_APP_MCP selects the bundled MCP component. "

@@ -28,8 +28,8 @@ class IntegrationPinTests(unittest.TestCase):
         for name, ref_key, ref, commit in (
             ("agent-app-mcp", "tag", "v2.1.0",
              "33e85c1c169c6c45f27c6411bfa4beb4d39b26a7"),
-            ("agent-app-orchestrator", "tag", "v7.4.2",
-             "6a947a1c25ae204be8696641ed0233caf04090ff"),
+            ("agent-app-orchestrator", "tag", "v7.5.0",
+             "32e9614d5e64d54c996d7ef4f8bac441ba20260f"),
             ("agent-app-ingestion", "tag", "v3.1.13", "25af7dbdace3c8094dbac38e7653a03bb3c090e5"),
             ("agent-app-ui", "tag", "v3.7.7", "10377daf777e8e74abb1cd8694c55d9bee628524"),
         ):

@@ -80,6 +80,78 @@ def _boolean(value: object, name: str) -> bool:
     raise ValueError(f"{name} must be true or false.")
 
 
+def _outbound_subnet_selection(
+    source: Mapping[str, object],
+    environment: Mapping[str, str],
+    *,
+    enabled: bool,
+    mode: object,
+    network_isolated: bool,
+) -> tuple[str, bool]:
+    external_subnet = _configured(
+        source, environment, parameter="aiGatewayBackendSubnetId",
+        setting="AI_GATEWAY_BACKEND_SUBNET_ID", default="",
+    )
+    if external_subnet and (
+        not isinstance(external_subnet, str)
+        or not _SUBNET_RESOURCE_ID.fullmatch(external_subnet)
+    ):
+        raise ValueError(
+            "AI_GATEWAY_BACKEND_SUBNET_ID must identify an existing Microsoft.Network subnet."
+        )
+
+    managed_subnet = (environment.get("AI_GATEWAY_MANAGED_SUBNET_ID") or "").strip()
+    if managed_subnet and not _SUBNET_RESOURCE_ID.fullmatch(managed_subnet):
+        raise ValueError(
+            "AI_GATEWAY_MANAGED_SUBNET_ID must identify the previously managed Microsoft.Network subnet."
+        )
+
+    deploy_subnets = _boolean(
+        _configured(source, environment, parameter="deploySubnets", setting="DEPLOY_SUBNETS", default=True),
+        "DEPLOY_SUBNETS",
+    )
+    allow_managed_subnet = _boolean(
+        _configured(
+            source, environment, parameter="deployAiGatewaySubnet",
+            setting="DEPLOY_AI_GATEWAY_SUBNET", default=True,
+        ),
+        "DEPLOY_AI_GATEWAY_SUBNET",
+    )
+
+    if enabled and mode == "existing" and external_subnet:
+        return str(external_subnet), False
+    if managed_subnet:
+        if not network_isolated:
+            raise ValueError(
+                "The retained AI Gateway subnet requires NETWORK_ISOLATION=true; "
+                "Agent LZ will not silently release a managed allocation."
+            )
+        if not deploy_subnets:
+            raise ValueError(
+                "DEPLOY_SUBNETS=false conflicts with the retained AI Gateway subnet; "
+                "keep subnet deployment enabled to preserve the managed allocation."
+            )
+        if enabled and mode == "new" and external_subnet:
+            raise ValueError(
+                "AI_GATEWAY_BACKEND_SUBNET_ID cannot be combined with AI_GATEWAY_MANAGED_SUBNET_ID."
+            )
+        return "", True
+
+    if enabled and mode == "new" and network_isolated:
+        if external_subnet:
+            return str(external_subnet), False
+        if not deploy_subnets or not allow_managed_subnet:
+            raise ValueError(
+                "A private new AI Gateway needs AI_GATEWAY_BACKEND_SUBNET_ID or both creation controls "
+                "DEPLOY_SUBNETS=true and DEPLOY_AI_GATEWAY_SUBNET=true."
+            )
+        return "", True
+
+    if enabled and mode == "new" and external_subnet:
+        return str(external_subnet), False
+    return "", False
+
+
 def _gateway_host(value: object) -> str:
     if not isinstance(value, str) or not value or value != value.strip():
         raise ValueError("AI_GATEWAY_ENDPOINT must be an HTTPS Gateway hostname URL.")
@@ -256,6 +328,17 @@ def resolve_inputs(
             f"{TELEMETRY_SETTING}=true requires AI_GATEWAY_ENABLED=true and AI_GATEWAY_MODE=new; "
             "existing Gateways keep their owner-managed telemetry."
         )
+    network_isolated = _boolean(
+        _configured(
+            source, environment, parameter="networkIsolation",
+            setting="NETWORK_ISOLATION", default=False,
+        ),
+        "NETWORK_ISOLATION",
+    )
+    backend_subnet, deploy_gateway_subnet = _outbound_subnet_selection(
+        source, environment, enabled=enabled, mode=requested_mode,
+        network_isolated=network_isolated,
+    )
     if not enabled:
         if private_dns_zone:
             raise ValueError(
@@ -266,6 +349,7 @@ def resolve_inputs(
             "aiGatewayMode": "new",
             "aiGatewayName": "",
             "aiGatewayBackendSubnetId": "",
+            "deployAiGatewaySubnet": deploy_gateway_subnet,
             "existingAiGatewayResourceId": "",
             "existingAiGatewayEndpoint": "",
             **{
@@ -293,13 +377,6 @@ def resolve_inputs(
     deployments = (
         _model_deployments(source) if validate_deployment_prerequisites else None
     )
-    network_isolated = _boolean(
-        _configured(
-            source, environment, parameter="networkIsolation",
-            setting="NETWORK_ISOLATION", default=False,
-        ),
-        "NETWORK_ISOLATION",
-    )
     name = _configured(
         source, environment, parameter="aiGatewayName",
         setting="AI_GATEWAY_NAME", default="",
@@ -312,16 +389,6 @@ def resolve_inputs(
         source, environment, parameter="existingAiGatewayEndpoint",
         setting="AI_GATEWAY_ENDPOINT", default="",
     )
-    backend_subnet = _configured(
-        source, environment, parameter="aiGatewayBackendSubnetId",
-        setting="AI_GATEWAY_BACKEND_SUBNET_ID", default="",
-    )
-    if backend_subnet and (
-        not isinstance(backend_subnet, str) or not _SUBNET_RESOURCE_ID.fullmatch(backend_subnet)
-    ):
-        raise ValueError(
-            "AI_GATEWAY_BACKEND_SUBNET_ID must identify an existing Microsoft.Network subnet."
-        )
     if private_dns_zone:
         policy_dns = _boolean(
             _configured(
@@ -341,12 +408,6 @@ def resolve_inputs(
                 "Azure Policy then owns the endpoint DNS zone group."
             )
     if mode == "new":
-        if network_isolated and not backend_subnet:
-            raise ValueError(
-                "AI_GATEWAY_MODE=new with NETWORK_ISOLATION=true creates a private Gateway and requires "
-                "AI_GATEWAY_BACKEND_SUBNET_ID so the Gateway reaches the private Foundry account; "
-                "no subnet is created or changed."
-            )
         if not isinstance(name, str) or not _GATEWAY_NAME.fullmatch(name):
             raise ValueError(
                 "AI_GATEWAY_NAME is required for new mode and must be a 3-24 character lowercase "
@@ -392,6 +453,7 @@ def resolve_inputs(
             "aiGatewayMode": mode,
             "aiGatewayName": name,
             "aiGatewayBackendSubnetId": backend_subnet,
+            "deployAiGatewaySubnet": deploy_gateway_subnet,
             "existingAiGatewayResourceId": "",
             "existingAiGatewayEndpoint": "",
             **{
@@ -416,6 +478,7 @@ def resolve_inputs(
         "aiGatewayMode": mode,
         "aiGatewayName": "",
         "aiGatewayBackendSubnetId": "",
+        "deployAiGatewaySubnet": deploy_gateway_subnet,
         "existingAiGatewayResourceId": resource_id,
         "existingAiGatewayEndpoint": _gateway_host(endpoint),
         **{
@@ -450,7 +513,7 @@ def resolve_runtime_settings(
             raise ValueError("AI Gateway verification requires AZURE_SUBSCRIPTION_ID.")
         resource_id = (
             f"/subscriptions/{subscription}/resourceGroups/"
-            f"{resource_group_for(environment, 'application')}/providers/"
+            f"{resource_group_for(environment, 'foundry')}/providers/"
             f"Microsoft.ApiManagement/aigateways/{selection['aiGatewayName']}"
         )
         declared_endpoint = ""
