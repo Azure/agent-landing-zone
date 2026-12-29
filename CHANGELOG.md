@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Private post-provision deferral.** Defer AI Gateway data-plane reconciliation
+  until the private network prerequisite is satisfied, while retaining
+  control-plane provisioning and fail-closed migration.
+
+## [v7.7.1] - 2026-12-28
+
 ### Added
 
 - **Hosted AI Gateway routing.** Enable native AI Gateway model routing for
@@ -19,13 +27,19 @@
 
 ### Fixed
 
-- **Private post-provision deferral.** Defer AI Gateway data-plane reconciliation
-  until the private network prerequisite is satisfied, while retaining
-  control-plane provisioning and fail-closed migration.
 - **Release issue references.** Exclude issues referenced only by spec-only or
   ADR-only pull requests (every file under `specs/` or `docs/adr/`) from
   release preparation and published release notes. Those issues are planned,
   not delivered, by that release.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.1.0 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.5.0 |
+| agent-app-ingestion | v3.1.13 |
 
 ## [v7.7.0] - 2026-12-26
 
