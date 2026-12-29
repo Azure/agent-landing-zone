@@ -1,12 +1,21 @@
 # Changelog
 
-## [Unreleased]
+## [v7.7.2] - 2026-12-29
 
 ### Fixed
 
 - **Private post-provision deferral.** Defer AI Gateway data-plane reconciliation
   until the private network prerequisite is satisfied, while retaining
   control-plane provisioning and fail-closed migration.
+
+### Validation
+
+| Component | Version |
+| --- | --- |
+| agent-app-mcp | v2.1.0 |
+| agent-app-ui | v3.7.7 |
+| agent-app-orchestrator | v7.5.0 |
+| agent-app-ingestion | v3.1.13 |
 
 ## [v7.7.1] - 2026-12-28
 
