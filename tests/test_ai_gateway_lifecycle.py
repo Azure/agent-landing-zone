@@ -194,6 +194,10 @@ class FakeAz:
             key = arguments[arguments.index("--key") + 1]
             self.published[key] = arguments[arguments.index("--value") + 1]
             return ""
+        if head == ["appconfig", "kv", "delete"]:
+            key = arguments[arguments.index("--key") + 1]
+            self.published.pop(key, None)
+            return ""
         if head == ["containerapp", "revision", "list"]:
             name = arguments[arguments.index("--name") + 1]
             return json.dumps([{"name": f"{name}--r1", "properties": {"active": True}}])
@@ -230,11 +234,65 @@ class FakeAz:
         return [call for call in self.calls if call[: len(prefix)] == list(prefix)]
 
 
-def _reconcile(environment, az, provider="bicep", source=SOURCE):
+def _reconcile(environment, az, provider="bicep", source=SOURCE, *, control_plane_only=False):
     return reconcile(
         environment, source, provider=provider, run_az=az,
         role_guids=ROLE_GUIDS, repo_root=find_repo_root(Path(__file__).parent),
+        control_plane_only=control_plane_only,
     )
+
+
+@pytest.mark.parametrize("provider", ["bicep", "terraform"])
+def test_control_plane_reconcile_defers_appconfig_and_hosted_access(provider, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Hosted data plane must wait for the private network gate")
+
+    monkeypatch.setattr(lifecycle, "_reconcile_published_hosted_access", forbidden)
+    az = FakeAz()
+    assert _reconcile(_environment(), az, provider=provider, control_plane_only=True) == "unchanged"
+    assert not az.commands("appconfig")
+
+
+def test_control_plane_reconcile_defers_existing_hosted_publication_access(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Hosted data plane must wait for the private network gate")
+
+    monkeypatch.setattr(lifecycle, "_reconcile_published_hosted_access", forbidden)
+    az = FakeAz()
+    environment = _new_mode(ORCHESTRATION_HOST="hosted", HOSTED_AGENT_BASE_URL="https://agent.test")
+    assert _reconcile(environment, az, provider="terraform", control_plane_only=True) == "unchanged"
+    assert not az.commands("appconfig")
+
+
+@pytest.mark.parametrize("provider", ["bicep", "terraform"])
+def test_deferred_drain_state_is_cleared_only_when_full_reconcile_resumes(provider):
+    az = FakeAz(published={lifecycle.HOSTED_DRAIN_STATE: '{"version":1}'})
+    assert _reconcile(_environment(), az, provider=provider, control_plane_only=True) == "unchanged"
+    assert lifecycle.HOSTED_DRAIN_STATE in az.published
+    assert _reconcile(_environment(), az, provider=provider) == "unchanged"
+    assert lifecycle.HOSTED_DRAIN_STATE not in az.published
+
+
+def test_control_plane_reconcile_still_creates_a_new_bicep_gateway():
+    az = FakeAz()
+    assert _reconcile(_new_mode(), az, control_plane_only=True) == "applied"
+    assert len(az.commands("stack", "group", "create")) == 2
+    assert not az.commands("appconfig")
+
+
+def test_control_plane_reconcile_defers_legacy_migration_without_route_verification():
+    az = FakeAz(stack_resources=[LEGACY_GATEWAY_ID], gateway=True)
+    assert _reconcile(_new_mode(), az, control_plane_only=True) == "unchanged"
+    assert not az.commands("appconfig")
+    assert not az.commands("stack", "group", "delete")
+    assert not az.commands("stack", "group", "create")
+
+
+def test_control_plane_reconcile_preserves_disabled_gateway_stack():
+    az = FakeAz(stack_resources=[GATEWAY_ID], gateway=True)
+    assert _reconcile(_environment(), az, control_plane_only=True) == "unchanged"
+    assert not az.commands("appconfig")
+    assert not az.commands("stack", "group", "delete")
 
 
 def _forbid_role_and_resource_deletion(az):
@@ -861,11 +919,13 @@ def test_prepare_blocks_hosted_with_private_or_unknown_existing_gateway(public_a
     assert not az.commands("appconfig", "kv", "set")
 
 
-def test_private_new_mode_creates_endpoint_first_then_the_cluster_dns_zone():
+@pytest.mark.parametrize("control_plane_only", [False, True])
+def test_private_new_mode_creates_endpoint_first_then_the_cluster_dns_zone(control_plane_only):
     az = FakeAz()
 
     assert reconcile(
         _private_mode(), SOURCE, provider="bicep", run_az=az, role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
+        control_plane_only=control_plane_only,
     ) == "applied"
 
     first, second = az.stack_parameters
@@ -878,6 +938,9 @@ def test_private_new_mode_creates_endpoint_first_then_the_cluster_dns_zone():
     assert second["privateDnsZoneName"] == PRIVATE_ZONE
     assert first["existingPrivateDnsZoneResourceId"] == second["existingPrivateDnsZoneResourceId"] == ""
     assert not any(call[:2] == ["network", "vnet"] and "create" in call for call in az.calls)
+    if control_plane_only:
+        assert not az.commands("appconfig")
+        assert az.role_parameters
 
 
 def test_private_gateway_creates_no_zone_when_azure_policy_manages_dns():

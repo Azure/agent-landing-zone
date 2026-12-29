@@ -105,8 +105,14 @@ function python {
         return
     }
     if ($call -match 'config.deployment.egress') { $global:LASTEXITCODE = 0; return }
-    # The AI Gateway lifecycle is covered by test_ai_gateway_lifecycle.
-    if ($call -match 'config.deployment.ai_gateway_lifecycle') { $global:LASTEXITCODE = 0; return }
+    if ($call -match 'config.deployment.ai_gateway_lifecycle') {
+        if ($env:FAKE_TRACE_GATEWAY -eq '1') {
+            $stage = if ($call -match '--control-plane-only') { 'control' } else { 'full' }
+            Add-Content -LiteralPath $env:FAKE_TRACE -Value "gateway:$stage"
+        }
+        $global:LASTEXITCODE = if ($env:FAKE_GATEWAY_FAIL -eq '1') { 1 } else { 0 }
+        return
+    }
     if ($call -match 'config.deployment.resource_groups') { $global:LASTEXITCODE = 0; return }
     if ($call -match 'config.deployment.postgresql' -and $call -match 'protect') {
         # PostgreSQL is disabled in this network fixture. Its independent gate
@@ -187,7 +193,12 @@ exit "$FAKE_AZD_EXIT"
 case "$*" in
   *config.deployment.metadata*) [ "${FAKE_RG_MISSING:-0}" != 1 ]; exit $? ;;
   *config.deployment.egress*) exit 0 ;;
-  *config.deployment.ai_gateway_lifecycle*) exit 0 ;;
+  *config.deployment.ai_gateway_lifecycle*)
+    if [ "${FAKE_TRACE_GATEWAY:-0}" = 1 ]; then
+      case "$*" in *--control-plane-only*) echo gateway:control >> "$FAKE_TRACE" ;;
+        *) echo gateway:full >> "$FAKE_TRACE" ;; esac
+    fi
+    [ "${FAKE_GATEWAY_FAIL:-0}" != 1 ]; exit $? ;;
   *config.deployment.resource_groups*) exit 0 ;;
   *config.deployment.postgresql*protect*) exit 0 ;;
   *config.deployment.outputs*) [ "${FAKE_RG_MISSING:-0}" != 1 ]; exit $? ;;
@@ -429,6 +440,46 @@ class HookExecutionTests(unittest.TestCase):
                         self.assertIn("azure-boundary", events, output)
                         self.assertLess(events.index("endpoint:APP_CONFIG_ENDPOINT"),
                                         events.index("azure-boundary"))
+
+    def gateway_deferral_cases(self, shell: str) -> None:
+        for provider in ("bicep", "terraform"):
+            for probe_exit, expected in (
+                (20, ["probe", "gateway:control"]),
+                (0, ["probe", "gateway:full", "azure-boundary"]),
+                (4, ["probe"]),
+            ):
+                with self.subTest(shell=shell, provider=provider, probe_exit=probe_exit):
+                    result, events = self.run_hook(
+                        shell, "postProvision", probe_exit,
+                        process_env={"INFRA_PROVIDER": provider, "FAKE_TRACE_GATEWAY": "1"},
+                    )
+                    self.assertEqual(expected, events, result.stdout + result.stderr)
+                    if probe_exit == 20:
+                        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            result, events = self.run_hook(
+                shell, "postProvision", 0,
+                values=VALUES + 'RUN_FROM_JUMPBOX="false"\n', real_probe=True,
+                process_env={"INFRA_PROVIDER": provider, "FAKE_TRACE_GATEWAY": "1"},
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(["probe", "gateway:control"], events)
+            result, events = self.run_hook(
+                shell, "postProvision", 20,
+                process_env={
+                    "INFRA_PROVIDER": provider, "FAKE_TRACE_GATEWAY": "1",
+                    "FAKE_GATEWAY_FAIL": "1",
+                },
+            )
+            self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertEqual(["probe", "gateway:control"], events)
+
+    @unittest.skipUnless(PWSH, "PowerShell 7 is not installed")
+    def test_powershell_gateway_deferral(self) -> None:
+        self.gateway_deferral_cases("powershell")
+
+    @unittest.skipUnless(BASH and JQ, "bash and jq are required")
+    def test_shell_gateway_deferral(self) -> None:
+        self.gateway_deferral_cases("bash")
 
     @unittest.skipUnless(PWSH, "PowerShell 7 is not installed")
     def test_powershell_hooks(self) -> None:
