@@ -1173,6 +1173,15 @@ def _caller_principals(environment: Mapping[str, str]) -> list[str]:
     return sorted(set(principals))
 
 
+def _finish_data_plane(
+    environment: Mapping[str, str], selection: Mapping[str, object], run_az: RunAz,
+) -> None:
+    _reconcile_published_hosted_access(environment, selection, run_az)
+    endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
+    if endpoint:
+        _clear_drain_state(run_az, endpoint)
+
+
 def reconcile(
     environment: Mapping[str, str],
     source: Mapping[str, object],
@@ -1181,6 +1190,7 @@ def reconcile(
     run_az: RunAz,
     role_guids: Mapping[str, str],
     repo_root: Path,
+    control_plane_only: bool = False,
 ) -> str:
     """Converge the Bicep Gateway-only stack; return applied, deleted or unchanged."""
     try:
@@ -1202,10 +1212,8 @@ def reconcile(
             if principal is None:
                 raise GatewayLifecycleError("The Terraform-managed AI Gateway has no system-assigned identity.")
             connect_telemetry(environment, name, principal, run_az)
-        _reconcile_published_hosted_access(environment, selection, run_az)
-        endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
-        if endpoint:
-            _clear_drain_state(run_az, endpoint)
+        if not control_plane_only:
+            _finish_data_plane(environment, selection, run_az)
         return "unchanged"
     foundry_group = resource_group_for(environment, "foundry")
     discovered = _stack(environment, run_az)
@@ -1222,18 +1230,21 @@ def reconcile(
     if not (selection["aiGatewayEnabled"] and selection["aiGatewayMode"] == "new"):
         if existing is None:
             LOGGER.info("No Agent LZ Gateway stack exists; nothing is removed.")
-            _reconcile_published_hosted_access(environment, selection, run_az)
-            endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
-            if endpoint:
-                _clear_drain_state(run_az, endpoint)
+            if not control_plane_only:
+                _finish_data_plane(environment, selection, run_az)
+            return "unchanged"
+        if control_plane_only:
+            LOGGER.warning("Gateway stack removal is deferred until the private network prerequisite is satisfied.")
             return "unchanged"
         _delete_stack(environment, existing_group, run_az)
         LOGGER.info("Deleted the Gateway-only stack. Gateway role assignments were not deleted.")
-        _reconcile_published_hosted_access(environment, selection, run_az)
-        endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
-        if endpoint:
-            _clear_drain_state(run_az, endpoint)
+        if not control_plane_only:
+            _finish_data_plane(environment, selection, run_az)
         return "deleted"
+
+    if migrating_legacy_stack and control_plane_only:
+        LOGGER.warning("Gateway stack migration is deferred until the direct route can be verified.")
+        return "unchanged"
 
     try:
         selection = resolve_inputs(source, environment, bundled=is_bundled_application(environment))
@@ -1314,7 +1325,6 @@ def reconcile(
                 f"EXISTING_PRIVATE_DNS_ZONE_AI_GATEWAY_RESOURCE_ID must be the {zone} zone required by the Gateway."
             )
     _deploy_stack(environment, {**stack_parameters, "publishModels": True}, templates / "gateway.bicep", run_az)
-    _reconcile_published_hosted_access(environment, selection, run_az)
     discovered = _stack(environment, run_az)
     applied, applied_group = discovered if discovered is not None else (None, foundry_group)
     if (
@@ -1326,9 +1336,8 @@ def reconcile(
     if stack_parameters["telemetryWorkspaceId"]:
         connect_telemetry(environment, name, principal, run_az)
     LOGGER.info("Applied the Gateway-only stack %s.", stack_name(environment))
-    endpoint = (environment.get("APP_CONFIG_ENDPOINT") or "").strip()
-    if endpoint:
-        _clear_drain_state(run_az, endpoint)
+    if not control_plane_only:
+        _finish_data_plane(environment, selection, run_az)
     return "applied"
 
 
@@ -1342,11 +1351,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("prepare", "reconcile"))
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--control-plane-only", action="store_true")
     args = parser.parse_args(argv)
     try:
         root = find_repo_root(args.repo_root)
         environment = dict(os.environ)
         if args.command == "prepare":
+            if args.control_plane_only:
+                raise GatewayLifecycleError("--control-plane-only applies only to reconcile.")
             prepare(environment, _run_az)
         else:
             provider = resolve_provider(root)["provider"]
@@ -1359,6 +1371,7 @@ def main(argv: list[str] | None = None) -> int:
             reconcile(
                 environment, source, provider=provider, run_az=_run_az,
                 role_guids=load_role_guids(root), repo_root=root,
+                control_plane_only=args.control_plane_only,
             )
     except (GatewayLifecycleError, OSError, ValueError, KeyError, RuntimeError) as error:
         LOGGER.error("%s", error)

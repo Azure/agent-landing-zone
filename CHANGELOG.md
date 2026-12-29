@@ -19,6 +19,9 @@
 
 ### Fixed
 
+- **Private post-provision deferral.** Defer AI Gateway data-plane reconciliation
+  until the private network prerequisite is satisfied, while retaining
+  control-plane provisioning and fail-closed migration.
 - **Release issue references.** Exclude issues referenced only by spec-only or
   ADR-only pull requests (every file under `specs/` or `docs/adr/`) from
   release preparation and published release notes. Those issues are planned,

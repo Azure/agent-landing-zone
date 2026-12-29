@@ -59,21 +59,24 @@ is_truthy() {
   exit 1
 }
 # END PostgreSQL protection
-# Remove only resources owned by this Bicep azd environment when Gateway routing
-# is disabled or leaves new mode. Terraform keeps its state-managed lifecycle.
-(cd "$PROJECT_ROOT" && python3 -m config.deployment.ai_gateway_lifecycle reconcile --repo-root "$PROJECT_ROOT") || {
+network_exit=0
+(cd "$PROJECT_ROOT" && python3 -m config.deployment.private_network --stage post-provision) || network_exit=$?
+if [ "$network_exit" -ne 0 ] && [ "$network_exit" -ne 20 ]; then
+  echo "Private post-provision prerequisites failed. Connect through VPN/VNet and rerun postProvision; configuration has not started." >&2
+  exit "$network_exit"
+fi
+
+gateway_args=(reconcile --repo-root "$PROJECT_ROOT")
+if [ "$network_exit" -eq 20 ]; then
+  gateway_args+=(--control-plane-only)
+fi
+(cd "$PROJECT_ROOT" && python3 -m config.deployment.ai_gateway_lifecycle "${gateway_args[@]}") || {
   echo "Native AI Gateway lifecycle reconciliation failed; post-provisioning has not continued." >&2
   exit 1
 }
-
-network_exit=0
-(cd "$PROJECT_ROOT" && python3 -m config.deployment.private_network --stage post-provision) || network_exit=$?
 if [ "$network_exit" -eq 20 ]; then
   echo "Post-provision configuration explicitly deferred; application setup is incomplete."
   exit 0
-elif [ "$network_exit" -ne 0 ]; then
-  echo "Private post-provision prerequisites failed. Connect through VPN/VNet and rerun postProvision; configuration has not started." >&2
-  exit "$network_exit"
 fi
 
 #-------------------------------------------------------------------------------

@@ -51,19 +51,19 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Invoke-PythonModule -ModuleName 'config.deployment.postgresql' -Arguments @('protect', '--azure-dir', (Join-Path $repoRoot '.azure'))
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # END PostgreSQL protection
-# Remove only resources owned by this Bicep azd environment when Gateway routing
-# is disabled or leaves new mode. Terraform keeps its state-managed lifecycle.
-Invoke-PythonModule -ModuleName 'config.deployment.ai_gateway_lifecycle' -Arguments @('reconcile', '--repo-root', $repoRoot)
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Invoke-PythonModule -ModuleName 'config.deployment.private_network' -Arguments @('--stage', 'post-provision')
 $networkExitCode = $LASTEXITCODE
+if ($networkExitCode -ne 0 -and $networkExitCode -ne 20) {
+    Write-Error "Private post-provision prerequisites failed. Connect through VPN/VNet and rerun postProvision; configuration has not started." -ErrorAction Continue
+    exit $networkExitCode
+}
+$gatewayArgs = @('reconcile', '--repo-root', $repoRoot)
+if ($networkExitCode -eq 20) { $gatewayArgs += '--control-plane-only' }
+Invoke-PythonModule -ModuleName 'config.deployment.ai_gateway_lifecycle' -Arguments $gatewayArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if ($networkExitCode -eq 20) {
     Write-Warning "Post-provision configuration explicitly deferred; application setup is incomplete."
     exit 0
-}
-if ($networkExitCode -ne 0) {
-    Write-Error "Private post-provision prerequisites failed. Connect through VPN/VNet and rerun postProvision; configuration has not started." -ErrorAction Continue
-    exit $networkExitCode
 }
 # BEGIN component runtime egress
 Invoke-PythonModule -ModuleName 'config.deployment.egress' -Arguments @('--apply')
