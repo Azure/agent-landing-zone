@@ -26,10 +26,53 @@ from config.deployment.egress_plan import (
     reconcile,
     subnet_prefixes,
 )
+from util.azure_retry import (
+    RetryExhaustedError,
+    TransientAzureError,
+    is_transient_status,
+    retry_safe_read,
+)
 from util.azure_cli import resolve_az_command
 
 LOGGER = logging.getLogger("config.deployment.egress")
 API_VERSION = "2024-07-01"
+_AZURE_ERROR_CODES = {
+    "internalservererror": "InternalServerError",
+    "serviceunavailable": "ServiceUnavailable",
+    "toomanyrequests": "TooManyRequests",
+    "gatewaytimeout": "GatewayTimeout",
+    "requesttimeout": "RequestTimeout",
+    "serverbusy": "ServerBusy",
+}
+_AZURE_ERROR_CODE = re.compile(
+    r"(?:\(\s*([A-Za-z][A-Za-z0-9]+)\s*\)|\bCode:\s*([A-Za-z][A-Za-z0-9]+)\b)",
+    re.IGNORECASE,
+)
+_EXPLICIT_HTTP_STATUS = re.compile(
+    r"(?:\(\s*(408|429|5\d\d)\s*\)|\bHTTP(?:/1\.[01])?\s*"
+    r"(?:Error:?\s*|status(?:\s+code)?\s*[:=]?\s*)?(408|429|5\d\d)\b)",
+    re.IGNORECASE,
+)
+
+
+def _cli_error_code(stderr: str) -> str | None:
+    match = _AZURE_ERROR_CODE.search(stderr)
+    if not match:
+        return None
+    code = match[1] or match[2]
+    return _AZURE_ERROR_CODES.get(code.casefold(), code[:64])
+
+
+def _transient_cli_failure(stderr: str) -> TransientAzureError | None:
+    status_match = _EXPLICIT_HTTP_STATUS.search(stderr)
+    if status_match:
+        status = int(status_match[1] or status_match[2])
+        if is_transient_status(status):
+            return TransientAzureError(f"HTTP{status}", status_code=status)
+    code = _cli_error_code(stderr)
+    if code and code.casefold() in _AZURE_ERROR_CODES:
+        return TransientAzureError(code)
+    return None
 
 
 class NetworkClient:
@@ -46,18 +89,59 @@ class NetworkClient:
         ]
         if headers:
             command.extend(["--headers", *headers])
+        is_get = method.lower() == "get"
         with tempfile.TemporaryDirectory(prefix="agentlz-egress-") as directory:
             if body is not None:
                 path = Path(directory) / "request.json"
                 path.write_text(canonical(body), encoding="utf-8")
                 command.extend(["--body", "@" + str(path)])
-            result = subprocess.run(command, capture_output=True, text=True, timeout=90, check=False)
-        if result.returncode:
-            raise RuntimeError(
-                f"Egress management-plane {method} failed; review Azure CLI access, "
-                "policy ownership and concurrent updates, then regenerate the plan. "
-                + result.stderr.strip()
-            )
+
+            def run_request(remaining: float) -> subprocess.CompletedProcess:
+                try:
+                    result = subprocess.run(
+                        command, capture_output=True, text=True, timeout=min(90, remaining), check=False,
+                    )
+                except subprocess.TimeoutExpired:
+                    if is_get:
+                        raise TransientAzureError("CliTimeout") from None
+                    raise RuntimeError(
+                        f"Egress management-plane {method} timed out; the write outcome is unknown. "
+                        "Inspect the firewall policy before retrying."
+                    ) from None
+                except OSError:
+                    raise RuntimeError("Azure CLI is unavailable for the egress management-plane request.") from None
+                if result.returncode == 0:
+                    return result
+                if is_get:
+                    failure = _transient_cli_failure(result.stderr)
+                    if failure:
+                        raise failure
+                code = _cli_error_code(result.stderr)
+                status_match = _EXPLICIT_HTTP_STATUS.search(result.stderr)
+                status = int(status_match[1] or status_match[2]) if status_match else None
+                reference = f"error code {code}" if code else "unclassified error"
+                if status is not None:
+                    reference += f", HTTP {status}"
+                raise RuntimeError(
+                    f"Egress management-plane {method} failed ({reference}); review Azure CLI access, "
+                    "policy ownership and concurrent updates, then regenerate the plan."
+                )
+
+            if is_get:
+                try:
+                    result = retry_safe_read(
+                        run_request,
+                        description="Egress management-plane GET",
+                    )
+                except RetryExhaustedError as error:
+                    raise RuntimeError(
+                        f"Egress management-plane GET failed after {error.attempts} attempts "
+                        f"(transient code {error.failure.code}"
+                        + (f", HTTP {error.failure.status_code}" if error.failure.status_code else "")
+                        + ")."
+                    ) from None
+            else:
+                result = run_request(90)
         response = json.loads(result.stdout)
         if not isinstance(response, dict):
             raise ValueError("Egress management-plane response must be an object.")

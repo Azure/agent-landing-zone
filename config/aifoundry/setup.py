@@ -269,7 +269,8 @@ def sync_blocklist(client: CognitiveServicesManagementClient, resource_group: st
             properties=RaiBlocklistProperties(
                 description=bl_def.get("description", "")
             )
-        )
+        ),
+        retry_total=0,
     )
     desired: Dict[str, Dict[str, Any]] = {}
     for idx, item in enumerate(bl_def.get("blocklistItems", [])):
@@ -292,11 +293,14 @@ def sync_blocklist(client: CognitiveServicesManagementClient, resource_group: st
                     pattern=item["pattern"],
                     is_regex=item.get("isRegex", False)
                 )
-            )
+            ),
+            retry_total=0,
         )
     stale = [
         existing.name
-        for existing in client.rai_blocklist_items.list(resource_group, account_name, bl_name)
+        for existing in client.rai_blocklist_items.list(
+            resource_group, account_name, bl_name, retry_total=0,
+        )
         if existing.name not in desired
     ]
     for item_name in stale:
@@ -305,7 +309,8 @@ def sync_blocklist(client: CognitiveServicesManagementClient, resource_group: st
             resource_group_name=resource_group,
             account_name=account_name,
             rai_blocklist_name=bl_name,
-            rai_blocklist_item_name=item_name
+            rai_blocklist_item_name=item_name,
+            retry_total=0,
         ).result()
 
 
@@ -314,7 +319,9 @@ def blocklist_exists(
 ) -> bool:
     """Confirm the named list, not a missing parent or an incomplete response."""
     try:
-        existing = client.rai_blocklists.get(resource_group, account_name, bl_name)
+        existing = client.rai_blocklists.get(
+            resource_group, account_name, bl_name, retry_total=0,
+        )
     except ResourceNotFoundError as error:
         # The SDK maps every 404 to this exception, including ParentResourceNotFound.
         if error.status_code == 404 and getattr(error.error, "code", None) in (

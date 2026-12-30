@@ -38,6 +38,7 @@ class FoundrySdkCompatibilityTests(unittest.TestCase):
         delete.assert_called_once_with(
             resource_group_name="group", account_name="account",
             rai_blocklist_name="blocklist", rai_blocklist_item_name="old-item",
+            retry_total=0,
         )
         delete.return_value.result.assert_called_once_with()
         self.assertEqual(
@@ -135,6 +136,18 @@ class BlocklistResilienceTests(unittest.TestCase):
                 self.client.rai_blocklists.create_or_update.side_effect = [failure, None]
                 self.assertEqual(self.configure(self.TERMS), "applied")
                 self.sleep.assert_called_once_with(30)
+                self.assertTrue(all(
+                    call.kwargs["retry_total"] == 0
+                    for call in self.client.rai_blocklists.create_or_update.call_args_list
+                ))
+                self.assertEqual(
+                    self.client.rai_blocklist_items.create_or_update.call_args.kwargs["retry_total"],
+                    0,
+                )
+                self.assertEqual(
+                    self.client.rai_blocklist_items.list.call_args.kwargs["retry_total"],
+                    0,
+                )
                 self.assertNotIn(setup.BLOCKLIST_DEGRADED_MARKER, "\n".join(logs.output))
 
     def test_confirmed_absent_list_without_terms_is_not_applied_with_a_warning(self):
@@ -144,6 +157,10 @@ class BlocklistResilienceTests(unittest.TestCase):
             self.assertEqual(self.configure(self.EMPTY), "not-applied")
         self.assertEqual([call.args[0] for call in self.sleep.call_args_list], [30, 90])
         self.assertEqual(self.client.rai_blocklists.create_or_update.call_count, 3)
+        self.assertEqual(
+            self.client.rai_blocklists.get.call_args.kwargs["retry_total"],
+            0,
+        )
         output = "\n".join(logs.output)
         self.assertIn("RAI_BLOCKLIST_DEGRADED state=not-applied blocklist=blocklist", output)
         self.assertIn("Content filters remain active", output)
@@ -237,7 +254,9 @@ class BlocklistHookTests(unittest.TestCase):
         with self.assertLogs(level="INFO") as logs:
             setup.main()
         self.assertEqual(self.lists.create_or_update.call_count, 3)
-        self.lists.get.assert_called_once_with("group", "foundry", setup.BLOCKLIST_NAME)
+        self.lists.get.assert_called_once_with(
+            "group", "foundry", setup.BLOCKLIST_NAME, retry_total=0,
+        )
         output = "\n".join(logs.output)
         self.assertIn(f"RAI_BLOCKLIST_DEGRADED state={state}", output)
         self.assertIn("HTTP 500: InternalServerError", output)

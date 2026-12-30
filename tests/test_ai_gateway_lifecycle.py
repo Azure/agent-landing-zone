@@ -108,8 +108,9 @@ class FakeAz:
         self.monitor_state = "Registered"
         self.otlp_ready_after = 0
         self.telemetry_roles = 0
+        self.telemetry_role_visibility_delay = 0
         self.exporters: list[dict] = []
-        self.exporter_failures = 0
+        self.exporter_put_count = 0
 
     @staticmethod
     def _resource_group(resource_id):
@@ -162,15 +163,16 @@ class FakeAz:
             self.monitor_state = "Registered"
             return ""
         if head == ["role", "assignment", "list"]:
+            if self.telemetry_role_visibility_delay:
+                self.telemetry_role_visibility_delay -= 1
+                return json.dumps(0)
             return json.dumps(self.telemetry_roles)
         if head == ["role", "assignment", "create"]:
             self.telemetry_roles += 1
             return ""
         if head == ["rest", "--method", "put"]:
             assert arguments[4].startswith(f"{GATEWAY_ID}/workspaces/default/telemetryExporters/appinsights")
-            if self.exporter_failures:
-                self.exporter_failures -= 1
-                return ""
+            self.exporter_put_count += 1
             path = arguments[arguments.index("--body") + 1].removeprefix("@")
             self.exporters.append(json.loads(Path(path).read_text(encoding="utf-8")))
             return json.dumps({"id": "exporter"})
@@ -205,6 +207,8 @@ class FakeAz:
             return ""
         if head == ["containerapp", "replica", "list"]:
             return json.dumps([{"properties": {"createdTime": "2100-01-01T00:00:00Z", "runningState": "Running"}}])
+        if head == ["rest", "--method", "get"] and "telemetryExporters/" in arguments[4]:
+            return json.dumps(self.exporters[-1]) if self.exporters else ""
         if head == ["rest", "--method", "get"] and "AllowPrivateEndpoints" in arguments[4]:
             return json.dumps(self.feature_state)
         if head == ["rest", "--method", "get"]:
@@ -490,8 +494,74 @@ def test_terraform_reconcile_is_a_noop():
 
 
 def _prepare(environment, az):
-    clock = iter(range(4_000_000_000, 4_000_010_000, 5))
-    return prepare(environment, az, sleep=lambda seconds: None, clock=lambda: float(next(clock)), timeout_seconds=60)
+    now = [4_000_000_000.0]
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    return prepare(environment, az, sleep=sleep, clock=lambda: now[0], timeout_seconds=60)
+
+
+def test_container_app_poll_requests_use_remaining_lifecycle_budget():
+    now = 0.0
+    timeouts = []
+
+    def run(arguments, *, required=True, allow_failure=False, timeout=120):
+        nonlocal now
+        timeouts.append(timeout)
+        now += 1
+        if arguments[:3] == ["containerapp", "revision", "list"]:
+            return json.dumps([{"name": "app--r1", "properties": {"active": True}}])
+        if arguments[:3] == ["containerapp", "replica", "list"]:
+            return json.dumps([{
+                "properties": {"createdTime": "2100-01-01T00:00:00Z", "runningState": "Running"},
+            }])
+        return ""
+
+    lifecycle._restart_and_wait(
+        _environment(),
+        "app",
+        run,
+        sleep=lambda _seconds: None,
+        clock=lambda: now,
+        timeout_seconds=10,
+    )
+
+    assert timeouts == [10, 9, 8]
+
+
+def test_hosted_session_drain_requests_use_remaining_lifecycle_budget():
+    now = 0.0
+    timeouts = []
+    status = {"value": "active"}
+
+    def run(arguments, *, required=True, allow_failure=False, timeout=120):
+        nonlocal now
+        timeouts.append(timeout)
+        now += 1
+        url = arguments[arguments.index("--url") + 1]
+        if arguments[2] == "post":
+            status["value"] = "idle"
+            return ""
+        if url.endswith("limit=100"):
+            return json.dumps({
+                "data": [{"id": "session-1", "status": status["value"]}],
+                "has_more": False,
+            })
+        return json.dumps({"id": "session-1", "status": status["value"]})
+
+    lifecycle._drain_hosted_publications(
+        {
+            "AZURE_AI_PROJECT_ENDPOINT": PROJECT_ENDPOINT,
+        },
+        ["agent"],
+        run,
+        sleep=lambda _seconds: None,
+        clock=lambda: now,
+        timeout_seconds=10,
+    )
+
+    assert timeouts == [10, 9, 8, 7]
 
 
 def test_prepare_restores_direct_route_and_restarts_callers_before_disable():
@@ -1065,9 +1135,8 @@ def test_new_gateway_exports_telemetry_without_payloads_to_the_workload_workspac
 def test_telemetry_reuses_the_role_and_waits_for_endpoints_and_role_propagation(monkeypatch):
     monkeypatch.setattr(lifecycle.time, "sleep", _no_sleep)
     az = FakeAz()
-    az.telemetry_roles = 1
     az.otlp_ready_after = 2
-    az.exporter_failures = 2
+    az.telemetry_role_visibility_delay = 2
     az.monitor_state = "NotRegistered"
 
     reconcile(
@@ -1075,13 +1144,17 @@ def test_telemetry_reuses_the_role_and_waits_for_endpoints_and_role_propagation(
         role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
     )
 
-    assert not az.commands("role", "assignment", "create")
+    assert len(az.commands("role", "assignment", "create")) == 1
     assert az.commands("provider", "register")
     assert len(az.exporters) == 1
+    assert len(az.commands("role", "assignment", "list")) == 3
+    assert az.exporter_put_count == 1
 
 
 def test_telemetry_fails_clearly_when_endpoints_never_appear(monkeypatch):
-    monkeypatch.setattr(lifecycle.time, "sleep", _no_sleep)
+    now = [0.0]
+    monkeypatch.setattr(lifecycle.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(lifecycle.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
     az = FakeAz()
     az.otlp_ready_after = 10_000
 
@@ -1091,6 +1164,24 @@ def test_telemetry_fails_clearly_when_endpoints_never_appear(monkeypatch):
             role_guids=ROLE_GUIDS, repo_root=find_repo_root(),
         )
     assert az.exporters == []
+
+
+def test_telemetry_exporter_write_is_single_attempt_and_verified():
+    az = FakeAz()
+    az.telemetry_roles = 1
+
+    lifecycle.connect_telemetry(
+        _new_mode(LOG_ANALYTICS_RESOURCE_ID=LAW_ID),
+        "gateway",
+        ORCHESTRATOR_PRINCIPAL,
+        az,
+        sleep=_no_sleep,
+    )
+
+    assert az.exporter_put_count == 1
+    assert az.commands("rest", "--method", "get")[-1][4].startswith(
+        f"{GATEWAY_ID}/workspaces/default/telemetryExporters/"
+    )
 
 
 @pytest.mark.parametrize("environment", [

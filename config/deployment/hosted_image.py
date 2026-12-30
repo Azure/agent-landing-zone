@@ -34,6 +34,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from util.azure_retry import RetryExhaustedError, TransientAzureError, retry_safe_read
 from util.azure_cli import resolve_az_command
 
 HOSTED_STARTUP_COMMAND_DEFAULT = (
@@ -45,6 +46,7 @@ DIGEST_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 ACR_BUILD_TIMEOUT_SECONDS = 8 * 60 * 60
 ACR_BUILD_POLL_SECONDS = 5
+ACR_BUILD_STATUS_REQUEST_TIMEOUT_SECONDS = 60
 # The run record can report Succeeded before its outputImages are populated.
 ACR_OUTPUT_IMAGES_GRACE_SECONDS = 120
 
@@ -137,16 +139,33 @@ def run_acr_build_and_wait(
     output_grace: float = ACR_OUTPUT_IMAGES_GRACE_SECONDS,
 ) -> str:
     """Queue an ACR build and resolve its digest through management-plane state."""
+    if timeout <= 0 or poll_interval < 0 or output_grace < 0:
+        raise ValueError("ACR build timeout must be positive; polling interval and output grace cannot be negative.")
     environment = os.environ.copy()
     environment.setdefault("PYTHONUTF8", "1")
     environment.setdefault("PYTHONIOENCODING", "utf-8")
-    queued = subprocess.run(
-        [*args, "--no-logs", "--output", "json"],
-        check=True,
-        capture_output=True,
-        text=True,
-        env=environment,
-    )
+    deadline = time.monotonic() + timeout
+    try:
+        queued = subprocess.run(
+            [*args, "--no-logs", "--output", "json"],
+            check=False,
+            capture_output=True,
+            text=True,
+            env=environment,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            "ACR build submission timed out and may still have been queued; inspect ACR task runs "
+            "before retrying to avoid duplicate builds."
+        ) from None
+    except OSError:
+        raise RuntimeError("Azure CLI could not start the ACR build submission.") from None
+    if queued.returncode:
+        raise RuntimeError(
+            f"ACR build submission failed with exit code {queued.returncode}; "
+            "check Azure CLI diagnostics securely."
+        )
     try:
         run_id = str(json.loads(queued.stdout).get("runId") or "").strip()
     except json.JSONDecodeError as exc:
@@ -154,34 +173,65 @@ def run_acr_build_and_wait(
     if not run_id:
         raise RuntimeError("ACR build did not return a run ID.")
 
-    deadline = time.monotonic() + timeout
     terminal_failures = {"Canceled", "Cancelled", "Error", "Failed", "Timeout"}
     succeeded_at: float | None = None
     while True:
-        result = subprocess.run(
-            [
-                _resolved_azure_cli(azure_cli),
-                "acr",
-                "task",
-                "show-run",
-                "--registry",
-                registry,
-                "--run-id",
-                run_id,
-                "--output",
-                "json",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=environment,
-        )
-        try:
-            run = json.loads(result.stdout)
-        except json.JSONDecodeError as exc:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise RuntimeError(
-                f"ACR build run {run_id!r} returned invalid metadata."
-            ) from exc
+                f"Timed out waiting for ACR build run {run_id!r} after {timeout:g} seconds."
+            )
+
+        def read_run(request_budget: float) -> dict:
+            try:
+                result = subprocess.run(
+                    [
+                        _resolved_azure_cli(azure_cli),
+                        "acr",
+                        "task",
+                        "show-run",
+                        "--registry",
+                        registry,
+                        "--run-id",
+                        run_id,
+                        "--output",
+                        "json",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env=environment,
+                    timeout=min(ACR_BUILD_STATUS_REQUEST_TIMEOUT_SECONDS, request_budget),
+                )
+            except subprocess.TimeoutExpired:
+                raise TransientAzureError("CliTimeout") from None
+            except OSError:
+                raise RuntimeError("Azure CLI could not read the ACR build run status.") from None
+            if result.returncode:
+                raise RuntimeError(
+                    f"ACR build run status read failed with exit code {result.returncode}."
+                )
+            try:
+                payload = json.loads(result.stdout)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    f"ACR build run {run_id!r} returned invalid metadata."
+                ) from exc
+            if not isinstance(payload, dict):
+                raise RuntimeError(f"ACR build run {run_id!r} returned invalid metadata.")
+            return payload
+
+        try:
+            run = retry_safe_read(
+                read_run,
+                description="ACR task status read",
+                timeout_seconds=min(180, remaining),
+            )
+        except RetryExhaustedError as exc:
+            raise RuntimeError(
+                f"Unable to read ACR build run {run_id!r} after {exc.attempts} attempts "
+                f"(transient code {exc.failure.code})."
+            ) from None
 
         status = str(run.get("status") or "").strip()
         if status == "Succeeded":
@@ -197,8 +247,9 @@ def run_acr_build_and_wait(
                     )
             now = time.monotonic()
             succeeded_at = now if succeeded_at is None else succeeded_at
-            if now - succeeded_at < output_grace:
-                time.sleep(poll_interval)
+            remaining = deadline - now
+            if now - succeeded_at < output_grace and remaining > 0:
+                time.sleep(min(poll_interval, remaining))
                 continue
             observed = ", ".join(
                 f"{image.get('repository')}:{image.get('tag')}" for image in images
@@ -213,12 +264,13 @@ def run_acr_build_and_wait(
             raise RuntimeError(
                 f"ACR build run {run_id!r} ended with {status}: {detail}"
             )
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             raise RuntimeError(
                 f"Timed out waiting for ACR build run {run_id!r} after "
                 f"{timeout:g} seconds."
             )
-        time.sleep(poll_interval)
+        time.sleep(min(poll_interval, remaining))
 
 
 def parse_digest_from_build_output(output: str) -> str | None:

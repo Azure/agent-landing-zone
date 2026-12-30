@@ -63,6 +63,8 @@ _PRIVATE_ENDPOINT_TYPE = "microsoft.network/privateendpoints"
 _PRIVATE_DNS_ZONE_TYPE = "microsoft.network/privatednszones"
 _GATEWAY_PRIVATE_DNS_ZONE = re.compile(r"^privatelink\.[a-z0-9-]+\.ai\.gateway\.azure\.com$")
 _GATEWAY_API_VERSION = "2026-11-01"
+_TELEMETRY_ROLE_PROPAGATION_TIMEOUT_SECONDS = 300
+_TELEMETRY_POLL_SECONDS = 15
 DIRECT_ROUTE_CONFIRMED = "AI_GATEWAY_DIRECT_ROUTE_CONFIRMED"
 HOSTED_DRAIN_STATE = "AI_GATEWAY_DRAIN_STATE"
 _CALLER_SERVICES = ("orchestrator", "mcp")
@@ -76,7 +78,7 @@ class GatewayLifecycleError(RuntimeError):
 
 
 def _run_az(
-    arguments: list[str], *, required: bool = True, allow_failure: bool = False, timeout: int = 120,
+    arguments: list[str], *, required: bool = True, allow_failure: bool = False, timeout: float = 120,
 ) -> str:
     try:
         completed = subprocess.run(
@@ -483,10 +485,24 @@ def _restart_and_wait(
     clock: Callable[[], float],
     timeout_seconds: float,
 ) -> None:
+    started = clock()
+    deadline = started + timeout_seconds
+
+    def run_with_budget(arguments: list[str], **kwargs: Any) -> str:
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise GatewayLifecycleError(
+                f"Timed out confirming fresh {app} replicas after restoring direct routing; "
+                "no Gateway resource was removed."
+            )
+        requested_timeout = float(kwargs.pop("timeout", remaining))
+        return run_az(arguments, timeout=min(requested_timeout, remaining), **kwargs)
+
     group = resource_group_for(environment, "application")
     scope = ["--name", app, "--resource-group", group, "--subscription", _subscription(environment)]
     revisions = _json(
-        run_az(["containerapp", "revision", "list", *scope, "--output", "json"]), "Container App revisions",
+        run_with_budget(["containerapp", "revision", "list", *scope, "--output", "json"]),
+        "Container App revisions",
     )
     active = [
         str(item["name"]) for item in revisions if isinstance(item, dict)
@@ -494,15 +510,16 @@ def _restart_and_wait(
     ] if isinstance(revisions, list) else []
     if not active:
         raise GatewayLifecycleError(f"Cannot confirm direct routing for {app}: no active revision was found.")
-    started = clock()
     for revision in active:
-        run_az(["containerapp", "revision", "restart", *scope, "--revision", revision], required=False)
-    deadline = started + timeout_seconds
+        run_with_budget(
+            ["containerapp", "revision", "restart", *scope, "--revision", revision],
+            required=False,
+        )
     pending = set(active)
     while pending:
         for revision in sorted(pending):
             replicas = _json(
-                run_az(
+                run_with_budget(
                     ["containerapp", "replica", "list", *scope, "--revision", revision, "--output", "json"],
                 ),
                 "Container App replicas",
@@ -519,7 +536,7 @@ def _restart_and_wait(
                 f"Timed out confirming fresh {app} replicas after restoring direct routing; "
                 "no Gateway resource was removed."
             )
-        sleep(15)
+        sleep(min(15, deadline - clock()))
     LOGGER.info("Confirmed fresh replicas of %s on direct routing.", app)
 
 
@@ -609,23 +626,42 @@ def _drain_hosted_publications(
     """Stop and verify all visible sessions before owned Gateway cleanup."""
     endpoint = _hosted_project_endpoint(environment)
     deadline = clock() + timeout_seconds
+
+    def run_with_budget(arguments: list[str], **kwargs: Any) -> str:
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise GatewayLifecycleError(
+                "Could not verify stopped Hosted session before the drain deadline; "
+                "AI Gateway cleanup is blocked."
+            )
+        requested_timeout = float(kwargs.pop("timeout", remaining))
+        return run_az(arguments, timeout=min(requested_timeout, remaining), **kwargs)
+
     for agent_name in agent_names:
         base = f"{endpoint}/agents/{quote(agent_name, safe='')}/endpoint/sessions"
         for _ in range(3):
-            sessions = _hosted_sessions(environment, agent_name, run_az)
+            sessions = _hosted_sessions(environment, agent_name, run_with_budget)
             active = [item for item in sessions if item["status"] not in _HOSTED_STOPPED_STATUSES]
             for item in active:
                 session_id = str(item["id"])
                 session_path = f"{base}/{quote(session_id, safe='')}"
-                run_az([
-                    "rest", "--method", "post", "--url", f"{session_path}:stop?api-version=v1",
-                    "--resource", hosted_access.FOUNDRY_TOKEN_AUDIENCE,
-                ], required=False, allow_failure=True)
-                while True:
-                    output = run_az([
-                        "rest", "--method", "get", "--url", f"{session_path}?api-version=v1",
+                run_with_budget(
+                    [
+                        "rest", "--method", "post", "--url", f"{session_path}:stop?api-version=v1",
                         "--resource", hosted_access.FOUNDRY_TOKEN_AUDIENCE,
-                    ], required=False, allow_failure=True)
+                    ],
+                    required=False,
+                    allow_failure=True,
+                )
+                while True:
+                    output = run_with_budget(
+                        [
+                            "rest", "--method", "get", "--url", f"{session_path}?api-version=v1",
+                            "--resource", hosted_access.FOUNDRY_TOKEN_AUDIENCE,
+                        ],
+                        required=False,
+                        allow_failure=True,
+                    )
                     session = _json(output, f"Hosted session {agent_name}") if output else None
                     status = str(session.get("status") or "").casefold() if isinstance(session, dict) else ""
                     if status in _HOSTED_STOPPED_STATUSES:
@@ -634,8 +670,8 @@ def _drain_hosted_publications(
                         raise GatewayLifecycleError(
                             f"Could not verify stopped Hosted session for {agent_name}; Gateway cleanup is blocked."
                         )
-                    sleep(5)
-            remaining = _hosted_sessions(environment, agent_name, run_az)
+                    sleep(min(5, deadline - clock()))
+            remaining = _hosted_sessions(environment, agent_name, run_with_budget)
             if all(item["status"] in _HOSTED_STOPPED_STATUSES for item in remaining):
                 break
             if clock() >= deadline:
@@ -906,10 +942,14 @@ def connect_telemetry(
     run_az: RunAz,
     *,
     sleep: Callable[[float], None] | None = None,
+    clock: Callable[[], float] | None = None,
     wait_seconds: float = 900,
 ) -> None:
     """Connect the Gateway OpenTelemetry exporter to its own OTLP-enabled component."""
     sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    if wait_seconds <= 0:
+        raise ValueError("Telemetry endpoint wait must be positive.")
     subscription = _subscription(environment)
     group = resource_group_for(environment, "foundry")
     component = (
@@ -928,34 +968,55 @@ def connect_telemetry(
         "{metrics: properties.OTLPMetricsEndpoint, logs: properties.OTLPLogsEndpoint, "
         "traces: properties.OTLPTracesEndpoint, rule: properties.DataCollectionRuleResourceId}"
     )
-    waited = 0.0
+    deadline = clock() + wait_seconds
     while True:
-        endpoints = _json(
-            run_az(["resource", "show", "--ids", component, "--api-version", "2020-02-02",
-                    "--query", query, "--output", "json"]),
-            "telemetry component",
-        )
-        if isinstance(endpoints, dict) and all(endpoints.get(key) for key in ("metrics", "logs", "traces", "rule")):
-            break
-        if waited >= wait_seconds:
+        remaining = deadline - clock()
+        if remaining <= 0:
             raise GatewayLifecycleError(
                 f"{telemetry_component_name(name)} has no OTLP endpoints after {int(wait_seconds)} seconds. "
                 "Azure creates them a few minutes after OTLP ingestion is enabled; run azd provision again."
             )
-        sleep(15)
-        waited += 15
+        endpoints = _json(
+            run_az(["resource", "show", "--ids", component, "--api-version", "2020-02-02",
+                    "--query", query, "--output", "json"], timeout=min(120, remaining)),
+            "telemetry component",
+        )
+        if isinstance(endpoints, dict) and all(endpoints.get(key) for key in ("metrics", "logs", "traces", "rule")):
+            break
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise GatewayLifecycleError(
+                f"{telemetry_component_name(name)} has no OTLP endpoints after {int(wait_seconds)} seconds. "
+                "Azure creates them a few minutes after OTLP ingestion is enabled; run azd provision again."
+            )
+        sleep(min(_TELEMETRY_POLL_SECONDS, remaining))
     rule = str(endpoints["rule"])
-    assigned = _json(
-        run_az(["role", "assignment", "list", "--assignee", principal, "--scope", rule,
-                "--role", _MONITORING_METRICS_PUBLISHER, "--query", "length(@)", "--output", "json"]),
-        "telemetry role assignment",
-    )
+    role_scope = [
+        "role", "assignment", "list", "--assignee", principal, "--scope", rule,
+        "--role", _MONITORING_METRICS_PUBLISHER, "--query", "length(@)", "--output", "json",
+    ]
+    assigned = _json(run_az(role_scope), "telemetry role assignment")
     if not assigned:
         # The rule sits in a managed resource group whose deny assignment blocks
         # template deployments, but not the role assignment API.
         run_az(["role", "assignment", "create", "--assignee-object-id", principal,
                 "--assignee-principal-type", "ServicePrincipal", "--role", _MONITORING_METRICS_PUBLISHER,
                 "--scope", rule, "--output", "none"], required=False)
+        role_deadline = clock() + _TELEMETRY_ROLE_PROPAGATION_TIMEOUT_SECONDS
+        while True:
+            remaining = role_deadline - clock()
+            if remaining <= 0:
+                raise GatewayLifecycleError(
+                    "AI Gateway telemetry role assignment was created but did not become visible; "
+                    "the exporter was not configured."
+                )
+            assigned = _json(
+                run_az(role_scope, timeout=min(120, remaining)),
+                "telemetry role assignment",
+            )
+            if assigned:
+                break
+            sleep(min(_TELEMETRY_POLL_SECONDS, remaining))
     body = {"properties": {
         "telemetryExporterType": "OpenTelemetry",
         "payloadCapture": False,
@@ -977,12 +1038,16 @@ def connect_telemetry(
     with tempfile.TemporaryDirectory() as folder:
         payload = Path(folder) / "exporter.json"
         payload.write_text(json.dumps(body), encoding="utf-8")
-        for attempt in range(10):
-            # The new role assignment can take minutes to propagate.
-            if run_az(["rest", "--method", "put", "--url", url, "--body", f"@{payload}", "--output", "json"],
-                      required=False, allow_failure=attempt < 9):
-                break
-            sleep(30)
+        run_az(["rest", "--method", "put", "--url", url, "--body", f"@{payload}", "--output", "json"])
+    observed = _json(
+        run_az(["rest", "--method", "get", "--url", url, "--output", "json"]),
+        "telemetry exporter",
+    )
+    observed_properties = observed.get("properties") if isinstance(observed, dict) else None
+    if not isinstance(observed_properties, dict) or any(
+        observed_properties.get(key) != value for key, value in body["properties"].items()
+    ):
+        raise GatewayLifecycleError("AI Gateway telemetry exporter did not match the requested configuration.")
     LOGGER.info("AI Gateway telemetry exports metrics, logs and traces to %s.", telemetry_component_name(name))
 
 
