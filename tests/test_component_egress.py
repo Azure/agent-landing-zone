@@ -487,7 +487,91 @@ def test_network_cli_only_writes_reviewed_child_body_with_conditional_header(tmp
         )
 
 
-def test_management_access_and_conditional_write_failures_are_not_success():
+@pytest.mark.parametrize("stderr", [
+    "ERROR: (429) TooManyRequests",
+    "ERROR: (502) Bad Gateway",
+    "ERROR: (503) ServiceUnavailable",
+    "ERROR: (504) GatewayTimeout",
+    "ERROR: Service Unavailable",
+    "ERROR: Gateway Timeout",
+    "ERROR: request timed out",
+])
+def test_network_cli_retries_transient_get_failures(stderr):
+    failure = subprocess.CompletedProcess([], 1, stderr=stderr)
+    success = subprocess.CompletedProcess([], 0, stdout='{"id":"expected"}')
+    with patch.object(egress.subprocess, "run", side_effect=[failure, success]) as run, \
+            patch.object(egress.time, "sleep") as sleep:
+        assert egress.NetworkClient().request("get", POLICY + "/ruleCollectionGroups") == {
+            "id": "expected",
+        }
+    assert run.call_count == 2
+    sleep.assert_called_once_with(1)
+
+
+def test_network_cli_retries_get_timeout():
+    success = subprocess.CompletedProcess([], 0, stdout="{}")
+    with patch.object(
+        egress.subprocess, "run",
+        side_effect=[subprocess.TimeoutExpired(["az"], 90), success],
+    ) as run, patch.object(egress.time, "sleep") as sleep:
+        assert egress.NetworkClient().request("get", POLICY + "/ruleCollectionGroups") == {}
+    assert run.call_count == 2
+    sleep.assert_called_once_with(1)
+
+
+def test_network_cli_stops_after_three_transient_get_failures_and_omits_html():
+    failure = subprocess.CompletedProcess(
+        [], 1,
+        stderr="ERROR: Service Unavailable "
+        "<!DOCTYPE html><html><head><style>private-style</style></head>"
+        "<body>private-body</body></html>",
+    )
+    with patch.object(egress.subprocess, "run", side_effect=[failure] * 3) as run, \
+            patch.object(egress.time, "sleep") as sleep:
+        with pytest.raises(RuntimeError) as error:
+            egress.NetworkClient().request("get", POLICY + "/ruleCollectionGroups")
+    assert run.call_count == 3
+    assert [call.args[0] for call in sleep.call_args_list] == [1, 2]
+    assert "after 3 attempts" in str(error.value)
+    assert "Service Unavailable" in str(error.value)
+    assert "HTML response body omitted" in str(error.value)
+    assert "private-style" not in str(error.value)
+    assert "private-body" not in str(error.value)
+
+
+@pytest.mark.parametrize("method", ["put", "delete", "patch"])
+@pytest.mark.parametrize(("failure", "error_type"), [
+    pytest.param(
+        subprocess.CompletedProcess([], 1, stderr="ERROR: 503 Service Unavailable"),
+        RuntimeError, id="service-unavailable",
+    ),
+    pytest.param(
+        subprocess.TimeoutExpired(["az"], 90),
+        subprocess.TimeoutExpired, id="timeout",
+    ),
+])
+def test_network_cli_never_retries_mutating_methods(method, failure, error_type):
+    success = subprocess.CompletedProcess([], 0, stdout="{}")
+    with patch.object(egress.subprocess, "run", side_effect=[failure, success]) as run, \
+            patch.object(egress.time, "sleep") as sleep:
+        with pytest.raises(error_type):
+            egress.NetworkClient().request(method, POLICY + "/ruleCollectionGroups")
+    assert run.call_count == 1
+    sleep.assert_not_called()
+
+
+@pytest.mark.parametrize("stderr", ["AuthorizationFailed", "RequestDisallowedByPolicy"])
+def test_network_cli_does_not_retry_authorization_or_policy_errors(stderr):
+    with patch.object(egress.subprocess, "run", return_value=subprocess.CompletedProcess(
+        [], 1, stderr=stderr,
+    )) as run, patch.object(egress.time, "sleep") as sleep:
+        with pytest.raises(RuntimeError, match=stderr):
+            egress.NetworkClient().request("get", POLICY + "/ruleCollectionGroups")
+    run.assert_called_once()
+    sleep.assert_not_called()
+
+
+def test_conditional_write_failures_are_not_success():
     client = FakeNetwork()
     actual = client.request
     def fail_put(method, resource_id, **kwargs):
@@ -497,11 +581,6 @@ def test_management_access_and_conditional_write_failures_are_not_success():
     client.request = fail_put
     with pytest.raises(RuntimeError, match="PreconditionFailed"):
         egress.review_or_apply(plan(), context_env(), apply=True, client=client)
-    with patch.object(egress.subprocess, "run", return_value=subprocess.CompletedProcess(
-        [], 1, stderr="AuthorizationFailed",
-    )):
-        with pytest.raises(RuntimeError, match="AuthorizationFailed"):
-            egress.NetworkClient().request("get", POLICY + "/ruleCollectionGroups")
 
 
 def test_compiled_generic_handoff_does_not_create_new_resources_or_relax_firewall_gates(tmp_path):

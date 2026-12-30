@@ -30,6 +30,32 @@ from util.azure_cli import resolve_az_command
 
 LOGGER = logging.getLogger("config.deployment.egress")
 API_VERSION = "2024-07-01"
+_GET_MAX_ATTEMPTS = 3
+_GET_RETRY_BASE_SECONDS = 1
+_TRANSIENT_GET_FAILURE = re.compile(
+    r"\b(?:429|502|503|504)\b|"
+    r"\b(?:Service\s+Unavailable|Gateway\s+Timeout|ServiceUnavailable|GatewayTimeout|TooManyRequests)\b|"
+    r"\b(?:timeout|timed out)\b",
+    re.IGNORECASE,
+)
+_HTML_DOCUMENT = re.compile(r"<!doctype\s+html|<html\b", re.IGNORECASE)
+
+
+def _error_detail(stderr: str) -> str:
+    detail = stderr.strip()
+    html_match = _HTML_DOCUMENT.search(detail)
+    if html_match:
+        prefix = detail[:html_match.start()].rstrip(" (")
+        detail = f"{prefix} (HTML response body omitted)" if prefix else "HTML response body omitted"
+    else:
+        detail = re.sub(r"\s+", " ", detail).strip()
+    if len(detail) > 512:
+        detail = detail[:509].rstrip() + "..."
+    return detail
+
+
+def _is_transient_get_failure(stderr: str) -> bool:
+    return _TRANSIENT_GET_FAILURE.search(stderr) is not None
 
 
 class NetworkClient:
@@ -46,18 +72,52 @@ class NetworkClient:
         ]
         if headers:
             command.extend(["--headers", *headers])
+        is_get = method.lower() == "get"
+        max_attempts = _GET_MAX_ATTEMPTS if is_get else 1
         with tempfile.TemporaryDirectory(prefix="agentlz-egress-") as directory:
             if body is not None:
                 path = Path(directory) / "request.json"
                 path.write_text(canonical(body), encoding="utf-8")
                 command.extend(["--body", "@" + str(path)])
-            result = subprocess.run(command, capture_output=True, text=True, timeout=90, check=False)
-        if result.returncode:
-            raise RuntimeError(
-                f"Egress management-plane {method} failed; review Azure CLI access, "
-                "policy ownership and concurrent updates, then regenerate the plan. "
-                + result.stderr.strip()
-            )
+            for attempt in range(max_attempts):
+                try:
+                    result = subprocess.run(
+                        command, capture_output=True, text=True, timeout=90, check=False,
+                    )
+                except subprocess.TimeoutExpired:
+                    if not is_get:
+                        raise
+                    if attempt + 1 == max_attempts:
+                        raise RuntimeError(
+                            f"Egress management-plane {method} failed after {max_attempts} "
+                            "attempts; Azure CLI request timed out."
+                        ) from None
+                    delay = _GET_RETRY_BASE_SECONDS * 2**attempt
+                    LOGGER.warning(
+                        "Egress management-plane GET timed out; retrying attempt %d/%d in %d seconds.",
+                        attempt + 2, max_attempts, delay,
+                    )
+                    time.sleep(delay)
+                    continue
+                if result.returncode == 0:
+                    break
+                detail = _error_detail(result.stderr)
+                transient = is_get and _is_transient_get_failure(result.stderr)
+                if transient and attempt + 1 < max_attempts:
+                    delay = _GET_RETRY_BASE_SECONDS * 2**attempt
+                    LOGGER.warning(
+                        "Transient egress management-plane GET failure; "
+                        "retrying attempt %d/%d in %d seconds.",
+                        attempt + 2, max_attempts, delay,
+                    )
+                    time.sleep(delay)
+                    continue
+                suffix = f" after {attempt + 1} attempts" if transient else ""
+                raise RuntimeError(
+                    f"Egress management-plane {method} failed{suffix}; review Azure CLI access, "
+                    "policy ownership and concurrent updates, then regenerate the plan."
+                    + (f" {detail}" if detail else "")
+                )
         response = json.loads(result.stdout)
         if not isinstance(response, dict):
             raise ValueError("Egress management-plane response must be an object.")
