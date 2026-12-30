@@ -27,6 +27,13 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateError
 
 from config.search.foundry_iq_mcp_setup import validate_foundry_iq_mcp_settings
 from config.search.private_link_readiness import ensure_native_blob_private_links
+from util.azure_retry import (
+    RetryExhaustedError,
+    TransientAzureError,
+    is_transient_status,
+    parse_retry_after,
+    retry_safe_read,
+)
 
 # ── Silence verbose logging ─────────────────────────────────────────────────
 for logger_name in (
@@ -42,6 +49,7 @@ TEMPLATE_NAME = "search.j2"
 VARS_TEMPLATE = "search.settings.j2"
 LABEL_FILTER = "agent-lz"
 DEFAULT_KNOWLEDGE_API_VERSION = "2026-05-01-preview"
+SEARCH_API_REQUEST_TIMEOUT_SECONDS = 30
 
 WORK_IQ_SERVICE_PRINCIPAL_APP_ID = "fdcc1f02-fc51-4226-8753-f668596af7f7"
 WORK_IQ_ADMIN_CONSENT_URL = "https://aka.ms/foundry-iq-work-iq-admin-consent-form"
@@ -397,44 +405,92 @@ def prepare_context_and_render(template_name: str, template_dir: str, label_filt
     return result, context
 
 # ── Azure Search API Call ─────────────────────────────────────────────────--
-def call_search_api(endpoint: str, api_version: str, rtype: str, rname: str, method: str, cred: ChainedTokenCredential, body: Any = None, max_retries: int = 3, if_match: Optional[str] = None, if_none_match: Optional[str] = None) -> bool:
-    """
-    Call Azure Search REST API with retry logic for authentication failures.
-    """
-    for attempt in range(max_retries):
-        try:
-            # Get fresh token on each attempt
-            token = cred.get_token("https://search.azure.com/.default").token
-            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-            if if_match:
-                headers["If-Match"] = if_match
-            if if_none_match:
-                headers["If-None-Match"] = if_none_match
-            url = f"{endpoint}/{rtype}/{rname}?api-version={api_version}"
-            resp = getattr(requests, method.lower())(url, headers=headers, json=body)
-            
-            if method.lower() == "delete" and resp.status_code == 404:
-                logging.info(f"✅ {rtype.capitalize()} '{rname}' does not exist; skipping deletion.")
-                return True
-            
-            if resp.status_code >= 400:
-                logging.warning(f"❗️ {method.upper()} {rtype}/{rname} failed {resp.status_code}: {resp.text}")
-                return False
-            else:
-                logging.info(f"✅ {method.upper()} {rtype}/{rname} succeeded ({resp.status_code})")
-                return True
-                
-        except Exception as e:
-            if attempt == max_retries - 1:
-                logging.error(f"❗️ Exception during {method.upper()} {rtype}/{rname}: {e}")
-                return False
-            else:
-                logging.warning(f"⚠️ Attempt {attempt + 1}/{max_retries} failed for {method.upper()} {rtype}/{rname}: {e}")
-                logging.warning("    Retrying in 2 seconds...")
-                time.sleep(2)
-                # Continue to next attempt - cred.get_token() will be called again
+def call_search_api(
+    endpoint: str,
+    api_version: str,
+    rtype: str,
+    rname: str,
+    method: str,
+    cred: ChainedTokenCredential,
+    body: Any = None,
+    max_retries: int = 3,
+    if_match: Optional[str] = None,
+    if_none_match: Optional[str] = None,
+) -> bool:
+    """Call Azure Search, retrying only safe reads after classified transient failures."""
+    method_name = method.lower()
+    if method_name not in {"get", "post", "put", "delete", "patch"}:
+        raise ValueError(f"Unsupported Azure Search HTTP method: {method}.")
+    if max_retries < 1:
+        raise ValueError("max_retries must be at least one attempt.")
 
-    return False  # Should never reach here, but just in case
+    is_safe_read = method_name == "get"
+
+    def request(remaining: float) -> bool:
+        token = cred.get_token("https://search.azure.com/.default").token
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        if if_match:
+            headers["If-Match"] = if_match
+        if if_none_match:
+            headers["If-None-Match"] = if_none_match
+        url = f"{endpoint}/{rtype}/{rname}?api-version={api_version}"
+        try:
+            response = getattr(requests, method_name)(
+                url,
+                headers=headers,
+                json=body,
+                timeout=min(SEARCH_API_REQUEST_TIMEOUT_SECONDS, remaining),
+            )
+        except (requests.Timeout, requests.ConnectionError) as error:
+            if is_safe_read:
+                raise TransientAzureError(type(error).__name__) from None
+            logging.warning(
+                "%s %s/%s transport failed; write outcome is unknown, so no retry was attempted.",
+                method_name.upper(), rtype, rname,
+            )
+            return False
+        except requests.RequestException as error:
+            logging.warning(
+                "%s %s/%s request failed (%s); no retry was attempted.",
+                method_name.upper(), rtype, rname, type(error).__name__,
+            )
+            return False
+
+        if method_name == "delete" and response.status_code == 404:
+            logging.info("%s '%s' does not exist; skipping deletion.", rtype.capitalize(), rname)
+            return True
+        if response.status_code >= 400:
+            if is_safe_read and is_transient_status(response.status_code):
+                raise TransientAzureError(
+                    f"HTTP{response.status_code}",
+                    status_code=response.status_code,
+                    retry_after_seconds=parse_retry_after(response.headers.get("Retry-After")),
+                )
+            logging.warning(
+                "%s %s/%s failed with HTTP %d; no retry was attempted.",
+                method_name.upper(), rtype, rname, response.status_code,
+            )
+            return False
+
+        logging.info("%s %s/%s succeeded (%d).", method_name.upper(), rtype, rname, response.status_code)
+        return True
+
+    if not is_safe_read:
+        return request(SEARCH_API_REQUEST_TIMEOUT_SECONDS)
+    try:
+        return retry_safe_read(
+            request,
+            description="Azure Search API GET",
+            max_attempts=max_retries,
+        )
+    except RetryExhaustedError as error:
+        logging.error(
+            "Azure Search API GET failed after %d attempts (transient code %s%s).",
+            error.attempts,
+            error.failure.code,
+            f", HTTP {error.failure.status_code}" if error.failure.status_code else "",
+        )
+        return False
 
 
 def get_search_resource(

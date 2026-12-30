@@ -9,6 +9,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from config.deployment.hosted_image import (
+    ACR_BUILD_TIMEOUT_SECONDS,
+    ACR_BUILD_STATUS_REQUEST_TIMEOUT_SECONDS,
     BASE_IMAGE_NAME_DEFAULT,
     HOSTED_PORT_DEFAULT,
     HOSTED_STARTUP_COMMAND_DEFAULT,
@@ -237,6 +239,14 @@ class RunAcrBuildAndWaitTests(unittest.TestCase):
             ["az", "acr", "task", "show-run"],
             mock_run.call_args_list[1].args[0][:4],
         )
+        self.assertEqual(
+            ACR_BUILD_TIMEOUT_SECONDS,
+            mock_run.call_args_list[0].kwargs["timeout"],
+        )
+        self.assertEqual(
+            ACR_BUILD_STATUS_REQUEST_TIMEOUT_SECONDS,
+            mock_run.call_args_list[1].kwargs["timeout"],
+        )
 
     @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
     @patch("config.deployment.hosted_image.subprocess.run")
@@ -265,6 +275,70 @@ class RunAcrBuildAndWaitTests(unittest.TestCase):
 
         self.assertEqual(BASE_DIGEST, digest)
         self.assertEqual(3, mock_run.call_count)
+
+    @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
+    @patch("config.deployment.hosted_image.subprocess.run")
+    def test_timed_out_build_submission_is_not_retried(
+        self, mock_run: MagicMock, _mock_cli: MagicMock
+    ) -> None:
+        mock_run.side_effect = subprocess.TimeoutExpired(["az", "acr", "build"], 120)
+
+        with self.assertRaisesRegex(RuntimeError, "may still have been queued"):
+            run_acr_build_and_wait(
+                ["az", "acr", "build"],
+                registry="myregistry",
+                image_name="agent-app-orchestrator",
+                image_tag="v3.9.0-hosted",
+            )
+
+        mock_run.assert_called_once()
+        self.assertEqual(
+            ACR_BUILD_TIMEOUT_SECONDS,
+            mock_run.call_args.kwargs["timeout"],
+        )
+
+    @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
+    @patch("config.deployment.hosted_image.subprocess.run")
+    def test_timed_out_status_read_retries_without_requeueing_build(
+        self, mock_run: MagicMock, _mock_cli: MagicMock
+    ) -> None:
+        mock_run.side_effect = [
+            subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=json.dumps({"runId": "abc"}), stderr=""
+            ),
+            subprocess.TimeoutExpired(["az", "acr", "task", "show-run"], 60),
+            subprocess.CompletedProcess(
+                args=[], returncode=0, stderr="",
+                stdout=json.dumps({"status": "Succeeded", "outputImages": [
+                    {
+                        "repository": "agent-app-orchestrator",
+                        "tag": "v3.9.0-hosted",
+                        "digest": BASE_DIGEST,
+                    }
+                ]}),
+            ),
+        ]
+
+        with (
+            patch("util.azure_retry.time.sleep") as sleep,
+            patch("util.azure_retry.random.random", return_value=0),
+        ):
+            digest = run_acr_build_and_wait(
+                ["az", "acr", "build"],
+                registry="myregistry",
+                image_name="agent-app-orchestrator",
+                image_tag="v3.9.0-hosted",
+                poll_interval=0.01,
+            )
+
+        self.assertEqual(BASE_DIGEST, digest)
+        self.assertEqual(3, mock_run.call_count)
+        self.assertEqual(["az", "acr", "build"], mock_run.call_args_list[0].args[0][:3])
+        self.assertEqual(
+            ["az", "acr", "task", "show-run"],
+            mock_run.call_args_list[1].args[0][:4],
+        )
+        sleep.assert_called_once_with(0)
 
     @patch("config.deployment.hosted_image.resolve_azure_cli_executable", return_value="az")
     @patch("config.deployment.hosted_image.subprocess.run")

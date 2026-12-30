@@ -26,36 +26,53 @@ from config.deployment.egress_plan import (
     reconcile,
     subnet_prefixes,
 )
+from util.azure_retry import (
+    RetryExhaustedError,
+    TransientAzureError,
+    is_transient_status,
+    retry_safe_read,
+)
 from util.azure_cli import resolve_az_command
 
 LOGGER = logging.getLogger("config.deployment.egress")
 API_VERSION = "2024-07-01"
-_GET_MAX_ATTEMPTS = 3
-_GET_RETRY_BASE_SECONDS = 1
-_TRANSIENT_GET_FAILURE = re.compile(
-    r"\b(?:429|502|503|504)\b|"
-    r"\b(?:Service\s+Unavailable|Gateway\s+Timeout|ServiceUnavailable|GatewayTimeout|TooManyRequests)\b|"
-    r"\b(?:timeout|timed out)\b",
+_AZURE_ERROR_CODES = {
+    "internalservererror": "InternalServerError",
+    "serviceunavailable": "ServiceUnavailable",
+    "toomanyrequests": "TooManyRequests",
+    "gatewaytimeout": "GatewayTimeout",
+    "requesttimeout": "RequestTimeout",
+    "serverbusy": "ServerBusy",
+}
+_AZURE_ERROR_CODE = re.compile(
+    r"(?:\(\s*([A-Za-z][A-Za-z0-9]+)\s*\)|\bCode:\s*([A-Za-z][A-Za-z0-9]+)\b)",
     re.IGNORECASE,
 )
-_HTML_DOCUMENT = re.compile(r"<!doctype\s+html|<html\b", re.IGNORECASE)
+_EXPLICIT_HTTP_STATUS = re.compile(
+    r"(?:\(\s*(408|429|5\d\d)\s*\)|\bHTTP(?:/1\.[01])?\s*"
+    r"(?:Error:?\s*|status(?:\s+code)?\s*[:=]?\s*)?(408|429|5\d\d)\b)",
+    re.IGNORECASE,
+)
 
 
-def _error_detail(stderr: str) -> str:
-    detail = stderr.strip()
-    html_match = _HTML_DOCUMENT.search(detail)
-    if html_match:
-        prefix = detail[:html_match.start()].rstrip(" (")
-        detail = f"{prefix} (HTML response body omitted)" if prefix else "HTML response body omitted"
-    else:
-        detail = re.sub(r"\s+", " ", detail).strip()
-    if len(detail) > 512:
-        detail = detail[:509].rstrip() + "..."
-    return detail
+def _cli_error_code(stderr: str) -> str | None:
+    match = _AZURE_ERROR_CODE.search(stderr)
+    if not match:
+        return None
+    code = match[1] or match[2]
+    return _AZURE_ERROR_CODES.get(code.casefold(), code[:64])
 
 
-def _is_transient_get_failure(stderr: str) -> bool:
-    return _TRANSIENT_GET_FAILURE.search(stderr) is not None
+def _transient_cli_failure(stderr: str) -> TransientAzureError | None:
+    status_match = _EXPLICIT_HTTP_STATUS.search(stderr)
+    if status_match:
+        status = int(status_match[1] or status_match[2])
+        if is_transient_status(status):
+            return TransientAzureError(f"HTTP{status}", status_code=status)
+    code = _cli_error_code(stderr)
+    if code and code.casefold() in _AZURE_ERROR_CODES:
+        return TransientAzureError(code)
+    return None
 
 
 class NetworkClient:
@@ -73,51 +90,58 @@ class NetworkClient:
         if headers:
             command.extend(["--headers", *headers])
         is_get = method.lower() == "get"
-        max_attempts = _GET_MAX_ATTEMPTS if is_get else 1
         with tempfile.TemporaryDirectory(prefix="agentlz-egress-") as directory:
             if body is not None:
                 path = Path(directory) / "request.json"
                 path.write_text(canonical(body), encoding="utf-8")
                 command.extend(["--body", "@" + str(path)])
-            for attempt in range(max_attempts):
+
+            def run_request(remaining: float) -> subprocess.CompletedProcess:
                 try:
                     result = subprocess.run(
-                        command, capture_output=True, text=True, timeout=90, check=False,
+                        command, capture_output=True, text=True, timeout=min(90, remaining), check=False,
                     )
                 except subprocess.TimeoutExpired:
-                    if not is_get:
-                        raise
-                    if attempt + 1 == max_attempts:
-                        raise RuntimeError(
-                            f"Egress management-plane {method} failed after {max_attempts} "
-                            "attempts; Azure CLI request timed out."
-                        ) from None
-                    delay = _GET_RETRY_BASE_SECONDS * 2**attempt
-                    LOGGER.warning(
-                        "Egress management-plane GET timed out; retrying attempt %d/%d in %d seconds.",
-                        attempt + 2, max_attempts, delay,
-                    )
-                    time.sleep(delay)
-                    continue
+                    if is_get:
+                        raise TransientAzureError("CliTimeout") from None
+                    raise RuntimeError(
+                        f"Egress management-plane {method} timed out; the write outcome is unknown. "
+                        "Inspect the firewall policy before retrying."
+                    ) from None
+                except OSError:
+                    raise RuntimeError("Azure CLI is unavailable for the egress management-plane request.") from None
                 if result.returncode == 0:
-                    break
-                detail = _error_detail(result.stderr)
-                transient = is_get and _is_transient_get_failure(result.stderr)
-                if transient and attempt + 1 < max_attempts:
-                    delay = _GET_RETRY_BASE_SECONDS * 2**attempt
-                    LOGGER.warning(
-                        "Transient egress management-plane GET failure; "
-                        "retrying attempt %d/%d in %d seconds.",
-                        attempt + 2, max_attempts, delay,
-                    )
-                    time.sleep(delay)
-                    continue
-                suffix = f" after {attempt + 1} attempts" if transient else ""
+                    return result
+                if is_get:
+                    failure = _transient_cli_failure(result.stderr)
+                    if failure:
+                        raise failure
+                code = _cli_error_code(result.stderr)
+                status_match = _EXPLICIT_HTTP_STATUS.search(result.stderr)
+                status = int(status_match[1] or status_match[2]) if status_match else None
+                reference = f"error code {code}" if code else "unclassified error"
+                if status is not None:
+                    reference += f", HTTP {status}"
                 raise RuntimeError(
-                    f"Egress management-plane {method} failed{suffix}; review Azure CLI access, "
+                    f"Egress management-plane {method} failed ({reference}); review Azure CLI access, "
                     "policy ownership and concurrent updates, then regenerate the plan."
-                    + (f" {detail}" if detail else "")
                 )
+
+            if is_get:
+                try:
+                    result = retry_safe_read(
+                        run_request,
+                        description="Egress management-plane GET",
+                    )
+                except RetryExhaustedError as error:
+                    raise RuntimeError(
+                        f"Egress management-plane GET failed after {error.attempts} attempts "
+                        f"(transient code {error.failure.code}"
+                        + (f", HTTP {error.failure.status_code}" if error.failure.status_code else "")
+                        + ")."
+                    ) from None
+            else:
+                result = run_request(90)
         response = json.loads(result.stdout)
         if not isinstance(response, dict):
             raise ValueError("Egress management-plane response must be an object.")

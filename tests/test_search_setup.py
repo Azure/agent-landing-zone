@@ -159,3 +159,59 @@ def test_appconfig_preferences_cannot_supply_resource_aliases(tmp_path):
     client.list_configuration_settings.assert_not_called()
     assert {call.kwargs["key"] for call in client.get_configuration_setting.call_args_list} == setup.SEARCH_PREFERENCE_KEYS
     assert all(call.kwargs["label"] == "agent-lz" for call in client.get_configuration_setting.call_args_list)
+
+
+def test_search_api_retries_get_after_transient_status_with_request_timeout():
+    credential = Mock()
+    credential.get_token.return_value.token = "token"
+    transient = Mock(status_code=503, headers={"Retry-After": "0"})
+    success = Mock(status_code=200, headers={})
+    with (
+        patch.object(setup.requests, "get", side_effect=[transient, success]) as get,
+        patch("util.azure_retry.time.sleep") as sleep,
+    ):
+        assert setup.call_search_api(
+            "https://verified.search.windows.net",
+            "2025-05-01-preview",
+            "indexes",
+            "index",
+            "get",
+            credential,
+        )
+    assert get.call_count == 2
+    assert all(call.kwargs["timeout"] <= setup.SEARCH_API_REQUEST_TIMEOUT_SECONDS for call in get.call_args_list)
+    sleep.assert_called_once_with(0)
+
+
+def test_search_api_does_not_retry_authorization_response_or_log_body(caplog):
+    credential = Mock()
+    credential.get_token.return_value.token = "token"
+    forbidden = Mock(status_code=403, headers={}, text="sensitive response body")
+    with patch.object(setup.requests, "get", return_value=forbidden) as get:
+        assert not setup.call_search_api(
+            "https://verified.search.windows.net",
+            "2025-05-01-preview",
+            "indexes",
+            "index",
+            "get",
+            credential,
+        )
+    get.assert_called_once()
+    assert "sensitive response body" not in caplog.text
+
+
+def test_search_api_never_retries_mutation_after_transport_timeout(caplog):
+    credential = Mock()
+    credential.get_token.return_value.token = "token"
+    with patch.object(setup.requests, "put", side_effect=setup.requests.Timeout("timed out")) as put:
+        assert not setup.call_search_api(
+            "https://verified.search.windows.net",
+            "2025-05-01-preview",
+            "indexes",
+            "index",
+            "put",
+            credential,
+            {"name": "index"},
+        )
+    put.assert_called_once()
+    assert "outcome is unknown" in caplog.text
